@@ -20,6 +20,9 @@ const els = {
   storyText: document.querySelector("#storyText"),
   storyboard: document.querySelector("#storyboard"),
   toggleStoryboardButton: document.querySelector("#toggleStoryboardButton"),
+  toggleSetupButton: document.querySelector("#toggleSetupButton"),
+  hideSetupPanelButton: document.querySelector("#hideSetupPanelButton"),
+  setupPanel: document.querySelector("#setupPanel"),
   puzzleBoard: document.querySelector("#puzzleBoard"),
   reviewTimeline: document.querySelector("#reviewTimeline"),
   checkPuzzleButton: document.querySelector("#checkPuzzleButton"),
@@ -1196,6 +1199,18 @@ els.toggleStoryboardButton.addEventListener("click", () => {
   els.storyboard.classList.toggle("hidden");
   els.toggleStoryboardButton.textContent = els.storyboard.classList.contains("hidden") ? "Show images" : "Hide images";
 });
+function setSetupCollapsed(collapsed) {
+  document.body.classList.toggle("setup-collapsed", collapsed);
+  els.setupPanel.hidden = collapsed;
+  els.toggleSetupButton.textContent = collapsed ? "Upload game files" : "Hide upload";
+  els.toggleSetupButton.setAttribute("aria-expanded", String(!collapsed));
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+els.toggleSetupButton.addEventListener("click", () => {
+  setSetupCollapsed(!document.body.classList.contains("setup-collapsed"));
+});
+els.hideSetupPanelButton.addEventListener("click", () => setSetupCollapsed(true));
 els.checkPuzzleButton.addEventListener("click", checkPuzzle);
 els.newPuzzleButton.addEventListener("click", () => {
   chooseMissingArguments();

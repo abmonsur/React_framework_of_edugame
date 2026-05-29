@@ -12,16 +12,22 @@
       <p class="eyebrow">SIM educational game</p>
       <h1>Story Puzzle</h1>
     </div>
-    <div class="scoreboard" aria-live="polite">
-      <span id="score">0</span>
-      <small>score</small>
+    <div class="header-actions">
+      <button id="toggleSetupButton" type="button" class="secondary" aria-controls="setupPanel" aria-expanded="true">Hide upload</button>
+      <div class="scoreboard" aria-live="polite">
+        <span id="score">0</span>
+        <small>score</small>
+      </div>
     </div>
   </header>
 
   <main class="app-shell">
-    <section class="setup-panel" aria-labelledby="setup-title">
-      <div class="setup-copy">
+    <section id="setupPanel" class="setup-panel" aria-labelledby="setup-title">
+      <div class="setup-heading">
         <h2 id="setup-title">Load a generated story</h2>
+        <button id="hideSetupPanelButton" type="button" class="secondary">Hide</button>
+      </div>
+      <div class="setup-copy">
         <p>
           Upload one ZIP file containing the story, extracted events, image
           metadata, and scene images.
