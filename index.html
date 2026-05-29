@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SIM Story Puzzle</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <p class="eyebrow">SIM educational game</p>
+      <h1>Story Puzzle</h1>
+    </div>
+    <div class="scoreboard" aria-live="polite">
+      <span id="score">0</span>
+      <small>score</small>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <section class="setup-panel" aria-labelledby="setup-title">
+      <div class="setup-copy">
+        <h2 id="setup-title">Load a generated story</h2>
+        <p>
+          Upload one ZIP file containing the story, extracted events, image
+          metadata, and scene images.
+        </p>
+      </div>
+      <div class="format-guide" aria-label="ZIP format instructions">
+        <h3>ZIP file format</h3>
+        <p>Use these names inside the ZIP:</p>
+        <ul>
+          <li><strong>Required:</strong> <code>story.txt</code> is the full source story as plain text.</li>
+          <li><strong>Required:</strong> <code>events.json</code> is the extracted event/event-argument file. Each event must include <code>"scene_index"</code>.</li>
+          <li><strong>Required:</strong> <code>images/</code> contains the PNG, JPG, or WebP scene images. Images are matched to events by <code>scene_index</code>.</li>
+        </ul>
+        <p>
+          Example: an event with <code>"scene_index": 0</code> uses the first
+          image in <code>images/</code> after filenames are sorted.
+        </p>
+      </div>
+      <div class="load-grid">
+        <label>
+          <span>Game ZIP</span>
+          <input id="zipInput" type="file" accept="application/zip,.zip">
+        </label>
+      </div>
+      <div class="setup-actions">
+        <button id="buildButton" type="button">Build Game</button>
+        <button id="demoButton" type="button" class="secondary">Try Demo</button>
+      </div>
+      <p id="loadStatus" class="status-line" role="status"></p>
+    </section>
+
+    <section class="game-panel" aria-label="Story game">
+      <nav class="mode-tabs" aria-label="Game modes">
+        <button class="mode-tab active" type="button" data-mode="puzzle">Puzzle</button>
+        <button class="mode-tab" type="button" data-mode="review">Review</button>
+      </nav>
+
+      <section id="puzzleMode" class="mode-view active">
+        <div class="story-reader">
+          <div class="section-heading">
+            <h2 id="storyTitle">Story</h2>
+            <button id="newPuzzleButton" type="button" class="secondary">New Puzzle</button>
+          </div>
+          <div id="storyText" class="story-text"></div>
+        </div>
+
+        <section class="storyboard-panel" aria-labelledby="storyboard-title">
+          <div class="section-heading">
+            <h2 id="storyboard-title">Generated Image Sequence</h2>
+            <button id="toggleStoryboardButton" type="button" class="secondary">Hide images</button>
+          </div>
+          <div id="storyboard" class="storyboard-strip"></div>
+        </section>
+
+        <div class="section-heading">
+          <h2>Complete the whole story graph</h2>
+          <button id="checkPuzzleButton" type="button">Check Puzzle</button>
+        </div>
+
+        <div class="puzzle-layout">
+          <div>
+            <h3 class="subhead">Whole Story Puzzle Board</h3>
+            <div id="puzzleBoard" class="puzzle-board" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="reviewMode" class="mode-view">
+        <div class="section-heading">
+          <h2>Study the complete graph</h2>
+        </div>
+        <div id="reviewTimeline" class="review-timeline"></div>
+      </section>
+    </section>
+  </main>
+
+  <template id="argumentPieceTemplate">
+    <button class="argument-piece" type="button"></button>
+  </template>
+
+  <script src="./app.js"></script>
+</body>
+</html>
