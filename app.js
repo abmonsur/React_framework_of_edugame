@@ -530,19 +530,29 @@ function createStoryEventCluster(event, graph) {
   cluster.className = "event-graph-cluster";
   cluster.dataset.eventId = event.id;
 
+  const sceneArt = document.createElement("div");
+  sceneArt.className = "event-action-art";
+  if (scene?.image_url) {
+    const img = document.createElement("img");
+    img.alt = scene.title;
+    img.src = scene.image_url;
+    sceneArt.append(img);
+  } else {
+    const placeholder = document.createElement("span");
+    placeholder.textContent = scene?.title || `Scene ${event.scene_index + 1}`;
+    sceneArt.append(placeholder);
+  }
+
   const actionNode = document.createElement("div");
-  actionNode.className = "argument-node action-node";
+  actionNode.className = "argument-node action-node event-action-node";
   actionNode.innerHTML = `
     <span class="piece-number">Scene ${event.scene_index + 1} / Event ${event.order + 1}</span>
     <span class="argument-node-role">Action</span>
     <strong>${escapeHtml(event.trigger)}</strong>
   `;
+  actionNode.prepend(sceneArt);
 
-  const sceneBadge = document.createElement("div");
-  sceneBadge.className = "cluster-scene-badge";
-  sceneBadge.textContent = scene?.title || `Scene ${event.scene_index + 1}`;
-
-  cluster.append(sceneBadge, actionNode);
+  cluster.append(actionNode);
 
   eventArguments(event)
     .filter((arg) => arg.role !== "action")
