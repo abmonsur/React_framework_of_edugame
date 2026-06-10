@@ -35,7 +35,7 @@ def _normalize_event(raw, index):
     paragraph_index = raw.get("paragraph_index")
     if paragraph_index is None:
         paragraph_index = index
-    scene_index = raw.get("scene_index", paragraph_index)
+    image_index = raw.get("image_index", raw.get("scene_index", paragraph_index))
     return {
         "id": raw.get("id", f"event-{index + 1}"),
         "order": raw.get("order", index),
@@ -60,7 +60,8 @@ def _normalize_event(raw, index):
         "location": _clean(raw.get("location")),
         "time": _clean(raw.get("time")),
         "paragraph_index": paragraph_index,
-        "scene_index": scene_index,
+        "image_index": image_index,
+        "scene_index": image_index,
     }
 
 
@@ -72,10 +73,10 @@ def _normalize_scene(raw, index):
         or raw.get("modified_image_path")
         or ""
     )
-    scene_index = raw.get("scene_index", index)
+    image_index = raw.get("image_index", raw.get("scene_index", index))
     return {
         "id": raw.get("id", f"scene-{index + 1}"),
-        "order": raw.get("order", scene_index),
+        "order": raw.get("order", image_index),
         "title": raw.get("title") or raw.get("scene_title") or f"Scene {index + 1}",
         "text": raw.get("text") or raw.get("scene_text") or raw.get("description") or "",
         "image_path": image_path,

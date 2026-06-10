@@ -18,7 +18,7 @@ SIM provides two inputs:
 The UI combines those into playable scene relationship graphs:
 
 - Events keep their original `order`, which is the answer key for sequencing.
-- Events are assigned to scenes with `scene_index` from `events.json`.
+- Events are assigned to images with `image_index` from `events.json`.
 - Scenes display generated images when available. If no image is loaded, the UI
   shows a scene placeholder so the game still works with event-only output.
 - The generated images are shown as a sequential storyboard strip before the
@@ -74,14 +74,14 @@ Required ZIP contents:
 - `story.txt`: the full source story as plain text.
 - `events.json`: the extracted event/event-argument JSON. This is the file
   that lists each event, its trigger/action, agent, patient, location, time,
-  and `scene_index`.
+  and `image_index`.
 - `images/`: generated scene image files, such as PNG, JPG, or WebP.
 
 The UI sorts the files in `images/` by filename and treats them as the scene
-sequence. Each event in `events.json` must include `"scene_index"` so the UI
-knows which image scene that event belongs to. For example, an event with
-`"scene_index": 0` is associated with the first sorted image in `images/`, and
-an event with `"scene_index": 1` is associated with the second sorted image.
+sequence. Each event in `events.json` must include `"image_index"` so the UI
+knows which image that event belongs to. For example, an event with
+`"image_index": 0` is associated with the first sorted image in `images/`, and
+an event with `"image_index": 1` is associated with the second sorted image.
 
 Recommended image names are `scene_01.png`, `scene_02.png`, `scene_03.png`,
 and so on, so the sorted order is clear.

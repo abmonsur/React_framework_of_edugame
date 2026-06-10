@@ -117,7 +117,7 @@ h2 {
 
 .app-shell {
   display: grid;
-  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(260px, 340px) minmax(320px, 420px) minmax(0, 1fr);
   gap: 24px;
   width: min(1440px, 100%);
   margin: 0 auto;
@@ -125,14 +125,24 @@ h2 {
 }
 
 .setup-collapsed .app-shell {
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+}
+
+.options-collapsed .app-shell {
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+}
+
+.setup-collapsed.options-collapsed .app-shell {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.setup-panel[hidden] {
+.setup-panel[hidden],
+.options-panel[hidden] {
   display: none !important;
 }
 
 .setup-panel,
+.options-panel,
 .game-panel {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -140,13 +150,20 @@ h2 {
   box-shadow: var(--shadow);
 }
 
-.setup-panel {
+.setup-panel,
+.options-panel {
   align-self: start;
   position: sticky;
   top: 16px;
   max-height: calc(100vh - 32px);
   overflow: auto;
   padding: 18px;
+}
+
+.options-panel {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: calc(100vh - 32px);
 }
 
 .setup-heading {
@@ -330,15 +347,16 @@ h2 {
 .storyboard-art {
   display: grid;
   place-items: center;
-  aspect-ratio: 4 / 3;
+  min-height: 150px;
   overflow: hidden;
   background: #dfe5ee;
 }
 
 .storyboard-art img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
+  display: block;
+  object-fit: contain;
 }
 
 .storyboard-art span {
@@ -387,10 +405,77 @@ h2 {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.board-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.board-heading .subhead {
+  margin-bottom: 0;
+}
+
+.board-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  padding: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+}
+
+.board-zoom-controls input[type="range"] {
+  width: 132px;
+  accent-color: var(--accent);
+}
+
+.zoom-value {
+  min-width: 48px;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.puzzle-board-viewport {
+  max-height: min(760px, 72vh);
+  overflow: auto;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background:
+    linear-gradient(#eef2f7 1px, transparent 1px),
+    linear-gradient(90deg, #eef2f7 1px, transparent 1px),
+    #fbfcfe;
+  background-size: 24px 24px;
+}
+
+.puzzle-board-stage {
+  position: relative;
+  min-width: 720px;
+  min-height: 420px;
+}
+
 .puzzle-board,
 .review-timeline {
   display: grid;
   gap: 12px;
+}
+
+.puzzle-board {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: scale(var(--board-zoom, 1));
+  transform-origin: top left;
 }
 
 .event-puzzle-card {
@@ -459,11 +544,23 @@ h2 {
   margin-top: 0;
 }
 
+.argument-options-list {
+  position: relative;
+  inset: auto;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
 .story-event-grid {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(390px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
   gap: 28px;
   padding-bottom: 220px;
 }
@@ -471,6 +568,7 @@ h2 {
 .event-graph-cluster {
   position: relative;
   display: grid;
+  width: min(100%, 920px);
   grid-template-areas:
     ". agent ."
     "place action patient"
@@ -492,7 +590,6 @@ h2 {
   place-items: center;
   width: 100%;
   max-width: 132px;
-  aspect-ratio: 4 / 3;
   margin: 0 auto 4px;
   overflow: hidden;
   border: 1px solid #d2dbe8;
@@ -502,8 +599,9 @@ h2 {
 
 .event-action-art img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
+  display: block;
+  object-fit: contain;
 }
 
 .event-action-art span {
@@ -668,6 +766,10 @@ h2 {
   width: min(190px, calc(100% - 16px));
 }
 
+.argument-options-list .argument-piece {
+  width: 100%;
+}
+
 .argument-piece.argument-node {
   min-height: 78px;
   align-content: center;
@@ -737,7 +839,7 @@ h2 {
 .piece-art {
   display: grid;
   place-items: center;
-  aspect-ratio: 4 / 3;
+  min-height: 150px;
   overflow: hidden;
   border-radius: 6px;
   background: #dfe5ee;
@@ -745,8 +847,9 @@ h2 {
 
 .piece-art img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
+  display: block;
+  object-fit: contain;
 }
 
 .piece-art span {
@@ -777,6 +880,12 @@ h2 {
 
   .setup-panel {
     position: static;
+    max-height: none;
+  }
+
+  .options-panel {
+    position: static;
+    height: auto;
     max-height: none;
   }
 
@@ -821,8 +930,17 @@ h2 {
 
   .mode-tabs,
   .setup-actions,
+  .board-heading,
   .section-heading {
     flex-wrap: wrap;
+  }
+
+  .board-zoom-controls {
+    width: 100%;
+  }
+
+  .board-zoom-controls input[type="range"] {
+    flex: 1 1 120px;
   }
 
   .mode-tab {
@@ -848,6 +966,11 @@ h2 {
     grid-template-columns: minmax(86px, 1fr) minmax(96px, 0.9fr) minmax(86px, 1fr);
     gap: 20px 10px;
     padding: 28px 8px 14px;
+  }
+
+  .argument-options-list {
+    grid-template-columns: 1fr;
+    max-height: 240px;
   }
 
   .event-action-art {

@@ -14,6 +14,7 @@
     </div>
     <div class="header-actions">
       <button id="toggleSetupButton" type="button" class="secondary" aria-controls="setupPanel" aria-expanded="true">Hide upload</button>
+      <button id="toggleOptionsButton" type="button" class="secondary" aria-controls="optionsPanel" aria-expanded="true">Hide options</button>
       <div class="scoreboard" aria-live="polite">
         <span id="score">0</span>
         <small>score</small>
@@ -38,11 +39,11 @@
         <p>Use these names inside the ZIP:</p>
         <ul>
           <li><strong>Required:</strong> <code>story.txt</code> is the full source story as plain text.</li>
-          <li><strong>Required:</strong> <code>events.json</code> is the extracted event/event-argument file. Each event must include <code>"scene_index"</code>.</li>
-          <li><strong>Required:</strong> <code>images/</code> contains the PNG, JPG, or WebP scene images. Images are matched to events by <code>scene_index</code>.</li>
+          <li><strong>Required:</strong> <code>events.json</code> is the extracted event/event-argument file. Each event must include <code>"image_index"</code>.</li>
+          <li><strong>Required:</strong> <code>images/</code> contains the PNG, JPG, or WebP scene images. Images are matched to events by <code>image_index</code>.</li>
         </ul>
         <p>
-          Example: an event with <code>"scene_index": 0</code> uses the first
+          Example: an event with <code>"image_index": 0</code> uses the first
           image in <code>images/</code> after filenames are sorted.
         </p>
       </div>
@@ -57,6 +58,17 @@
         <button id="demoButton" type="button" class="secondary">Try Demo</button>
       </div>
       <p id="loadStatus" class="status-line" role="status"></p>
+    </section>
+
+    <section id="optionsPanel" class="options-panel" aria-labelledby="options-title">
+      <div class="setup-heading">
+        <h2 id="options-title">Options</h2>
+        <button id="hideOptionsPanelButton" type="button" class="secondary">Hide</button>
+      </div>
+      <div class="setup-copy">
+        <p>Puzzle pieces are scattered on the board.</p>
+      </div>
+      <div id="optionsList" class="argument-piece-layer argument-options-list" aria-live="polite"></div>
     </section>
 
     <section class="game-panel" aria-label="Story game">
@@ -89,8 +101,21 @@
 
         <div class="puzzle-layout">
           <div>
-            <h3 class="subhead">Whole Story Puzzle Board</h3>
-            <div id="puzzleBoard" class="puzzle-board" aria-live="polite"></div>
+            <div class="board-heading">
+              <h3 class="subhead">Whole Story Puzzle Board</h3>
+              <div class="board-zoom-controls" aria-label="Puzzle board zoom controls">
+                <button id="zoomOutButton" class="secondary icon-button" type="button" aria-label="Zoom out">-</button>
+                <input id="puzzleZoomSlider" type="range" min="60" max="160" step="10" value="100" aria-label="Puzzle board zoom">
+                <span id="puzzleZoomValue" class="zoom-value">100%</span>
+                <button id="zoomInButton" class="secondary icon-button" type="button" aria-label="Zoom in">+</button>
+                <button id="resetZoomButton" class="secondary" type="button">Reset</button>
+              </div>
+            </div>
+            <div id="puzzleBoardViewport" class="puzzle-board-viewport">
+              <div id="puzzleBoardStage" class="puzzle-board-stage">
+                <div id="puzzleBoard" class="puzzle-board" aria-live="polite"></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>

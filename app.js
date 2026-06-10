@@ -8,6 +8,7 @@ const state = {
   game: null,
   missingArgumentIds: new Set(),
   activeDrag: null,
+  boardZoom: 1,
 };
 
 const els = {
@@ -21,14 +22,29 @@ const els = {
   storyboard: document.querySelector("#storyboard"),
   toggleStoryboardButton: document.querySelector("#toggleStoryboardButton"),
   toggleSetupButton: document.querySelector("#toggleSetupButton"),
+  toggleOptionsButton: document.querySelector("#toggleOptionsButton"),
   hideSetupPanelButton: document.querySelector("#hideSetupPanelButton"),
+  hideOptionsPanelButton: document.querySelector("#hideOptionsPanelButton"),
   setupPanel: document.querySelector("#setupPanel"),
+  optionsPanel: document.querySelector("#optionsPanel"),
+  optionsList: document.querySelector("#optionsList"),
+  puzzleBoardViewport: document.querySelector("#puzzleBoardViewport"),
+  puzzleBoardStage: document.querySelector("#puzzleBoardStage"),
   puzzleBoard: document.querySelector("#puzzleBoard"),
+  puzzleZoomSlider: document.querySelector("#puzzleZoomSlider"),
+  puzzleZoomValue: document.querySelector("#puzzleZoomValue"),
+  zoomOutButton: document.querySelector("#zoomOutButton"),
+  zoomInButton: document.querySelector("#zoomInButton"),
+  resetZoomButton: document.querySelector("#resetZoomButton"),
   reviewTimeline: document.querySelector("#reviewTimeline"),
   checkPuzzleButton: document.querySelector("#checkPuzzleButton"),
   newPuzzleButton: document.querySelector("#newPuzzleButton"),
   template: document.querySelector("#argumentPieceTemplate"),
 };
+
+const BOARD_ZOOM_MIN = 0.6;
+const BOARD_ZOOM_MAX = 1.6;
+const BOARD_ZOOM_STEP = 0.1;
 
 const demoGame = {
   title: "Haenyeo",
@@ -44,6 +60,7 @@ const demoGame = {
       location: "Jeju",
       time: "",
       paragraph_index: 0,
+      image_index: 0,
       scene_index: 0,
     },
     {
@@ -56,6 +73,7 @@ const demoGame = {
       location: "underwater",
       time: "",
       paragraph_index: 1,
+      image_index: 1,
       scene_index: 1,
     },
     {
@@ -68,6 +86,7 @@ const demoGame = {
       location: "front steps",
       time: "childhood",
       paragraph_index: 2,
+      image_index: 2,
       scene_index: 2,
     },
   ],
@@ -130,15 +149,19 @@ function integerValue(value) {
   return null;
 }
 
+function eventImageIndex(event) {
+  return integerValue(event.image_index) ?? integerValue(event.scene_index);
+}
+
 function imageSceneIndex(imageEntry, imageEntries, eventsData) {
   const imageNumbers = imageEntries
     .map((entry) => zipBaseName(entry.name).match(/\d+/)?.[0])
     .filter(Boolean)
     .map(Number);
-  const sceneIndexes = rawEventsFromData(eventsData)
-    .map((event) => integerValue(event.scene_index))
+  const imageIndexes = rawEventsFromData(eventsData)
+    .map(eventImageIndex)
     .filter(Number.isInteger);
-  const eventOffset = sceneIndexes.length && Math.min(...sceneIndexes) === 0 ? 1 : 0;
+  const eventOffset = imageIndexes.length && Math.min(...imageIndexes) === 0 ? 1 : 0;
   const offset = imageNumbers.length && Math.min(...imageNumbers) === 1 ? eventOffset : 0;
   const number = zipBaseName(imageEntry.name).match(/\d+/)?.[0];
   return number ? Number(number) - offset : imageEntries.indexOf(imageEntry);
@@ -148,7 +171,7 @@ function buildScenesFromImageEntries(imageEntries, eventsData) {
   const maxSceneIndex = Math.max(
     0,
     ...rawEventsFromData(eventsData).map((event, index) => {
-      const sceneIndex = integerValue(event.scene_index);
+      const sceneIndex = eventImageIndex(event);
       const paragraphIndex = integerValue(event.paragraph_index);
       if (Number.isInteger(sceneIndex)) return sceneIndex;
       if (Number.isInteger(paragraphIndex)) return paragraphIndex;
@@ -279,7 +302,7 @@ function normalizeList(value) {
 
 function normalizeEvent(raw, index) {
   const paragraphIndex = integerValue(raw.paragraph_index) ?? index;
-  const sceneIndex = integerValue(raw.scene_index) ?? paragraphIndex;
+  const sceneIndex = eventImageIndex(raw) ?? paragraphIndex;
   return {
     id: raw.id || `event-${index + 1}`,
     order: Number.isInteger(raw.order) ? raw.order : index,
@@ -291,15 +314,17 @@ function normalizeEvent(raw, index) {
     location: raw.location && raw.location !== "null" ? raw.location : "",
     time: raw.time && raw.time !== "null" ? raw.time : "",
     paragraph_index: paragraphIndex,
+    image_index: sceneIndex,
     scene_index: sceneIndex,
   };
 }
 
 function normalizeScene(raw, index) {
   const imagePath = raw.image_path || raw.final_image_path || raw.base_image_path || raw.modified_image_path || "";
+  const imageIndex = integerValue(raw.image_index) ?? integerValue(raw.scene_index);
   return {
     id: raw.id || `scene-${index + 1}`,
-    order: Number.isInteger(raw.order) ? raw.order : Number.isInteger(raw.scene_index) ? raw.scene_index : index,
+    order: Number.isInteger(raw.order) ? raw.order : Number.isInteger(imageIndex) ? imageIndex : index,
     title: raw.title || raw.scene_title || `Scene ${index + 1}`,
     text: raw.text || raw.scene_text || raw.description || raw.scene_prompt || "",
     image_path: imagePath,
@@ -429,18 +454,63 @@ function renderStoryboard() {
 
 function renderPuzzle() {
   els.puzzleBoard.innerHTML = "";
+  renderOptions();
   els.puzzleBoard.append(createStoryPuzzleCard());
+  applyPuzzleBoardZoom();
 
   state.activeDrag = null;
   enablePuzzlePieceMovement();
   requestAnimationFrame(updateAllArgumentGraphs);
 }
 
+function setPuzzleBoardZoom(value) {
+  const nextZoom = clamp(Number(value) || 1, BOARD_ZOOM_MIN, BOARD_ZOOM_MAX);
+  state.boardZoom = Math.round(nextZoom * 100) / 100;
+  applyPuzzleBoardZoom();
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function applyPuzzleBoardZoom() {
+  if (!els.puzzleBoard) return;
+  const zoomPercent = Math.round(state.boardZoom * 100);
+  els.puzzleBoard.style.setProperty("--board-zoom", String(state.boardZoom));
+  if (els.puzzleZoomSlider) els.puzzleZoomSlider.value = String(zoomPercent);
+  if (els.puzzleZoomValue) els.puzzleZoomValue.textContent = `${zoomPercent}%`;
+  syncPuzzleBoardStage();
+  requestAnimationFrame(syncPuzzleBoardStage);
+}
+
+function syncPuzzleBoardStage() {
+  if (!els.puzzleBoardViewport || !els.puzzleBoardStage || !els.puzzleBoard) return;
+  const viewportWidth = els.puzzleBoardViewport.clientWidth;
+  const zoomOutCompensation = Math.min(state.boardZoom, 1);
+  const baseWidth = Math.max(720, viewportWidth / zoomOutCompensation);
+  els.puzzleBoard.style.width = `${baseWidth}px`;
+  els.puzzleBoard.style.minWidth = `${baseWidth}px`;
+  const baseHeight = Math.max(els.puzzleBoard.scrollHeight, els.puzzleBoard.offsetHeight);
+  els.puzzleBoardStage.style.width = `${baseWidth * state.boardZoom}px`;
+  els.puzzleBoardStage.style.height = `${baseHeight * state.boardZoom}px`;
+}
+
+function syncPuzzleBoardLayout() {
+  syncPuzzleBoardStage();
+  updateAllArgumentGraphs();
+}
+
 function createStoryPuzzleCard() {
+  const events = sortedGameEvents();
+  const args = events.flatMap((event) => (
+    eventArguments(event).filter((arg) => arg.role !== "action")
+  ));
+
   const card = document.createElement("article");
   card.className = "story-puzzle-card";
-  card.append(createStoryArgumentGraph());
+  card.append(createStoryArgumentGraph(events, args));
   return card;
+}
+
+function renderOptions() {
+  els.optionsList.innerHTML = "";
 }
 
 function createEventPuzzleCard(event, hideMissing = true, showDescription = false) {
@@ -493,11 +563,7 @@ function createEventPuzzleCard(event, hideMissing = true, showDescription = fals
   return card;
 }
 
-function createStoryArgumentGraph() {
-  const events = sortedGameEvents();
-  const args = events.flatMap((event) => (
-    eventArguments(event).filter((arg) => arg.role !== "action")
-  ));
+function createStoryArgumentGraph(events, args) {
   const graph = document.createElement("div");
   graph.className = "argument-graph story-argument-graph";
   graph.append(createStoryGraphEdges(args));
@@ -717,8 +783,11 @@ function updateArgumentGraphEdges(graph) {
   const action = graph.querySelector(".action-node");
   if (!svg || !action) return;
 
+  const graphScale = argumentGraphScale(graph);
   const graphRect = graph.getBoundingClientRect();
-  svg.setAttribute("viewBox", `0 0 ${graphRect.width} ${graphRect.height}`);
+  const graphWidth = graphRect.width / graphScale;
+  const graphHeight = graphRect.height / graphScale;
+  svg.setAttribute("viewBox", `0 0 ${graphWidth} ${graphHeight}`);
 
   ["agent", "patient", "location", "time"].forEach((role) => {
     const target = graph.querySelector(`.${role}-node`);
@@ -727,8 +796,8 @@ function updateArgumentGraphEdges(graph) {
 
     if (!target || !path || !label) return;
 
-    const sourceRect = relativeRect(action, graphRect);
-    const targetRect = relativeRect(target, graphRect);
+    const sourceRect = relativeRect(action, graphRect, graphScale);
+    const targetRect = relativeRect(target, graphRect, graphScale);
     const sourceCenter = rectCenter(sourceRect);
     const targetCenter = rectCenter(targetRect);
     const start = rectAnchor(sourceRect, targetCenter, 8);
@@ -749,8 +818,11 @@ function updateStoryArgumentGraphEdges(graph) {
   const svg = graph.querySelector(".argument-edges");
   if (!svg) return;
 
+  const graphScale = argumentGraphScale(graph);
   const graphRect = graph.getBoundingClientRect();
-  svg.setAttribute("viewBox", `0 0 ${graphRect.width} ${graphRect.height}`);
+  const graphWidth = graphRect.width / graphScale;
+  const graphHeight = graphRect.height / graphScale;
+  svg.setAttribute("viewBox", `0 0 ${graphWidth} ${graphHeight}`);
 
   graph.querySelectorAll(".argument-target-node[data-argument-id]").forEach((target) => {
     const cluster = target.closest(".event-graph-cluster");
@@ -761,8 +833,8 @@ function updateStoryArgumentGraphEdges(graph) {
     if (!action || !path || !label) return;
 
     const role = path.dataset.edgeRole;
-    const sourceRect = relativeRect(action, graphRect);
-    const targetRect = relativeRect(target, graphRect);
+    const sourceRect = relativeRect(action, graphRect, graphScale);
+    const targetRect = relativeRect(target, graphRect, graphScale);
     const sourceCenter = rectCenter(sourceRect);
     const targetCenter = rectCenter(targetRect);
     const start = rectAnchor(sourceRect, targetCenter, 8);
@@ -779,13 +851,17 @@ function updateStoryArgumentGraphEdges(graph) {
   });
 }
 
-function relativeRect(element, parentRect) {
+function argumentGraphScale(graph) {
+  return graph.closest("#puzzleBoard") ? state.boardZoom : 1;
+}
+
+function relativeRect(element, parentRect, scale = 1) {
   const rect = element.getBoundingClientRect();
   return {
-    left: rect.left - parentRect.left,
-    top: rect.top - parentRect.top,
-    width: rect.width,
-    height: rect.height,
+    left: (rect.left - parentRect.left) / scale,
+    top: (rect.top - parentRect.top) / scale,
+    width: rect.width / scale,
+    height: rect.height / scale,
   };
 }
 
@@ -903,14 +979,14 @@ function eventArguments(event) {
     }));
 }
 
-function createArgumentPiece(arg) {
+function createArgumentPiece(arg, showLabel = true) {
   const node = els.template.content.firstElementChild.cloneNode(true);
   node.classList.add("argument-node", `${arg.role}-answer-node`);
   node.dataset.argumentId = arg.id;
   node.dataset.argumentLabel = arg.label;
   node.dataset.argumentRole = arg.role;
   node.innerHTML = `
-    <span class="argument-node-role">${escapeHtml(arg.label)}</span>
+    ${showLabel ? `<span class="argument-node-role">${escapeHtml(arg.label)}</span>` : ""}
     <strong>${escapeHtml(arg.value)}</strong>
   `;
   node.setAttribute("aria-pressed", "false");
@@ -931,9 +1007,10 @@ function initialStoryPiecePosition(index, total) {
   const columns = Math.min(6, Math.max(3, Math.ceil(Math.sqrt(total))));
   const column = index % columns;
   const row = Math.floor(index / columns);
+  const rowOffset = column % 2 === 0 ? 0 : 3;
   return {
     x: 4 + column * (90 / columns),
-    y: 76 + (row % 3) * 7,
+    y: 74 + (row % 4) * 6 + rowOffset,
   };
 }
 
@@ -1020,7 +1097,7 @@ function finishPieceMove(event) {
   document.removeEventListener("pointercancel", cancelPieceMove);
 
   const slot = dropzoneFromPoint(event.clientX, event.clientY);
-  const graph = graphFromPoint(event.clientX, event.clientY);
+  const graph = storyBoardGraphFromPoint(event.clientX, event.clientY);
   if (slot) {
     placePieceInSlot(drag.piece, slot);
   } else if (graph) {
@@ -1047,7 +1124,8 @@ function cancelPieceMove() {
 function placePieceInSlot(piece, slot) {
   const existing = slot.querySelector(".argument-piece");
   if (existing && existing !== piece) {
-    placePieceOnBoard(existing, slot.closest(".argument-graph"), slot.getBoundingClientRect().left, slot.getBoundingClientRect().top);
+    const slotRect = slot.getBoundingClientRect();
+    placePieceOnBoard(existing, slot.closest(".argument-graph"), slotRect.left, slotRect.top);
   }
   slot.textContent = "";
   slot.append(piece);
@@ -1059,10 +1137,19 @@ function placePieceOnBoard(piece, graph, viewportLeft, viewportTop) {
   const layer = graph?.querySelector(".argument-piece-layer");
   if (!layer) return;
 
+  const graphScale = argumentGraphScale(graph);
   const graphRect = graph.getBoundingClientRect();
   const pieceRect = piece.getBoundingClientRect();
-  const left = clamp(viewportLeft - graphRect.left, 8, graphRect.width - pieceRect.width - 8);
-  const top = clamp(viewportTop - graphRect.top, 8, graphRect.height - pieceRect.height - 8);
+  const left = clamp(
+    (viewportLeft - graphRect.left) / graphScale,
+    8,
+    (graphRect.width - pieceRect.width) / graphScale - 8,
+  );
+  const top = clamp(
+    (viewportTop - graphRect.top) / graphScale,
+    8,
+    (graphRect.height - pieceRect.height) / graphScale - 8,
+  );
 
   layer.append(piece);
   piece.classList.add("board-piece");
@@ -1117,10 +1204,24 @@ function dropzoneFromPoint(x, y) {
     .find(Boolean) || null;
 }
 
-function graphFromPoint(x, y) {
-  return document.elementsFromPoint(x, y)
-    .map((element) => element.closest(".argument-graph"))
-    .find(Boolean) || null;
+function storyBoardGraphFromPoint(x, y) {
+  const graph = els.puzzleBoard.querySelector(".story-argument-graph");
+  if (!graph) return null;
+
+  const graphRect = graph.getBoundingClientRect();
+  if (pointInRect(x, y, graphRect)) return graph;
+
+  const stageRect = els.puzzleBoardStage?.getBoundingClientRect();
+  if (stageRect && pointInRect(x, y, stageRect)) return graph;
+
+  const viewportRect = els.puzzleBoardViewport?.getBoundingClientRect();
+  if (viewportRect && pointInRect(x, y, viewportRect)) return graph;
+
+  return null;
+}
+
+function pointInRect(x, y, rect) {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
 function moveFocusedPieceToSlot(slot) {
@@ -1214,19 +1315,43 @@ function setSetupCollapsed(collapsed) {
   els.setupPanel.hidden = collapsed;
   els.toggleSetupButton.textContent = collapsed ? "Upload game files" : "Hide upload";
   els.toggleSetupButton.setAttribute("aria-expanded", String(!collapsed));
-  requestAnimationFrame(updateAllArgumentGraphs);
+  requestAnimationFrame(syncPuzzleBoardLayout);
+}
+
+function setOptionsCollapsed(collapsed) {
+  document.body.classList.toggle("options-collapsed", collapsed);
+  els.optionsPanel.hidden = collapsed;
+  els.toggleOptionsButton.textContent = collapsed ? "Show options" : "Hide options";
+  els.toggleOptionsButton.setAttribute("aria-expanded", String(!collapsed));
+  requestAnimationFrame(syncPuzzleBoardLayout);
 }
 
 els.toggleSetupButton.addEventListener("click", () => {
   setSetupCollapsed(!document.body.classList.contains("setup-collapsed"));
 });
 els.hideSetupPanelButton.addEventListener("click", () => setSetupCollapsed(true));
+els.toggleOptionsButton.addEventListener("click", () => {
+  setOptionsCollapsed(!document.body.classList.contains("options-collapsed"));
+});
+els.hideOptionsPanelButton.addEventListener("click", () => setOptionsCollapsed(true));
 els.checkPuzzleButton.addEventListener("click", checkPuzzle);
 els.newPuzzleButton.addEventListener("click", () => {
   chooseMissingArguments();
   renderPuzzle();
   setScore(0);
   setStatus("Puzzle board reset.");
+});
+els.zoomOutButton.addEventListener("click", () => {
+  setPuzzleBoardZoom(state.boardZoom - BOARD_ZOOM_STEP);
+});
+els.zoomInButton.addEventListener("click", () => {
+  setPuzzleBoardZoom(state.boardZoom + BOARD_ZOOM_STEP);
+});
+els.resetZoomButton.addEventListener("click", () => {
+  setPuzzleBoardZoom(1);
+});
+els.puzzleZoomSlider.addEventListener("input", () => {
+  setPuzzleBoardZoom(Number(els.puzzleZoomSlider.value) / 100);
 });
 
 document.querySelectorAll(".mode-tab").forEach((button) => {
@@ -1235,10 +1360,16 @@ document.querySelectorAll(".mode-tab").forEach((button) => {
     document.querySelectorAll(".mode-view").forEach((view) => view.classList.remove("active"));
     button.classList.add("active");
     document.querySelector(`#${button.dataset.mode}Mode`).classList.add("active");
-    requestAnimationFrame(updateAllArgumentGraphs);
+    requestAnimationFrame(syncPuzzleBoardLayout);
   });
 });
 
-window.addEventListener("resize", () => requestAnimationFrame(updateAllArgumentGraphs));
+window.addEventListener("resize", () => requestAnimationFrame(syncPuzzleBoardLayout));
 
+if (window.ResizeObserver && els.puzzleBoardViewport) {
+  const puzzleBoardResizeObserver = new ResizeObserver(() => requestAnimationFrame(syncPuzzleBoardLayout));
+  puzzleBoardResizeObserver.observe(els.puzzleBoardViewport);
+}
+
+setOptionsCollapsed(true);
 renderGame(demoGame);
