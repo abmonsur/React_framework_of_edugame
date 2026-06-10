@@ -961,14 +961,15 @@ function relationLabel(role) {
 }
 
 function eventArguments(event) {
+  const agent = normalizeList(event.agent).join(", ");
+  const patient = normalizeList(event.patient).join(", ");
   return [
-    ["action", "Action", event.trigger],
-    ["agent", "Agent", event.agent.join(", ")],
-    ["patient", "Patient", event.patient.join(", ")],
-    ["location", "Where", event.location],
-    ["time", "When", event.time],
+    ["action", "Action", event.trigger || "Not specified"],
+    ["agent", "Agent", agent || "Not specified"],
+    ["patient", "Patient", patient || "Not specified"],
+    ["location", "Where", event.location || "Not specified"],
+    ["time", "When", event.time || "Not specified"],
   ]
-    .filter(([, , value]) => value)
     .map(([role, label, value]) => ({
       id: `${event.id}:${role}`,
       eventId: event.id,
