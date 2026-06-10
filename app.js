@@ -8,6 +8,7 @@ const state = {
   game: null,
   missingArgumentIds: new Set(),
   activeDrag: null,
+  activeConnector: null,
   boardZoom: 1,
 };
 
@@ -630,6 +631,9 @@ function createStoryEventCluster(event, graph) {
       edgeLabel.className = `argument-edge-label ${arg.role}-edge-label`;
       edgeLabel.dataset.edgeId = arg.id;
       edgeLabel.textContent = relationLabel(arg.role);
+      edgeLabel.tabIndex = 0;
+      edgeLabel.setAttribute("role", "button");
+      edgeLabel.setAttribute("aria-label", `Drag ${arg.label} relation to a puzzle piece`);
 
       const node = document.createElement("div");
       node.className = `argument-node argument-target-node ${arg.role}-node`;
@@ -797,7 +801,7 @@ function updateArgumentGraphEdges(graph) {
     if (!target || !path || !label) return;
 
     const sourceRect = relativeRect(action, graphRect, graphScale);
-    const targetRect = relativeRect(target, graphRect, graphScale);
+    const targetRect = relativeRect(edgeTargetElement(target), graphRect, graphScale);
     const sourceCenter = rectCenter(sourceRect);
     const targetCenter = rectCenter(targetRect);
     const start = rectAnchor(sourceRect, targetCenter, 8);
@@ -834,7 +838,7 @@ function updateStoryArgumentGraphEdges(graph) {
 
     const role = path.dataset.edgeRole;
     const sourceRect = relativeRect(action, graphRect, graphScale);
-    const targetRect = relativeRect(target, graphRect, graphScale);
+    const targetRect = connectorTargetRect(target, graphRect, graphScale, argumentId);
     const sourceCenter = rectCenter(sourceRect);
     const targetCenter = rectCenter(targetRect);
     const start = rectAnchor(sourceRect, targetCenter, 8);
@@ -849,6 +853,43 @@ function updateStoryArgumentGraphEdges(graph) {
     label.style.left = `${labelPoint.x}px`;
     label.style.top = `${labelPoint.y}px`;
   });
+}
+
+function connectorTargetRect(target, graphRect, graphScale, argumentId) {
+  if (state.activeConnector?.argumentId === argumentId) {
+    return pointRect(relativePoint(state.activeConnector.x, state.activeConnector.y, graphRect, graphScale));
+  }
+
+  return relativeRect(edgeTargetElement(target), graphRect, graphScale);
+}
+
+function edgeTargetElement(target) {
+  const placedPiece = target.querySelector(".argument-piece");
+  if (placedPiece) return placedPiece;
+
+  const connectedPiece = connectedPieceForTarget(target);
+  if (connectedPiece) return connectedPiece;
+
+  const activeSlot = state.activeDrag?.currentSlot;
+  if (activeSlot && target.contains(activeSlot)) return state.activeDrag.piece;
+
+  return target;
+}
+
+function relativePoint(clientX, clientY, parentRect, scale = 1) {
+  return {
+    x: (clientX - parentRect.left) / scale,
+    y: (clientY - parentRect.top) / scale,
+  };
+}
+
+function pointRect(point) {
+  return {
+    left: point.x,
+    top: point.y,
+    width: 0,
+    height: 0,
+  };
 }
 
 function argumentGraphScale(graph) {
@@ -1020,6 +1061,21 @@ function enablePuzzlePieceMovement() {
     piece.addEventListener("pointerdown", (event) => startPieceMove(event, piece));
   });
 
+  document.querySelectorAll(".story-argument-graph .argument-edge-label[data-edge-id]").forEach((label) => {
+    label.addEventListener("pointerdown", (event) => startConnectorDrag(event, label.dataset.edgeId));
+  });
+
+  document.querySelectorAll(".story-argument-graph .argument-edge-line[data-edge-id]").forEach((path) => {
+    path.addEventListener("pointerdown", (event) => startConnectorDrag(event, path.dataset.edgeId));
+  });
+
+  document.querySelectorAll(".story-argument-graph .argument-target-node[data-argument-id]").forEach((target) => {
+    target.addEventListener("pointerdown", (event) => {
+      if (event.target.closest(".argument-piece")) return;
+      startConnectorDrag(event, target.dataset.argumentId);
+    });
+  });
+
   document.querySelectorAll(".dropzone").forEach((slot) => {
     slot.addEventListener("keydown", (event) => {
       if (event.target !== slot) return;
@@ -1028,6 +1084,126 @@ function enablePuzzlePieceMovement() {
       moveFocusedPieceToSlot(slot);
     });
   });
+}
+
+function startConnectorDrag(event, argumentId) {
+  if (event.button !== undefined && event.button !== 0) return;
+  event.preventDefault();
+
+  state.activeConnector = {
+    argumentId,
+    x: event.clientX,
+    y: event.clientY,
+    currentPiece: null,
+  };
+
+  document.body.classList.add("connector-dragging");
+  setCurrentConnectorPiece(pieceFromPoint(event.clientX, event.clientY));
+  requestAnimationFrame(updateAllArgumentGraphs);
+
+  document.addEventListener("pointermove", moveConnector);
+  document.addEventListener("pointerup", finishConnectorDrag, { once: true });
+  document.addEventListener("pointercancel", cancelConnectorDrag, { once: true });
+}
+
+function moveConnector(event) {
+  const connector = state.activeConnector;
+  if (!connector) return;
+
+  connector.x = event.clientX;
+  connector.y = event.clientY;
+  setCurrentConnectorPiece(pieceFromPoint(event.clientX, event.clientY));
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function finishConnectorDrag(event) {
+  const connector = state.activeConnector;
+  if (!connector) return;
+
+  document.removeEventListener("pointermove", moveConnector);
+  document.removeEventListener("pointercancel", cancelConnectorDrag);
+
+  const piece = pieceFromPoint(event.clientX, event.clientY) || connector.currentPiece;
+  const slot = dropzoneForArgument(connector.argumentId);
+  if (piece && slot) {
+    connectSlotToPiece(slot, piece);
+    resetEmptyDropzones();
+  }
+
+  cleanupConnectorDrag();
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function cancelConnectorDrag() {
+  document.removeEventListener("pointermove", moveConnector);
+  document.removeEventListener("pointerup", finishConnectorDrag);
+  cleanupConnectorDrag();
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function cleanupConnectorDrag() {
+  setCurrentConnectorPiece(null);
+  document.body.classList.remove("connector-dragging");
+  state.activeConnector = null;
+}
+
+function setCurrentConnectorPiece(piece) {
+  const connector = state.activeConnector;
+  if (!connector || connector.currentPiece === piece) return;
+  if (connector.currentPiece) connector.currentPiece.classList.remove("connector-over");
+  connector.currentPiece = piece;
+  if (connector.currentPiece) connector.currentPiece.classList.add("connector-over");
+}
+
+function pieceFromPoint(x, y) {
+  return document.elementsFromPoint(x, y)
+    .map((element) => element.closest(".argument-piece"))
+    .find(Boolean) || null;
+}
+
+function dropzoneForArgument(argumentId) {
+  return Array.from(els.puzzleBoard.querySelectorAll(".dropzone"))
+    .find((slot) => slot.dataset.acceptArgumentId === argumentId) || null;
+}
+
+function connectSlotToPiece(slot, piece) {
+  clearSlotConnection(slot);
+  slot.dataset.connectedPieceId = piece.dataset.argumentId;
+  slot.classList.add("connected");
+  slot.classList.remove("correct", "incorrect");
+  piece.classList.add("connected-piece");
+}
+
+function clearPieceConnections(piece) {
+  document.querySelectorAll(".dropzone.connected").forEach((slot) => {
+    if (slot.dataset.connectedPieceId !== piece.dataset.argumentId) return;
+    delete slot.dataset.connectedPieceId;
+    slot.classList.remove("connected", "correct", "incorrect");
+  });
+  piece.classList.remove("connected-piece");
+}
+
+function clearSlotConnection(slot) {
+  const connectedPiece = connectedPieceForSlot(slot);
+  delete slot.dataset.connectedPieceId;
+  slot.classList.remove("connected", "correct", "incorrect");
+  if (!connectedPiece) return;
+
+  const stillConnected = Array.from(document.querySelectorAll(".dropzone.connected"))
+    .some((connectedSlot) => connectedSlot.dataset.connectedPieceId === connectedPiece.dataset.argumentId);
+  if (!stillConnected) connectedPiece.classList.remove("connected-piece");
+}
+
+function connectedPieceForTarget(target) {
+  const slot = target.querySelector(".dropzone");
+  return slot ? connectedPieceForSlot(slot) : null;
+}
+
+function connectedPieceForSlot(slot) {
+  const connectedPieceId = slot.dataset.connectedPieceId;
+  if (!connectedPieceId) return null;
+  return Array.from(els.puzzleBoard.querySelectorAll(".argument-piece"))
+    .find((piece) => piece.dataset.argumentId === connectedPieceId) || null;
 }
 
 function startPieceMove(event, piece) {
@@ -1088,6 +1264,7 @@ function movePiece(event) {
   drag.piece.style.left = `${event.clientX - drag.offsetX}px`;
   drag.piece.style.top = `${event.clientY - drag.offsetY}px`;
   setCurrentDropTarget(dropzoneFromPoint(event.clientX, event.clientY));
+  requestAnimationFrame(updateAllArgumentGraphs);
 }
 
 function finishPieceMove(event) {
@@ -1123,6 +1300,8 @@ function cancelPieceMove() {
 }
 
 function placePieceInSlot(piece, slot) {
+  clearPieceConnections(piece);
+  clearSlotConnection(slot);
   const existing = slot.querySelector(".argument-piece");
   if (existing && existing !== piece) {
     const slotRect = slot.getBoundingClientRect();
@@ -1131,7 +1310,17 @@ function placePieceInSlot(piece, slot) {
   slot.textContent = "";
   slot.append(piece);
   piece.classList.remove("board-piece");
+  clearPieceBoardPosition(piece);
   slot.classList.remove("correct", "incorrect");
+}
+
+function clearPieceBoardPosition(piece) {
+  piece.style.left = "";
+  piece.style.top = "";
+  piece.style.position = "";
+  piece.style.width = "";
+  piece.style.zIndex = "";
+  piece.style.pointerEvents = "";
 }
 
 function placePieceOnBoard(piece, graph, viewportLeft, viewportTop) {
@@ -1243,7 +1432,7 @@ function clamp(value, min, max) {
 
 function resetEmptyDropzones() {
   document.querySelectorAll(".dropzone").forEach((slot) => {
-    if (!slot.querySelector(".argument-piece")) slot.textContent = "";
+    if (!slot.querySelector(".argument-piece") && !slot.dataset.connectedPieceId) slot.textContent = "";
     slot.classList.remove("piece-over", "needs-selection");
   });
 }
@@ -1252,7 +1441,7 @@ function checkPuzzle() {
   let correctCount = 0;
   const slots = els.puzzleBoard.querySelectorAll(".dropzone");
   slots.forEach((slot) => {
-    const piece = slot.querySelector(".argument-piece");
+    const piece = slot.querySelector(".argument-piece") || connectedPieceForSlot(slot);
     const correct = Boolean(piece) && piece.dataset.argumentId === slot.dataset.acceptArgumentId;
     slot.classList.toggle("correct", correct);
     slot.classList.toggle("incorrect", !correct);

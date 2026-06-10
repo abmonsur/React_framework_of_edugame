@@ -622,11 +622,20 @@ h2 {
   pointer-events: none;
 }
 
+.story-argument-graph .argument-edges {
+  pointer-events: auto;
+}
+
 .argument-edge-line {
   fill: none;
   stroke: #617189;
   stroke-linecap: round;
   stroke-width: 2.8;
+}
+
+.story-argument-graph .argument-edge-line {
+  cursor: crosshair;
+  pointer-events: stroke;
 }
 
 .argument-edge-arrow {
@@ -662,18 +671,30 @@ h2 {
 .argument-edge-label {
   position: absolute;
   z-index: 2;
-  pointer-events: none;
+  pointer-events: auto;
   padding: 3px 7px;
   border: 1px solid #cfd6e2;
   border-radius: 999px;
   color: #445062;
   background: #fff;
+  cursor: crosshair;
   font-size: 0.76rem;
   font-weight: 800;
   line-height: 1;
   text-transform: uppercase;
   transform: translate(-50%, -50%);
   box-shadow: 0 4px 12px rgba(24, 32, 42, 0.08);
+}
+
+.argument-edge-label:hover,
+.argument-edge-label:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.connector-dragging,
+.connector-dragging * {
+  cursor: crosshair !important;
 }
 
 .argument-node {
@@ -782,7 +803,9 @@ h2 {
 }
 
 .argument-piece:active,
-.argument-piece.moving {
+.argument-piece.moving,
+.argument-piece.connector-over,
+.argument-piece.connected-piece {
   border-color: var(--accent);
   background: #eef8f4;
   cursor: grabbing;
@@ -818,6 +841,10 @@ h2 {
 }
 
 .dropzone.piece-over {
+  background: rgba(11, 107, 87, 0.08);
+}
+
+.dropzone.connected {
   background: rgba(11, 107, 87, 0.08);
 }
 
