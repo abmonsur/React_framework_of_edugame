@@ -9,6 +9,7 @@ const state = {
   missingArgumentIds: new Set(),
   activeDrag: null,
   activeConnector: null,
+  activeImageDrag: null,
   boardZoom: 1,
 };
 
@@ -611,7 +612,7 @@ function createStoryEventCluster(event, graph) {
   }
 
   const actionNode = document.createElement("div");
-  actionNode.className = "argument-node action-node event-action-node";
+  actionNode.className = "argument-node action-node event-action-node movable-image-node";
   actionNode.innerHTML = `
     <span class="piece-number">Scene ${event.scene_index + 1} / Event ${event.order + 1}</span>
     <span class="argument-node-role">Action</span>
@@ -635,6 +636,20 @@ function createStoryEventCluster(event, graph) {
       edgeLabel.setAttribute("role", "button");
       edgeLabel.setAttribute("aria-label", `Drag ${arg.label} relation to a puzzle piece`);
 
+      const disconnectButton = document.createElement("button");
+      disconnectButton.className = "disconnect-connection-button";
+      disconnectButton.type = "button";
+      disconnectButton.hidden = true;
+      disconnectButton.dataset.argumentId = arg.id;
+      disconnectButton.setAttribute("aria-label", `Disconnect ${arg.label}`);
+      disconnectButton.addEventListener("click", () => {
+        const slot = node.querySelector(".dropzone");
+        if (!slot) return;
+        clearSlotConnection(slot);
+        resetEmptyDropzones();
+        requestAnimationFrame(updateAllArgumentGraphs);
+      });
+
       const node = document.createElement("div");
       node.className = `argument-node argument-target-node ${arg.role}-node`;
       node.dataset.argumentId = arg.id;
@@ -642,7 +657,7 @@ function createStoryEventCluster(event, graph) {
 
       branch.append(node);
       cluster.append(branch);
-      graph.append(edgeLabel);
+      graph.append(edgeLabel, disconnectButton);
     });
 
   return cluster;
@@ -834,6 +849,7 @@ function updateStoryArgumentGraphEdges(graph) {
     const argumentId = target.dataset.argumentId;
     const path = svg.querySelector(`[data-edge-id="${cssEscape(argumentId)}"]`);
     const label = graph.querySelector(`.argument-edge-label[data-edge-id="${cssEscape(argumentId)}"]`);
+    const disconnectButton = graph.querySelector(`.disconnect-connection-button[data-argument-id="${cssEscape(argumentId)}"]`);
     if (!action || !path || !label) return;
 
     const role = path.dataset.edgeRole;
@@ -852,7 +868,20 @@ function updateStoryArgumentGraphEdges(graph) {
     );
     label.style.left = `${labelPoint.x}px`;
     label.style.top = `${labelPoint.y}px`;
+    updateDisconnectButton(disconnectButton, target, end);
   });
+}
+
+function updateDisconnectButton(button, target, end) {
+  if (!button) return;
+
+  const slot = target.querySelector(".dropzone");
+  const connected = Boolean(slot?.dataset.connectedPieceId);
+  button.hidden = !connected;
+  if (!connected) return;
+
+  button.style.left = `${end.x}px`;
+  button.style.top = `${end.y}px`;
 }
 
 function connectorTargetRect(target, graphRect, graphScale, argumentId) {
@@ -860,7 +889,51 @@ function connectorTargetRect(target, graphRect, graphScale, argumentId) {
     return pointRect(relativePoint(state.activeConnector.x, state.activeConnector.y, graphRect, graphScale));
   }
 
+  const connectedPiece = connectedPieceForTarget(target);
+  if (connectedPiece) {
+    return connectedPieceAnchorRect(target, connectedPiece, graphRect, graphScale);
+  }
+
   return relativeRect(edgeTargetElement(target), graphRect, graphScale);
+}
+
+function connectedPieceAnchorRect(target, piece, graphRect, graphScale) {
+  const pieceRect = relativeRect(piece, graphRect, graphScale);
+  const slot = target.querySelector(".dropzone");
+  const connectedSlots = connectedSlotsForPiece(piece);
+  const index = Math.max(0, connectedSlots.indexOf(slot));
+  const point = connectionAnchorPoint(pieceRect, index, connectedSlots.length);
+  return {
+    left: point.x - 4,
+    top: point.y - 4,
+    width: 8,
+    height: 8,
+  };
+}
+
+function connectionAnchorPoint(rect, index, total) {
+  const anchors = [
+    { x: 0.5, y: 0 },
+    { x: 1, y: 0.28 },
+    { x: 1, y: 0.72 },
+    { x: 0.5, y: 1 },
+    { x: 0, y: 0.72 },
+    { x: 0, y: 0.28 },
+  ];
+
+  if (total <= anchors.length) {
+    const anchor = anchors[index % anchors.length];
+    return {
+      x: rect.left + rect.width * anchor.x,
+      y: rect.top + rect.height * anchor.y,
+    };
+  }
+
+  const angle = (-Math.PI / 2) + (Math.PI * 2 * index) / total;
+  return {
+    x: rect.left + rect.width / 2 + Math.cos(angle) * rect.width * 0.52,
+    y: rect.top + rect.height / 2 + Math.sin(angle) * rect.height * 0.52,
+  };
 }
 
 function edgeTargetElement(target) {
@@ -987,6 +1060,7 @@ function createStoryDropzone(arg) {
   dropzone.tabIndex = 0;
   dropzone.textContent = "";
   dropzone.dataset.acceptArgumentId = arg.id;
+  dropzone.dataset.argumentLabel = arg.label;
   dropzone.setAttribute("role", "button");
   dropzone.setAttribute("aria-label", `Place ${arg.label} node`);
   return dropzone;
@@ -1061,6 +1135,10 @@ function enablePuzzlePieceMovement() {
     piece.addEventListener("pointerdown", (event) => startPieceMove(event, piece));
   });
 
+  document.querySelectorAll(".story-argument-graph .movable-image-node").forEach((node) => {
+    node.addEventListener("pointerdown", (event) => startImageBoxMove(event, node));
+  });
+
   document.querySelectorAll(".story-argument-graph .argument-edge-label[data-edge-id]").forEach((label) => {
     label.addEventListener("pointerdown", (event) => startConnectorDrag(event, label.dataset.edgeId));
   });
@@ -1083,6 +1161,78 @@ function enablePuzzlePieceMovement() {
       event.preventDefault();
       moveFocusedPieceToSlot(slot);
     });
+  });
+}
+
+function startImageBoxMove(event, node) {
+  if (event.button !== undefined && event.button !== 0) return;
+  event.preventDefault();
+
+  state.activeImageDrag = {
+    node,
+    startX: Number(node.dataset.moveX) || 0,
+    startY: Number(node.dataset.moveY) || 0,
+    pointerX: event.clientX,
+    pointerY: event.clientY,
+  };
+
+  node.classList.add("moving");
+  document.addEventListener("pointermove", moveImageBox);
+  document.addEventListener("pointerup", finishImageBoxMove, { once: true });
+  document.addEventListener("pointercancel", cancelImageBoxMove, { once: true });
+}
+
+function moveImageBox(event) {
+  const drag = state.activeImageDrag;
+  if (!drag) return;
+
+  const nextX = drag.startX + (event.clientX - drag.pointerX) / state.boardZoom;
+  const nextY = drag.startY + (event.clientY - drag.pointerY) / state.boardZoom;
+  setImageBoxPosition(drag.node, nextX, nextY);
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function finishImageBoxMove() {
+  if (!state.activeImageDrag) return;
+
+  document.removeEventListener("pointermove", moveImageBox);
+  document.removeEventListener("pointercancel", cancelImageBoxMove);
+  state.activeImageDrag.node.classList.remove("moving");
+  state.activeImageDrag = null;
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function cancelImageBoxMove() {
+  const drag = state.activeImageDrag;
+  if (!drag) return;
+
+  document.removeEventListener("pointermove", moveImageBox);
+  document.removeEventListener("pointerup", finishImageBoxMove);
+  setImageBoxPosition(drag.node, drag.startX, drag.startY);
+  drag.node.classList.remove("moving");
+  state.activeImageDrag = null;
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function setImageBoxPosition(node, x, y) {
+  node.dataset.moveX = String(x);
+  node.dataset.moveY = String(y);
+  node.style.transform = `translate(${x}px, ${y}px)`;
+  syncClusterArgumentTargets(node.closest(".event-graph-cluster"));
+}
+
+function syncClusterArgumentTargets(cluster) {
+  if (!cluster) return;
+
+  const action = cluster.querySelector(".movable-image-node");
+  const x = Number(action?.dataset.moveX) || 0;
+  const y = Number(action?.dataset.moveY) || 0;
+
+  cluster.querySelectorAll(".argument-target-node[data-argument-id]").forEach((target) => {
+    const slot = target.querySelector(".dropzone");
+    const hasPlacedPiece = Boolean(target.querySelector(".argument-piece"));
+    const hasConnectedPiece = Boolean(slot?.dataset.connectedPieceId);
+    target.style.transform = hasPlacedPiece || hasConnectedPiece ? "" : `translate(${x}px, ${y}px)`;
   });
 }
 
@@ -1171,7 +1321,9 @@ function connectSlotToPiece(slot, piece) {
   slot.dataset.connectedPieceId = piece.dataset.argumentId;
   slot.classList.add("connected");
   slot.classList.remove("correct", "incorrect");
+  slot.setAttribute("aria-label", `${slot.dataset.argumentLabel || "Argument"} connected.`);
   piece.classList.add("connected-piece");
+  syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
 }
 
 function clearPieceConnections(piece) {
@@ -1179,6 +1331,7 @@ function clearPieceConnections(piece) {
     if (slot.dataset.connectedPieceId !== piece.dataset.argumentId) return;
     delete slot.dataset.connectedPieceId;
     slot.classList.remove("connected", "correct", "incorrect");
+    syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
   });
   piece.classList.remove("connected-piece");
 }
@@ -1187,10 +1340,11 @@ function clearSlotConnection(slot) {
   const connectedPiece = connectedPieceForSlot(slot);
   delete slot.dataset.connectedPieceId;
   slot.classList.remove("connected", "correct", "incorrect");
+  slot.setAttribute("aria-label", `Place ${slot.dataset.argumentLabel || "argument"} node`);
+  syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
   if (!connectedPiece) return;
 
-  const stillConnected = Array.from(document.querySelectorAll(".dropzone.connected"))
-    .some((connectedSlot) => connectedSlot.dataset.connectedPieceId === connectedPiece.dataset.argumentId);
+  const stillConnected = connectedSlotsForPiece(connectedPiece).length > 0;
   if (!stillConnected) connectedPiece.classList.remove("connected-piece");
 }
 
@@ -1204,6 +1358,11 @@ function connectedPieceForSlot(slot) {
   if (!connectedPieceId) return null;
   return Array.from(els.puzzleBoard.querySelectorAll(".argument-piece"))
     .find((piece) => piece.dataset.argumentId === connectedPieceId) || null;
+}
+
+function connectedSlotsForPiece(piece) {
+  return Array.from(els.puzzleBoard.querySelectorAll(".dropzone.connected"))
+    .filter((slot) => slot.dataset.connectedPieceId === piece.dataset.argumentId);
 }
 
 function startPieceMove(event, piece) {
@@ -1312,6 +1471,7 @@ function placePieceInSlot(piece, slot) {
   piece.classList.remove("board-piece");
   clearPieceBoardPosition(piece);
   slot.classList.remove("correct", "incorrect");
+  syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
 }
 
 function clearPieceBoardPosition(piece) {
