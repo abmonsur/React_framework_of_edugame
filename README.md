@@ -41,13 +41,31 @@ The player flow is:
 3. Use each scene image and relationship graph as clues for event arguments.
 4. Move event-argument boxes around the whole-story board and place them onto
    the matching graph edge endpoint.
-5. Check the puzzle. Correctly placed argument pieces earn points.
+5. Check the puzzle. The completed player graph is scored against the answer
+   graph.
 6. Use **Review** to see every event with all extracted arguments visible.
 
-Scoring is intentionally simple:
+Scoring compares the player's completed graph to the generated answer graph:
 
-- Each correctly filled event-argument slot earns points.
-- Starting a new puzzle resets the movable boxes on the whole-story board.
+- The scorer builds `groundTruth` and `player` graphs after **Check Puzzle**.
+- Ground-truth edges are matched to player edges by edge `id`. Edges without an
+  `id` are matched by relation label plus occurrence order.
+- Each matched edge compares the connected source and target node labels.
+- Node labels are scored with MiniLM sentence embeddings when the browser can
+  load the model. The default scoring model is
+  `sentence-transformers/all-MiniLM-L6-v2`; the browser UI uses the compatible
+  `Xenova/all-MiniLM-L6-v2` Transformers.js model. If the model cannot load,
+  the UI falls back to exact/token label similarity so the game remains usable.
+- Each edge score is `(source similarity + target similarity) / 2`.
+- The overall score is the average of all ground-truth edge scores.
+- Missing matching player edges score `0.0`.
+- Extra player edges are reported as `playerExtraEdgeCount`, but do not directly
+  reduce the average except by failing to match expected edges.
+- Direction matters. The generic scorer supports an `undirected` option, but the
+  UI uses directed scoring.
+- `correctEdgeCount` only counts edges whose score is exactly `1.0`.
+
+Starting a new puzzle resets the movable boxes on the whole-story board.
 
 This makes the UI useful both as a game and as a debugging surface for the SIM
 pipeline: if extracted arguments are unclear, missing, or poorly aligned with

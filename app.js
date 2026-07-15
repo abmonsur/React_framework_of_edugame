@@ -47,6 +47,12 @@ const els = {
 const BOARD_ZOOM_MIN = 0.6;
 const BOARD_ZOOM_MAX = 1.6;
 const BOARD_ZOOM_STEP = 0.1;
+const DEFAULT_SENTENCE_TRANSFORMER_MODEL = "sentence-transformers/all-MiniLM-L6-v2";
+const BROWSER_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
+const TRANSFORMERS_JS_URL = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
+
+let embeddingExtractorPromise = null;
+const embeddingCache = new Map();
 
 const demoGame = {
   title: "Haenyeo",
@@ -1101,6 +1107,7 @@ function createArgumentPiece(arg, showLabel = true) {
   node.dataset.argumentId = arg.id;
   node.dataset.argumentLabel = arg.label;
   node.dataset.argumentRole = arg.role;
+  node.dataset.argumentValue = arg.value;
   node.innerHTML = `
     ${showLabel ? `<span class="argument-node-role">${escapeHtml(arg.label)}</span>` : ""}
     <strong>${escapeHtml(arg.value)}</strong>
@@ -1597,18 +1604,365 @@ function resetEmptyDropzones() {
   });
 }
 
-function checkPuzzle() {
-  let correctCount = 0;
+function argumentById(argumentId) {
+  return sortedGameEvents()
+    .flatMap(eventArguments)
+    .find((arg) => arg.id === argumentId) || null;
+}
+
+function eventById(eventId) {
+  return state.game.events.find((event) => event.id === eventId) || null;
+}
+
+function buildGroundTruthGraph() {
+  const nodes = [];
+  const edges = [];
+
+  sortedGameEvents().forEach((event) => {
+    const actionNodeId = `${event.id}:action`;
+    nodes.push({
+      id: actionNodeId,
+      label: event.trigger || "Not specified",
+      role: "action",
+    });
+
+    eventArguments(event)
+      .filter((arg) => arg.role !== "action")
+      .forEach((arg) => {
+        nodes.push({
+          id: arg.id,
+          label: arg.value,
+          role: arg.role,
+        });
+        edges.push({
+          id: arg.id,
+          relation: relationLabel(arg.role),
+          source: actionNodeId,
+          target: arg.id,
+        });
+      });
+  });
+
+  return { nodes, edges };
+}
+
+function buildPlayerGraphFromBoard() {
+  const nodes = [];
+  const edges = [];
+  const seenNodeIds = new Set();
+
+  const addNode = (node) => {
+    if (seenNodeIds.has(node.id)) return;
+    seenNodeIds.add(node.id);
+    nodes.push(node);
+  };
+
   const slots = els.puzzleBoard.querySelectorAll(".dropzone");
   slots.forEach((slot) => {
     const piece = slot.querySelector(".argument-piece") || connectedPieceForSlot(slot);
-    const correct = Boolean(piece) && piece.dataset.argumentId === slot.dataset.acceptArgumentId;
-    slot.classList.toggle("correct", correct);
-    slot.classList.toggle("incorrect", !correct);
-    if (correct) correctCount += 1;
+    if (!piece) return;
+
+    const expectedArg = argumentById(slot.dataset.acceptArgumentId);
+    const event = expectedArg ? eventById(expectedArg.eventId) : null;
+    if (!expectedArg || !event) return;
+
+    const actionNodeId = `${event.id}:action`;
+    const playerTargetNodeId = `player:${slot.dataset.acceptArgumentId}:${piece.dataset.argumentId}`;
+
+    addNode({
+      id: actionNodeId,
+      label: event.trigger || "Not specified",
+      role: "action",
+    });
+    addNode({
+      id: playerTargetNodeId,
+      label: piece.dataset.argumentValue || piece.textContent.trim(),
+      role: piece.dataset.argumentRole || expectedArg.role,
+    });
+    edges.push({
+      id: slot.dataset.acceptArgumentId,
+      relation: relationLabel(expectedArg.role),
+      source: actionNodeId,
+      target: playerTargetNodeId,
+      pieceArgumentId: piece.dataset.argumentId,
+    });
   });
-  setScore(correctCount * 10);
-  setStatus(`${correctCount} of ${slots.length} event-argument pieces are correct.`);
+
+  return { nodes, edges };
+}
+
+function graphNodeLabel(graph, nodeRef) {
+  if (!nodeRef) return "";
+  if (typeof nodeRef === "object") return nodeRef.label || nodeRef.value || nodeRef.id || "";
+  const node = graph.nodes?.find((candidate) => candidate.id === nodeRef);
+  return node?.label || String(nodeRef);
+}
+
+function indexedEdgesById(edges) {
+  const map = new Map();
+  edges.forEach((edge) => {
+    if (edge.id && !map.has(edge.id)) map.set(edge.id, edge);
+  });
+  return map;
+}
+
+function edgeOccurrenceKey(edge) {
+  return edge.relation || edge.label || edge.type || "";
+}
+
+function occurrenceEdgeBuckets(edges) {
+  const buckets = new Map();
+  edges.forEach((edge) => {
+    if (edge.id) return;
+    const key = edgeOccurrenceKey(edge);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(edge);
+  });
+  return buckets;
+}
+
+function matchGraphEdges(groundTruthEdges, playerEdges) {
+  const playerById = indexedEdgesById(playerEdges);
+  const occurrenceBuckets = occurrenceEdgeBuckets(playerEdges);
+  const occurrenceIndexes = new Map();
+  const usedPlayerEdges = new Set();
+
+  const matches = groundTruthEdges.map((groundTruthEdge) => {
+    if (groundTruthEdge.id) {
+      const playerEdge = playerById.get(groundTruthEdge.id) || null;
+      if (playerEdge) usedPlayerEdges.add(playerEdge);
+      return { groundTruthEdge, playerEdge };
+    }
+
+    const key = edgeOccurrenceKey(groundTruthEdge);
+    const index = occurrenceIndexes.get(key) || 0;
+    occurrenceIndexes.set(key, index + 1);
+    const playerEdge = occurrenceBuckets.get(key)?.[index] || null;
+    if (playerEdge) usedPlayerEdges.add(playerEdge);
+    return { groundTruthEdge, playerEdge };
+  });
+
+  const playerExtraEdges = playerEdges.filter((edge) => !usedPlayerEdges.has(edge));
+  return { matches, playerExtraEdges };
+}
+
+function normalizeComparableText(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function tokenizeText(value) {
+  return normalizeComparableText(value)
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+function lexicalSimilarity(left, right) {
+  const normalizedLeft = normalizeComparableText(left);
+  const normalizedRight = normalizeComparableText(right);
+  if (!normalizedLeft && !normalizedRight) return 1;
+  if (normalizedLeft === normalizedRight) return 1;
+
+  const leftTokens = new Set(tokenizeText(normalizedLeft));
+  const rightTokens = new Set(tokenizeText(normalizedRight));
+  if (!leftTokens.size || !rightTokens.size) return 0;
+
+  const intersectionSize = [...leftTokens].filter((token) => rightTokens.has(token)).length;
+  const unionSize = new Set([...leftTokens, ...rightTokens]).size;
+  return unionSize ? intersectionSize / unionSize : 0;
+}
+
+async function loadEmbeddingExtractor() {
+  if (!embeddingExtractorPromise) {
+    embeddingExtractorPromise = import(TRANSFORMERS_JS_URL)
+      .then(async ({ pipeline, env }) => {
+        if (env?.allowLocalModels !== undefined) env.allowLocalModels = false;
+        return pipeline("feature-extraction", BROWSER_EMBEDDING_MODEL);
+      });
+  }
+  return embeddingExtractorPromise;
+}
+
+async function sentenceEmbedding(label) {
+  const normalizedLabel = normalizeComparableText(label);
+  if (embeddingCache.has(normalizedLabel)) return embeddingCache.get(normalizedLabel);
+
+  const extractor = await loadEmbeddingExtractor();
+  const output = await extractor(normalizedLabel || " ", { pooling: "mean", normalize: true });
+  const embedding = Array.from(output.data);
+  embeddingCache.set(normalizedLabel, embedding);
+  return embedding;
+}
+
+function cosineSimilarity(leftVector, rightVector) {
+  let dot = 0;
+  let leftMagnitude = 0;
+  let rightMagnitude = 0;
+  const length = Math.min(leftVector.length, rightVector.length);
+
+  for (let index = 0; index < length; index += 1) {
+    dot += leftVector[index] * rightVector[index];
+    leftMagnitude += leftVector[index] ** 2;
+    rightMagnitude += rightVector[index] ** 2;
+  }
+
+  if (!leftMagnitude || !rightMagnitude) return 0;
+  return clamp(dot / (Math.sqrt(leftMagnitude) * Math.sqrt(rightMagnitude)), 0, 1);
+}
+
+async function nodeLabelSimilarity(groundTruthLabel, playerLabel, options) {
+  if (normalizeComparableText(groundTruthLabel) === normalizeComparableText(playerLabel)) return 1;
+  if (options.useLexicalFallback) return lexicalSimilarity(groundTruthLabel, playerLabel);
+
+  try {
+    const [groundTruthEmbedding, playerEmbedding] = await Promise.all([
+      sentenceEmbedding(groundTruthLabel),
+      sentenceEmbedding(playerLabel),
+    ]);
+    return cosineSimilarity(groundTruthEmbedding, playerEmbedding);
+  } catch (error) {
+    options.useLexicalFallback = true;
+    return lexicalSimilarity(groundTruthLabel, playerLabel);
+  }
+}
+
+async function scoreMatchedEdge(groundTruth, player, groundTruthEdge, playerEdge, options) {
+  if (!playerEdge) {
+    return {
+      edgeId: groundTruthEdge.id || null,
+      relation: edgeOccurrenceKey(groundTruthEdge),
+      score: 0,
+      sourceSimilarity: 0,
+      targetSimilarity: 0,
+      missing: true,
+    };
+  }
+
+  const sourceSimilarity = await nodeLabelSimilarity(
+    graphNodeLabel(groundTruth, groundTruthEdge.source),
+    graphNodeLabel(player, playerEdge.source),
+    options,
+  );
+  const targetSimilarity = await nodeLabelSimilarity(
+    graphNodeLabel(groundTruth, groundTruthEdge.target),
+    graphNodeLabel(player, playerEdge.target),
+    options,
+  );
+
+  let score = (sourceSimilarity + targetSimilarity) / 2;
+  let direction = "directed";
+  if (options.undirected) {
+    const swappedSourceSimilarity = await nodeLabelSimilarity(
+      graphNodeLabel(groundTruth, groundTruthEdge.source),
+      graphNodeLabel(player, playerEdge.target),
+      options,
+    );
+    const swappedTargetSimilarity = await nodeLabelSimilarity(
+      graphNodeLabel(groundTruth, groundTruthEdge.target),
+      graphNodeLabel(player, playerEdge.source),
+      options,
+    );
+    const swappedScore = (swappedSourceSimilarity + swappedTargetSimilarity) / 2;
+    if (swappedScore > score) {
+      score = swappedScore;
+      direction = "swapped";
+      return {
+        edgeId: groundTruthEdge.id || null,
+        relation: edgeOccurrenceKey(groundTruthEdge),
+        score,
+        sourceSimilarity: swappedSourceSimilarity,
+        targetSimilarity: swappedTargetSimilarity,
+        missing: false,
+        direction,
+      };
+    }
+  }
+
+  return {
+    edgeId: groundTruthEdge.id || null,
+    relation: edgeOccurrenceKey(groundTruthEdge),
+    score,
+    sourceSimilarity,
+    targetSimilarity,
+    missing: false,
+    direction,
+  };
+}
+
+async function scoreGraphs(input, options = {}) {
+  const groundTruth = input.groundTruth || { nodes: [], edges: [] };
+  const player = input.player || { nodes: [], edges: [] };
+  const scoringOptions = {
+    undirected: Boolean(options.undirected),
+    useLexicalFallback: false,
+  };
+
+  const { matches, playerExtraEdges } = matchGraphEdges(groundTruth.edges || [], player.edges || []);
+  const edgeScores = [];
+  for (const match of matches) {
+    edgeScores.push(await scoreMatchedEdge(
+      groundTruth,
+      player,
+      match.groundTruthEdge,
+      match.playerEdge,
+      scoringOptions,
+    ));
+  }
+
+  const total = edgeScores.reduce((sum, edgeScore) => sum + edgeScore.score, 0);
+  const overallScore = edgeScores.length ? total / edgeScores.length : 0;
+  const correctEdgeCount = edgeScores.filter((edgeScore) => edgeScore.score === 1).length;
+
+  return {
+    model: scoringOptions.useLexicalFallback ? "lexical-fallback" : DEFAULT_SENTENCE_TRANSFORMER_MODEL,
+    browserModel: scoringOptions.useLexicalFallback ? null : BROWSER_EMBEDDING_MODEL,
+    overallScore,
+    edgeScores,
+    correctEdgeCount,
+    groundTruthEdgeCount: groundTruth.edges?.length || 0,
+    playerEdgeCount: player.edges?.length || 0,
+    playerExtraEdgeCount: playerExtraEdges.length,
+    missingEdgeCount: edgeScores.filter((edgeScore) => edgeScore.missing).length,
+  };
+}
+
+async function checkPuzzle() {
+  setStatus("Scoring graph with semantic edge matching...");
+  els.checkPuzzleButton.disabled = true;
+
+  const slots = els.puzzleBoard.querySelectorAll(".dropzone");
+  slots.forEach((slot) => slot.classList.remove("correct", "incorrect"));
+
+  try {
+    const scoringInput = {
+      groundTruth: buildGroundTruthGraph(),
+      player: buildPlayerGraphFromBoard(),
+    };
+    const result = await scoreGraphs(scoringInput);
+    state.lastScoreResult = result;
+
+    const edgeScoresById = new Map(result.edgeScores.map((edgeScore) => [edgeScore.edgeId, edgeScore]));
+    slots.forEach((slot) => {
+      const edgeScore = edgeScoresById.get(slot.dataset.acceptArgumentId);
+      const correct = Boolean(edgeScore) && edgeScore.score === 1;
+      slot.classList.toggle("correct", correct);
+      slot.classList.toggle("incorrect", !correct);
+    });
+
+    setScore(`${Math.round(result.overallScore * 100)}%`);
+    const fallbackNote = result.model === "lexical-fallback"
+      ? " Semantic model unavailable; used lexical fallback."
+      : "";
+    setStatus(
+      `Overall score ${result.overallScore.toFixed(3)}. `
+      + `${result.correctEdgeCount} of ${result.groundTruthEdgeCount} edges exactly correct. `
+      + `Missing ${result.missingEdgeCount}; extra ${result.playerExtraEdgeCount}.${fallbackNote}`,
+    );
+  } finally {
+    els.checkPuzzleButton.disabled = false;
+  }
 }
 
 function renderReview() {
