@@ -68,6 +68,7 @@ button.secondary:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
+  padding-right: 112px;
 }
 
 .eyebrow {
@@ -112,6 +113,33 @@ h2 {
 }
 
 .scoreboard small {
+  color: var(--muted);
+}
+
+.timer-clock {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 100;
+  min-width: 92px;
+  padding: 9px 12px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 28px rgba(24, 32, 42, 0.14);
+}
+
+.timer-clock span {
+  display: block;
+  font-size: 1.35rem;
+  font-weight: 900;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-clock small {
   color: var(--muted);
 }
 
@@ -246,6 +274,349 @@ h2 {
 .status-line {
   min-height: 24px;
   margin: 14px 0 0;
+}
+
+.status-line.error {
+  color: var(--warn);
+  font-weight: 800;
+}
+
+.multiplayer-shell {
+  width: min(1440px, calc(100% - clamp(36px, 8vw, 96px)));
+  margin: 24px auto 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+.multiplayer-heading,
+.mp-phase-bar,
+.mp-session-actions,
+.mp-phase-form,
+.mp-chat-form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.multiplayer-heading,
+.mp-phase-bar {
+  justify-content: space-between;
+}
+
+.multiplayer-heading h2,
+.mp-panel h3,
+.mp-form h3 {
+  margin-bottom: 0;
+}
+
+.mp-auth-grid,
+.mp-lobby-grid,
+.mp-main-grid,
+.mp-score-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.mp-auth-grid {
+  grid-template-columns: repeat(3, minmax(220px, 1fr));
+  margin-top: 14px;
+}
+
+.mp-lobby-grid,
+.mp-main-grid {
+  grid-template-columns: repeat(3, minmax(220px, 1fr));
+  margin-top: 14px;
+}
+
+.mp-main-grid {
+  grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1.15fr);
+}
+
+.mp-score-grid {
+  grid-template-columns: repeat(4, minmax(110px, 1fr));
+}
+
+.mp-form,
+.mp-panel,
+.mp-sample-card {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.mp-panel {
+  margin-top: 14px;
+  background: #fff;
+}
+
+.mp-form label,
+.mp-inline-form,
+.mp-stack {
+  display: grid;
+  gap: 8px;
+}
+
+.mp-form span,
+.mp-inline-form label,
+.mp-check {
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.mp-form input,
+.mp-form select,
+.mp-form textarea,
+.mp-inline-form input,
+.mp-inline-form select,
+.mp-inline-form textarea,
+.mp-chat-form input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: #fff;
+}
+
+.mp-form textarea,
+.mp-inline-form textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.mp-inline-form {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mp-inline-form:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.mp-badge,
+.mp-code {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid #cfd6e2;
+  border-radius: 999px;
+  color: #334051;
+  background: #f4f7fb;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.mp-code {
+  margin-left: 8px;
+  color: #111827;
+  background: #eef8f4;
+}
+
+.mp-game-list,
+.mp-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mp-game-list button {
+  min-height: 34px;
+}
+
+.mp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid #cfd6e2;
+  border-radius: 6px;
+  color: #334051;
+  background: #fff;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.mp-text-card,
+.mp-proposal-card,
+.mp-correction-card,
+.mp-issue-card,
+.mp-final-card {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.mp-text-card p,
+.mp-proposal-card p,
+.mp-correction-card p,
+.mp-issue-card p,
+.mp-final-card p,
+.mp-sample-card p {
+  margin-bottom: 6px;
+  color: #334051;
+  line-height: 1.45;
+}
+
+.mp-text-card p:last-child,
+.mp-proposal-card p:last-child,
+.mp-correction-card p:last-child,
+.mp-issue-card p:last-child,
+.mp-final-card p:last-child,
+.mp-sample-card p:last-child {
+  margin-bottom: 0;
+}
+
+.mp-graph {
+  min-height: 420px;
+  overflow: auto;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background:
+    linear-gradient(#eef2f7 1px, transparent 1px),
+    linear-gradient(90deg, #eef2f7 1px, transparent 1px),
+    #fbfcfe;
+  background-size: 24px 24px;
+}
+
+.mp-graph-canvas {
+  position: relative;
+  min-width: 760px;
+  min-height: 420px;
+}
+
+.mp-edge-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.mp-edge-line {
+  fill: none;
+  stroke: #617189;
+  stroke-width: 2.7;
+}
+
+.mp-edge-line.correct {
+  stroke: var(--good);
+}
+
+.mp-edge-line.incorrect,
+.mp-edge-line.reversed,
+.mp-edge-line.wrongly_labeled {
+  stroke: var(--warn);
+  stroke-dasharray: 7 5;
+}
+
+.mp-edge-label {
+  fill: #334051;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 5px;
+  font-size: 12px;
+  font-weight: 900;
+  text-anchor: middle;
+}
+
+.mp-node {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 4px;
+  width: 150px;
+  min-height: 74px;
+  place-items: center;
+  padding: 10px;
+  border: 1px solid #cfd6e2;
+  border-radius: 8px;
+  color: #263241;
+  background: #fff;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 8px 20px rgba(24, 32, 42, 0.08);
+}
+
+.mp-node strong {
+  overflow-wrap: anywhere;
+  line-height: 1.22;
+}
+
+.mp-node small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.mp-node.owned {
+  border-color: var(--accent);
+  background: #eef8f4;
+}
+
+.mp-stat {
+  padding: 10px;
+  border: 1px solid #cfd6e2;
+  border-radius: 8px;
+  background: #f9fafc;
+}
+
+.mp-stat strong {
+  display: block;
+  font-size: 1.35rem;
+  font-weight: 900;
+}
+
+.mp-stat span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.mp-chat-log {
+  display: grid;
+  gap: 8px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.mp-chat-message {
+  padding: 8px;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.mp-chat-message strong {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.82rem;
+}
+
+.mp-chat-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 8px;
+}
+
+.mp-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .game-panel {
@@ -872,6 +1243,7 @@ h2 {
 }
 
 .dropzone {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 78px;
@@ -908,6 +1280,35 @@ h2 {
 .dropzone.incorrect {
   border-color: var(--warn);
   background: #fff5ef;
+}
+
+.node-score-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 4;
+  min-width: 44px;
+  padding: 3px 7px;
+  border: 1px solid #cfd6e2;
+  border-radius: 999px;
+  color: #263241;
+  background: rgba(255, 255, 255, 0.94);
+  font-size: 0.72rem;
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 4px 10px rgba(24, 32, 42, 0.12);
+}
+
+.dropzone.correct .node-score-badge {
+  border-color: rgba(18, 109, 50, 0.3);
+  color: var(--good);
+}
+
+.dropzone.incorrect .node-score-badge {
+  border-color: rgba(166, 64, 27, 0.3);
+  color: var(--warn);
 }
 
 .piece-art {
@@ -948,6 +1349,23 @@ h2 {
 }
 
 @media (max-width: 860px) {
+  .multiplayer-shell {
+    width: min(100% - 36px, 1440px);
+  }
+
+  .mp-auth-grid,
+  .mp-lobby-grid,
+  .mp-main-grid,
+  .mp-score-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .multiplayer-heading,
+  .mp-phase-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
   .app-shell {
     grid-template-columns: 1fr;
   }
@@ -995,11 +1413,20 @@ h2 {
 @media (max-width: 560px) {
   .app-header {
     flex-direction: column;
+    padding-right: 128px;
   }
 
   .header-actions {
     width: 100%;
     justify-content: space-between;
+    flex-wrap: wrap;
+    padding-right: 0;
+  }
+
+  .timer-clock {
+    top: 10px;
+    right: 10px;
+    min-width: 86px;
   }
 
   .mode-tabs,

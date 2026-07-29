@@ -1,0 +1,1248 @@
+"use strict";
+
+const crypto = require("node:crypto");
+
+const PHASES = Object.freeze({
+  SETUP: "setup",
+  INITIAL: "initial_proposals",
+  COLLABORATIVE: "collaborative_construction",
+  SCORING: "scoring_discussion",
+  CORRECTIONS: "corrections",
+  FINAL: "final_results",
+});
+
+const VALID_PHASES = new Set(Object.values(PHASES));
+const VALID_ROLES = new Set(["teacher", "student"]);
+const PASSWORD_ITERATIONS = 120000;
+const PASSWORD_KEY_LENGTH = 32;
+const PASSWORD_DIGEST = "sha256";
+
+function fail(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  throw error;
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function deepClone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function createEmptyStore() {
+  return {
+    schemaVersion: 1,
+    metadata: {},
+    nextIds: {
+      user: 1,
+      session: 1,
+      game: 1,
+      text: 1,
+      node: 1,
+      edge: 1,
+      proposal: 1,
+      chat: 1,
+      correction: 1,
+      correctionChoice: 1,
+    },
+    users: [],
+    sessions: [],
+    games: [],
+  };
+}
+
+function ensureStoreShape(store) {
+  if (!store.metadata) store.metadata = {};
+  if (!store.nextIds) store.nextIds = {};
+  for (const [key, value] of Object.entries(createEmptyStore().nextIds)) {
+    if (!Number.isInteger(store.nextIds[key])) store.nextIds[key] = value;
+  }
+  if (!Array.isArray(store.users)) store.users = [];
+  if (!Array.isArray(store.sessions)) store.sessions = [];
+  if (!Array.isArray(store.games)) store.games = [];
+  return store;
+}
+
+function createId(store, key, prefix) {
+  ensureStoreShape(store);
+  const id = `${prefix}${store.nextIds[key]}`;
+  store.nextIds[key] += 1;
+  return id;
+}
+
+function randomToken(byteCount = 24) {
+  return crypto.randomBytes(byteCount).toString("base64url");
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function normalizeUsername(username) {
+  return String(username || "").trim().toLowerCase();
+}
+
+function publicUser(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    username: user.username,
+    role: user.role,
+  };
+}
+
+function requireUser(store, userId) {
+  const user = store.users.find((candidate) => candidate.id === userId);
+  if (!user) fail(404, "User not found.");
+  return user;
+}
+
+function findUserByUsername(store, username) {
+  const normalized = normalizeUsername(username);
+  return store.users.find((user) => user.username === normalized) || null;
+}
+
+function passwordRecord(password) {
+  const salt = randomToken(16);
+  const passwordHash = crypto.pbkdf2Sync(
+    String(password),
+    salt,
+    PASSWORD_ITERATIONS,
+    PASSWORD_KEY_LENGTH,
+    PASSWORD_DIGEST,
+  ).toString("hex");
+
+  return {
+    passwordSalt: salt,
+    passwordHash,
+    passwordIterations: PASSWORD_ITERATIONS,
+    passwordDigest: PASSWORD_DIGEST,
+  };
+}
+
+function verifyPassword(user, password) {
+  const hash = crypto.pbkdf2Sync(
+    String(password),
+    user.passwordSalt,
+    user.passwordIterations || PASSWORD_ITERATIONS,
+    PASSWORD_KEY_LENGTH,
+    user.passwordDigest || PASSWORD_DIGEST,
+  ).toString("hex");
+
+  const stored = Buffer.from(user.passwordHash, "hex");
+  const computed = Buffer.from(hash, "hex");
+  return stored.length === computed.length && crypto.timingSafeEqual(stored, computed);
+}
+
+function registerUser(store, input) {
+  ensureStoreShape(store);
+  const username = normalizeUsername(input?.username);
+  const password = String(input?.password || "");
+  const role = String(input?.role || "");
+
+  if (!/^[a-z0-9_-]{3,32}$/.test(username)) {
+    fail(400, "Username must be 3-32 characters using letters, numbers, underscore, or dash.");
+  }
+  if (password.length < 6) fail(400, "Password must be at least 6 characters.");
+  if (!VALID_ROLES.has(role)) fail(400, "Role must be teacher or student.");
+  if (findUserByUsername(store, username)) fail(409, "Username is already registered.");
+
+  const user = {
+    id: createId(store, "user", "u"),
+    username,
+    role,
+    createdAt: nowIso(),
+    ...passwordRecord(password),
+  };
+  store.users.push(user);
+  return publicUser(user);
+}
+
+function createAuthSession(store, userId) {
+  requireUser(store, userId);
+  const token = randomToken(32);
+  const session = {
+    id: createId(store, "session", "s"),
+    userId,
+    tokenHash: hashToken(token),
+    createdAt: nowIso(),
+    lastSeenAt: nowIso(),
+  };
+  store.sessions.push(session);
+  return { token, session };
+}
+
+function loginUser(store, input) {
+  const username = normalizeUsername(input?.username);
+  const user = findUserByUsername(store, username);
+  if (!user || !verifyPassword(user, input?.password || "")) {
+    fail(401, "Invalid username or password.");
+  }
+  const { token } = createAuthSession(store, user.id);
+  return { user: publicUser(user), token };
+}
+
+function userForToken(store, token) {
+  ensureStoreShape(store);
+  if (!token) return null;
+  const tokenHash = hashToken(token);
+  const session = store.sessions.find((candidate) => candidate.tokenHash === tokenHash);
+  if (!session) return null;
+  session.lastSeenAt = nowIso();
+  const user = store.users.find((candidate) => candidate.id === session.userId);
+  return user || null;
+}
+
+function logoutToken(store, token) {
+  const tokenHash = hashToken(token || "");
+  const before = store.sessions.length;
+  store.sessions = store.sessions.filter((session) => session.tokenHash !== tokenHash);
+  return before !== store.sessions.length;
+}
+
+function generateJoinCode(store) {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    let code = "";
+    for (let index = 0; index < 6; index += 1) {
+      code += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+    if (!store.games.some((game) => game.joinCode === code)) return code;
+  }
+  fail(500, "Could not generate a unique join code.");
+}
+
+function emptyParticipation() {
+  return {
+    proposalsSubmitted: 0,
+    proposalsExecuted: 0,
+    chatsSent: 0,
+    correctionsSubmitted: 0,
+    correctionsApplied: 0,
+    approvalsGiven: 0,
+    hintsUsed: 0,
+  };
+}
+
+function createGame(store, teacherId, input = {}) {
+  const teacher = requireUser(store, teacherId);
+  if (teacher.role !== "teacher") fail(403, "Only teachers can create games.");
+
+  const game = {
+    id: createId(store, "game", "g"),
+    title: String(input.title || "Untitled graph game").trim() || "Untitled graph game",
+    joinCode: generateJoinCode(store),
+    teacherId,
+    phase: PHASES.SETUP,
+    createdAt: nowIso(),
+    players: [],
+    sourceTexts: [],
+    nodes: [],
+    startingEdges: [],
+    goldEdges: [],
+    sharedEdges: [],
+    proposals: [],
+    chat: [],
+    correctionChoices: [],
+    corrections: [],
+    turn: {
+      phase: null,
+      order: [],
+      index: 0,
+      updatedAt: nowIso(),
+    },
+    scoring: {
+      phase2: null,
+      final: null,
+    },
+    finalResults: null,
+    participation: {},
+  };
+  store.games.push(game);
+  return deepClone(game);
+}
+
+function requireGame(store, gameId) {
+  const game = store.games.find((candidate) => candidate.id === gameId);
+  if (!game) fail(404, "Game not found.");
+  if (!game.participation) game.participation = {};
+  if (!Array.isArray(game.players)) game.players = [];
+  if (!Array.isArray(game.sharedEdges)) game.sharedEdges = [];
+  if (!Array.isArray(game.correctionChoices)) game.correctionChoices = [];
+  if (!Array.isArray(game.corrections)) game.corrections = [];
+  if (!game.scoring) game.scoring = { phase2: null, final: null };
+  if (!game.turn) game.turn = { phase: null, order: [], index: 0, updatedAt: nowIso() };
+  return game;
+}
+
+function ensureTeacherForGame(store, game, userId) {
+  const user = requireUser(store, userId);
+  if (user.role !== "teacher" || game.teacherId !== userId) {
+    fail(403, "Only this game's teacher can do that.");
+  }
+  return user;
+}
+
+function ensureGameAccess(store, game, userId) {
+  const user = requireUser(store, userId);
+  if (game.teacherId === userId || game.players.includes(userId)) return user;
+  fail(403, "You are not in this game.");
+}
+
+function listGamesForUser(store, userId) {
+  const user = requireUser(store, userId);
+  return store.games
+    .filter((game) => game.teacherId === user.id || game.players.includes(user.id))
+    .map((game) => ({
+      id: game.id,
+      title: game.title,
+      joinCode: game.joinCode,
+      phase: game.phase,
+      teacherId: game.teacherId,
+      playerCount: game.players.length,
+    }));
+}
+
+function joinGame(store, userId, joinCode) {
+  const user = requireUser(store, userId);
+  const normalizedCode = String(joinCode || "").trim().toUpperCase();
+  const game = store.games.find((candidate) => candidate.joinCode === normalizedCode);
+  if (!game) fail(404, "No game uses that join code.");
+  if (user.role !== "student") fail(403, "Only students join games as players.");
+  if (!game.players.includes(userId)) game.players.push(userId);
+  ensureParticipation(game, userId);
+  return getGameView(store, game.id, userId);
+}
+
+function parseUsernameList(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => parseUsernameList(item));
+  }
+  return String(value)
+    .split(",")
+    .map((item) => normalizeUsername(item))
+    .filter(Boolean);
+}
+
+function resolveUserIds(store, payload = {}) {
+  const ids = Array.isArray(payload.userIds) ? payload.userIds : [];
+  const usernames = parseUsernameList(payload.usernames || payload.assignedUsernames || payload.ownerUsernames);
+  const resolved = new Set(ids.filter(Boolean));
+  usernames.forEach((username) => {
+    const user = findUserByUsername(store, username);
+    if (!user) fail(400, `Unknown username: ${username}.`);
+    resolved.add(user.id);
+  });
+  return [...resolved];
+}
+
+function studentIdsOnly(store, userIds) {
+  return [...new Set(userIds)].filter((userId) => requireUser(store, userId).role === "student");
+}
+
+function addSourceText(store, gameId, teacherId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  const title = String(input.title || "").trim();
+  const body = String(input.body || input.content || "").trim();
+  if (!title) fail(400, "Source text title is required.");
+  if (!body) fail(400, "Source text body is required.");
+
+  const assignedUserIds = studentIdsOnly(store, resolveUserIds(store, {
+    userIds: input.assignedUserIds,
+    assignedUsernames: input.assignedUsernames,
+  }));
+
+  const text = {
+    id: createId(store, "text", "txt-"),
+    title,
+    body,
+    assignedUserIds,
+    createdAt: nowIso(),
+  };
+  game.sourceTexts.push(text);
+  return deepClone(text);
+}
+
+function addGraphNode(store, gameId, teacherId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  const label = String(input.label || "").trim();
+  if (!label) fail(400, "Node label is required.");
+
+  const ownerIds = studentIdsOnly(store, resolveUserIds(store, {
+    userIds: input.ownerIds,
+    ownerUsernames: input.ownerUsernames,
+  }));
+
+  const node = {
+    id: input.id ? String(input.id).trim() : createId(store, "node", "n"),
+    label,
+    type: String(input.type || "concept").trim() || "concept",
+    ownerIds,
+    createdAt: nowIso(),
+  };
+  if (!/^[A-Za-z0-9:_-]+$/.test(node.id)) fail(400, "Node id can only contain letters, numbers, colon, underscore, or dash.");
+  if (game.nodes.some((candidate) => candidate.id === node.id)) fail(409, "Node id already exists.");
+  game.nodes.push(node);
+  return deepClone(node);
+}
+
+function requireNode(game, nodeId) {
+  const node = game.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) fail(400, `Unknown node: ${nodeId}.`);
+  return node;
+}
+
+function normalizeEdgeInput(game, input = {}, fallbackId = null) {
+  const source = String(input.source || "").trim();
+  const target = String(input.target || "").trim();
+  const label = String(input.label || "").trim();
+  if (!source || !target || !label) fail(400, "Edge source, target, and label are required.");
+  if (source === target) fail(400, "Edge source and target must be different nodes.");
+  requireNode(game, source);
+  requireNode(game, target);
+  return {
+    id: input.id ? String(input.id).trim() : fallbackId,
+    source,
+    target,
+    label,
+  };
+}
+
+function addStartingEdge(store, gameId, teacherId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  const edge = normalizeEdgeInput(game, input, createId(store, "edge", "e"));
+  if (game.startingEdges.some((candidate) => candidate.id === edge.id)) fail(409, "Edge id already exists.");
+  game.startingEdges.push(edge);
+  if (game.phase === PHASES.SETUP || !game.sharedEdges.length) game.sharedEdges = deepClone(game.startingEdges);
+  return deepClone(edge);
+}
+
+function addGoldEdge(store, gameId, teacherId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  const edge = normalizeEdgeInput(game, input, createId(store, "edge", "e"));
+  if (game.goldEdges.some((candidate) => candidate.id === edge.id)) fail(409, "Edge id already exists.");
+  game.goldEdges.push(edge);
+  return deepClone(edge);
+}
+
+function ensureParticipation(game, userId) {
+  if (!game.participation[userId]) game.participation[userId] = emptyParticipation();
+  return game.participation[userId];
+}
+
+function ownerNames(store, node) {
+  return (node.ownerIds || []).map((userId) => requireUser(store, userId).username);
+}
+
+function playerSummaries(store, game) {
+  const ids = [game.teacherId, ...game.players];
+  return ids.map((userId) => publicUser(requireUser(store, userId)));
+}
+
+function currentTurnUserId(game) {
+  const order = game.turn?.order || [];
+  if (!order.length) return null;
+  return order[game.turn.index % order.length] || null;
+}
+
+function initRoundRobin(game, phase) {
+  const order = game.players.slice();
+  game.turn = {
+    phase,
+    order,
+    index: 0,
+    updatedAt: nowIso(),
+  };
+  order.forEach((userId) => ensureParticipation(game, userId));
+}
+
+function advanceTurn(game) {
+  const order = game.turn?.order || [];
+  if (!order.length) return;
+  game.turn.index = (game.turn.index + 1) % order.length;
+  game.turn.updatedAt = nowIso();
+}
+
+function visibleEdgesForNodes(edges, visibleNodeIds) {
+  return edges.filter((edge) => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target));
+}
+
+function getGameView(store, gameId, userId) {
+  const game = requireGame(store, gameId);
+  const user = ensureGameAccess(store, game, userId);
+  const isTeacher = game.teacherId === user.id;
+  const privateStudentView = !isTeacher && (game.phase === PHASES.SETUP || game.phase === PHASES.INITIAL);
+
+  let sourceTexts = game.sourceTexts;
+  let nodes = game.nodes;
+  let sharedEdges = game.sharedEdges;
+  let startingEdges = game.startingEdges;
+
+  if (privateStudentView) {
+    const visibleNodeIds = new Set(
+      game.nodes
+        .filter((node) => (node.ownerIds || []).includes(user.id))
+        .map((node) => node.id),
+    );
+    sourceTexts = game.sourceTexts.filter((text) => (text.assignedUserIds || []).includes(user.id));
+    nodes = game.nodes.filter((node) => visibleNodeIds.has(node.id));
+    sharedEdges = visibleEdgesForNodes(game.sharedEdges, visibleNodeIds);
+    startingEdges = visibleEdgesForNodes(game.startingEdges, visibleNodeIds);
+  }
+
+  const proposals = isTeacher || game.phase !== PHASES.INITIAL
+    ? game.proposals
+    : game.proposals.filter((proposal) => proposal.playerId === user.id);
+
+  const revealGold = isTeacher || [PHASES.SCORING, PHASES.CORRECTIONS, PHASES.FINAL].includes(game.phase);
+
+  return deepClone({
+    id: game.id,
+    title: game.title,
+    joinCode: game.joinCode,
+    teacherId: game.teacherId,
+    phase: game.phase,
+    currentTurnUserId: currentTurnUserId(game),
+    turn: game.turn,
+    players: playerSummaries(store, game),
+    sourceTexts,
+    nodes: nodes.map((node) => ({
+      ...node,
+      ownerNames: ownerNames(store, node),
+    })),
+    startingEdges,
+    sharedEdges,
+    goldEdges: revealGold ? game.goldEdges : [],
+    proposals,
+    chat: game.phase === PHASES.INITIAL ? [] : game.chat,
+    correctionChoices: game.correctionChoices,
+    corrections: game.corrections,
+    scoring: game.scoring,
+    finalResults: game.finalResults,
+    participation: game.participation,
+  });
+}
+
+function involvedNodeIdsForChange(game, change) {
+  const ids = new Set();
+  if (change.action === "add") {
+    ids.add(change.edge.source);
+    ids.add(change.edge.target);
+  } else if (change.action === "remove") {
+    const edge = game.sharedEdges.find((candidate) => candidate.id === change.edgeId);
+    if (!edge) fail(400, "Unknown edge for removal.");
+    ids.add(edge.source);
+    ids.add(edge.target);
+  } else if (change.action === "update") {
+    const edge = game.sharedEdges.find((candidate) => candidate.id === change.edgeId);
+    if (!edge) fail(400, "Unknown edge for update.");
+    ids.add(edge.source);
+    ids.add(edge.target);
+    ids.add(change.edge.source);
+    ids.add(change.edge.target);
+  }
+  return [...ids];
+}
+
+function playerOwnsAnyNode(game, userId, nodeIds) {
+  return nodeIds.some((nodeId) => {
+    const node = game.nodes.find((candidate) => candidate.id === nodeId);
+    return Boolean(node?.ownerIds?.includes(userId));
+  });
+}
+
+function normalizeGraphChange(store, game, input = {}) {
+  const action = String(input.action || "").trim();
+  if (!["add", "remove", "update"].includes(action)) fail(400, "Proposal action must be add, remove, or update.");
+
+  if (action === "add") {
+    return {
+      action,
+      edge: normalizeEdgeInput(game, input.edge || input, createId(store, "edge", "e")),
+    };
+  }
+  if (action === "remove") {
+    const edgeId = String(input.edgeId || input.id || "").trim();
+    if (!edgeId) fail(400, "Remove proposals require an edge id.");
+    if (!game.sharedEdges.some((edge) => edge.id === edgeId)) fail(400, "Unknown edge for removal.");
+    return { action, edgeId };
+  }
+
+  const edgeId = String(input.edgeId || input.id || "").trim();
+  if (!edgeId) fail(400, "Update proposals require an edge id.");
+  if (!game.sharedEdges.some((edge) => edge.id === edgeId)) fail(400, "Unknown edge for update.");
+  return {
+    action,
+    edgeId,
+    edge: normalizeEdgeInput(game, { ...(input.edge || input), id: edgeId }, edgeId),
+  };
+}
+
+function submitProposal(store, gameId, userId, input = {}) {
+  const game = requireGame(store, gameId);
+  const user = ensureGameAccess(store, game, userId);
+  if (user.role !== "student") fail(403, "Only students submit proposals.");
+  if (game.phase !== PHASES.INITIAL) fail(409, "Proposals are only open during Initial Proposals.");
+
+  const change = normalizeGraphChange(store, game, input.change || input);
+  const nodeIds = involvedNodeIdsForChange(game, change);
+  if (!playerOwnsAnyNode(game, userId, nodeIds)) {
+    fail(403, "A proposal must involve at least one node you own.");
+  }
+
+  const proposal = {
+    id: createId(store, "proposal", "p"),
+    playerId: userId,
+    change,
+    rationale: String(input.rationale || "").trim(),
+    status: "submitted",
+    createdAt: nowIso(),
+    executedAt: null,
+  };
+  game.proposals.push(proposal);
+  ensureParticipation(game, userId).proposalsSubmitted += 1;
+  return deepClone(proposal);
+}
+
+function applyGraphChange(game, change) {
+  if (change.action === "add") {
+    if (!game.sharedEdges.some((edge) => edge.id === change.edge.id)) {
+      game.sharedEdges.push(deepClone(change.edge));
+    }
+    return;
+  }
+  if (change.action === "remove") {
+    game.sharedEdges = game.sharedEdges.filter((edge) => edge.id !== change.edgeId);
+    return;
+  }
+  if (change.action === "update") {
+    const index = game.sharedEdges.findIndex((edge) => edge.id === change.edgeId);
+    if (index < 0) fail(400, "Unknown edge for update.");
+    game.sharedEdges[index] = deepClone({ ...change.edge, id: change.edgeId });
+  }
+}
+
+function executeProposal(store, gameId, userId, proposalId) {
+  const game = requireGame(store, gameId);
+  const user = ensureGameAccess(store, game, userId);
+  if (user.role !== "student") fail(403, "Only students execute proposals.");
+  if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Proposal execution is only open during Collaborative Construction.");
+  if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
+
+  const proposal = game.proposals.find((candidate) => candidate.id === proposalId);
+  if (!proposal) fail(404, "Proposal not found.");
+  if (proposal.playerId !== userId) fail(403, "You may only execute your own Phase 1 proposals.");
+  if (proposal.status !== "submitted") fail(409, "That proposal has already been executed or closed.");
+
+  applyGraphChange(game, proposal.change);
+  proposal.status = "executed";
+  proposal.executedAt = nowIso();
+  ensureParticipation(game, userId).proposalsExecuted += 1;
+  advanceTurn(game);
+  return getGameView(store, gameId, userId);
+}
+
+function addChatMessage(store, gameId, userId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureGameAccess(store, game, userId);
+  if (game.phase === PHASES.INITIAL) fail(409, "Chat is disabled during Initial Proposals.");
+  const message = String(input.message || "").trim();
+  if (!message) fail(400, "Chat message cannot be empty.");
+  if (message.length > 1000) fail(400, "Chat message is too long.");
+
+  const chat = {
+    id: createId(store, "chat", "m"),
+    userId,
+    phase: game.phase,
+    message,
+    createdAt: nowIso(),
+  };
+  game.chat.push(chat);
+  ensureParticipation(game, userId).chatsSent += 1;
+  return deepClone(chat);
+}
+
+function normalizeComparable(value) {
+  return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function edgeKey(edge) {
+  return [
+    normalizeComparable(edge.source),
+    normalizeComparable(edge.target),
+    normalizeComparable(edge.label),
+  ].join("|");
+}
+
+function edgeDirectionKey(edge) {
+  return [
+    normalizeComparable(edge.source),
+    normalizeComparable(edge.target),
+  ].join("|");
+}
+
+function findGoldMatch(goldEdges, playerEdge, predicate) {
+  return goldEdges.find((goldEdge) => predicate(goldEdge, playerEdge)) || null;
+}
+
+function scoreGraph(playerEdges = [], goldEdges = []) {
+  const goldExactCounts = new Map();
+  goldEdges.forEach((edge) => {
+    const key = edgeKey(edge);
+    goldExactCounts.set(key, (goldExactCounts.get(key) || 0) + 1);
+  });
+
+  const playerExactCounts = new Map();
+  const edgeAnalyses = playerEdges.map((edge) => {
+    const key = edgeKey(edge);
+    playerExactCounts.set(key, (playerExactCounts.get(key) || 0) + 1);
+    const availableExact = goldExactCounts.get(key) || 0;
+    if (availableExact > 0) {
+      goldExactCounts.set(key, availableExact - 1);
+      return {
+        edge: deepClone(edge),
+        status: "correct",
+        goldEdgeId: findGoldMatch(goldEdges, edge, (gold, candidate) => edgeKey(gold) === edgeKey(candidate))?.id || null,
+      };
+    }
+
+    const reversed = findGoldMatch(goldEdges, edge, (gold, candidate) => (
+      normalizeComparable(gold.source) === normalizeComparable(candidate.target)
+      && normalizeComparable(gold.target) === normalizeComparable(candidate.source)
+      && normalizeComparable(gold.label) === normalizeComparable(candidate.label)
+    ));
+    if (reversed) {
+      return {
+        edge: deepClone(edge),
+        status: "reversed",
+        goldEdgeId: reversed.id,
+        expected: deepClone(reversed),
+      };
+    }
+
+    const wronglyLabeled = findGoldMatch(goldEdges, edge, (gold, candidate) => (
+      edgeDirectionKey(gold) === edgeDirectionKey(candidate)
+      && normalizeComparable(gold.label) !== normalizeComparable(candidate.label)
+    ));
+    if (wronglyLabeled) {
+      return {
+        edge: deepClone(edge),
+        status: "wrongly_labeled",
+        goldEdgeId: wronglyLabeled.id,
+        expected: deepClone(wronglyLabeled),
+      };
+    }
+
+    return {
+      edge: deepClone(edge),
+      status: "incorrect",
+      goldEdgeId: null,
+    };
+  });
+
+  const missingEdges = [];
+  const consumedExact = new Map();
+  goldEdges.forEach((goldEdge) => {
+    const key = edgeKey(goldEdge);
+    const playerCount = playerExactCounts.get(key) || 0;
+    const consumed = consumedExact.get(key) || 0;
+    if (consumed < playerCount) {
+      consumedExact.set(key, consumed + 1);
+    } else {
+      missingEdges.push({
+        edge: deepClone(goldEdge),
+        status: "missing",
+      });
+    }
+  });
+
+  const correctEdgeCount = edgeAnalyses.filter((item) => item.status === "correct").length;
+  const precision = playerEdges.length ? correctEdgeCount / playerEdges.length : 0;
+  const recall = goldEdges.length ? correctEdgeCount / goldEdges.length : 0;
+  const f1 = precision + recall ? (2 * precision * recall) / (precision + recall) : 0;
+
+  return {
+    precision,
+    recall,
+    f1,
+    correctEdgeCount,
+    playerEdgeCount: playerEdges.length,
+    goldEdgeCount: goldEdges.length,
+    edgeAnalyses,
+    missingEdges,
+    incorrectEdgeCount: edgeAnalyses.filter((item) => item.status === "incorrect").length,
+    reversedEdgeCount: edgeAnalyses.filter((item) => item.status === "reversed").length,
+    wronglyLabeledEdgeCount: edgeAnalyses.filter((item) => item.status === "wrongly_labeled").length,
+    missingEdgeCount: missingEdges.length,
+  };
+}
+
+function defaultCorrectionChoicesForScore(store, game, score) {
+  const choices = [];
+  score.edgeAnalyses
+    .filter((analysis) => analysis.status !== "correct")
+    .forEach((analysis) => {
+      const edge = analysis.edge;
+      const expected = analysis.expected;
+      const options = [];
+      if (analysis.status === "reversed" && expected) {
+        options.push({
+          id: "reverse",
+          label: `Reverse direction: ${nodeLabel(game, expected.source)} -> ${nodeLabel(game, expected.target)}`,
+          hint: "The arrow should point from the cause or actor toward the affected concept.",
+          correct: true,
+          action: { type: "replaceEdge", edgeId: edge.id, edge: expected },
+        });
+      }
+      if (analysis.status === "wrongly_labeled" && expected) {
+        options.push({
+          id: "relabel",
+          label: `Change label to "${expected.label}"`,
+          hint: "Keep the same nodes and compare only the relationship phrase.",
+          correct: true,
+          action: { type: "replaceEdge", edgeId: edge.id, edge: expected },
+        });
+      }
+      options.push({
+        id: "remove",
+        label: "Remove this edge",
+        hint: "Use this only when neither direction nor label can make the edge match the evidence.",
+        correct: analysis.status === "incorrect",
+        action: { type: "removeEdge", edgeId: edge.id },
+      });
+      options.push({
+        id: "keep",
+        label: "Keep it unchanged",
+        hint: "Keeping an edge only helps when the edge was already correct.",
+        correct: false,
+        action: { type: "noChange" },
+      });
+      while (options.length < 3) {
+        options.push({
+          id: `noop-${options.length + 1}`,
+          label: "No graph change",
+          hint: "This option does not alter the shared graph.",
+          correct: false,
+          action: { type: "noChange" },
+        });
+      }
+      choices.push({
+        id: createId(store, "correctionChoice", "cc"),
+        edgeId: edge.id,
+        status: "open",
+        issueType: analysis.status,
+        prompt: `Correct edge "${nodeLabel(game, edge.source)}" ${edge.label} "${nodeLabel(game, edge.target)}".`,
+        affectedNodeIds: [edge.source, edge.target],
+        options: options.slice(0, 3),
+      });
+    });
+  return choices;
+}
+
+function nodeLabel(game, nodeId) {
+  return game.nodes.find((node) => node.id === nodeId)?.label || nodeId;
+}
+
+function setGamePhase(store, gameId, teacherId, phase) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  if (!VALID_PHASES.has(phase)) fail(400, "Unknown phase.");
+
+  if (phase === PHASES.INITIAL && game.phase === PHASES.SETUP) {
+    game.sharedEdges = deepClone(game.startingEdges);
+  }
+
+  game.phase = phase;
+
+  if (phase === PHASES.COLLABORATIVE) {
+    if (!game.players.length) fail(409, "Add at least one student before collaborative construction.");
+    initRoundRobin(game, phase);
+  }
+
+  if (phase === PHASES.SCORING) {
+    game.scoring.phase2 = scoreGraph(game.sharedEdges, game.goldEdges);
+  }
+
+  if (phase === PHASES.CORRECTIONS) {
+    if (!game.scoring.phase2) game.scoring.phase2 = scoreGraph(game.sharedEdges, game.goldEdges);
+    if (!game.correctionChoices.length) {
+      game.correctionChoices = defaultCorrectionChoicesForScore(store, game, game.scoring.phase2);
+    }
+    if (!game.players.length) fail(409, "Add at least one student before corrections.");
+    initRoundRobin(game, phase);
+  }
+
+  if (phase === PHASES.FINAL) {
+    game.scoring.final = scoreGraph(game.sharedEdges, game.goldEdges);
+    game.finalResults = buildFinalResults(store, game);
+  }
+
+  return getGameView(store, gameId, teacherId);
+}
+
+function affectedOwnerIds(game, affectedNodeIds) {
+  const ownerIds = new Set();
+  affectedNodeIds.forEach((nodeId) => {
+    const node = game.nodes.find((candidate) => candidate.id === nodeId);
+    (node?.ownerIds || []).forEach((ownerId) => {
+      if (game.players.includes(ownerId)) ownerIds.add(ownerId);
+    });
+  });
+  return [...ownerIds];
+}
+
+function affectedNodeIdsForOption(game, choice, option) {
+  if (Array.isArray(option.action?.affectedNodeIds)) return option.action.affectedNodeIds;
+  if (option.action?.edge) return [option.action.edge.source, option.action.edge.target];
+  const edgeId = option.action?.edgeId || choice.edgeId;
+  const edge = game.sharedEdges.find((candidate) => candidate.id === edgeId)
+    || game.goldEdges.find((candidate) => candidate.id === edgeId);
+  return edge ? [edge.source, edge.target] : (choice.affectedNodeIds || []);
+}
+
+function correctionChoiceById(game, choiceId) {
+  const choice = game.correctionChoices.find((candidate) => candidate.id === choiceId);
+  if (!choice) fail(404, "Correction choice not found.");
+  return choice;
+}
+
+function optionById(choice, optionId) {
+  const option = choice.options.find((candidate) => candidate.id === optionId);
+  if (!option) fail(404, "Correction option not found.");
+  return option;
+}
+
+function submitCorrection(store, gameId, userId, input = {}) {
+  const game = requireGame(store, gameId);
+  const user = ensureGameAccess(store, game, userId);
+  if (user.role !== "student") fail(403, "Only students submit corrections.");
+  if (game.phase !== PHASES.CORRECTIONS) fail(409, "Corrections are only open during the Corrections phase.");
+  if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
+
+  const choice = correctionChoiceById(game, input.choiceId);
+  if (choice.status && choice.status !== "open") fail(409, "That correction choice is already resolved.");
+  if (game.corrections.some((correction) => correction.choiceId === choice.id && correction.status === "pending")) {
+    fail(409, "That correction is already waiting for approval.");
+  }
+
+  const option = optionById(choice, input.optionId);
+  const affectedNodeIds = affectedNodeIdsForOption(game, choice, option);
+  const requiredApprovals = affectedOwnerIds(game, affectedNodeIds);
+  const approvals = requiredApprovals.includes(userId) ? [userId] : [];
+  const hintUsed = Boolean(input.hintUsed);
+  const correction = {
+    id: createId(store, "correction", "corr"),
+    choiceId: choice.id,
+    edgeId: choice.edgeId || option.action?.edgeId || null,
+    optionId: option.id,
+    requestedBy: userId,
+    affectedNodeIds,
+    requiredApprovals,
+    approvals,
+    hintUsed,
+    hintPenalty: 0,
+    scoreAwarded: 0,
+    status: "pending",
+    createdAt: nowIso(),
+    appliedAt: null,
+  };
+  game.corrections.push(correction);
+  const participation = ensureParticipation(game, userId);
+  participation.correctionsSubmitted += 1;
+  if (hintUsed) participation.hintsUsed += 1;
+
+  if (approvals.length === requiredApprovals.length) {
+    applyCorrection(game, choice, option, correction);
+    advanceTurn(game);
+  }
+
+  return getGameView(store, gameId, userId);
+}
+
+function approveCorrection(store, gameId, userId, correctionId) {
+  const game = requireGame(store, gameId);
+  const user = ensureGameAccess(store, game, userId);
+  if (user.role !== "student") fail(403, "Only student owners approve corrections.");
+  if (game.phase !== PHASES.CORRECTIONS) fail(409, "Correction approvals are only open during Corrections.");
+  const correction = game.corrections.find((candidate) => candidate.id === correctionId);
+  if (!correction) fail(404, "Correction not found.");
+  if (correction.status !== "pending") return getGameView(store, gameId, userId);
+  if (!correction.requiredApprovals.includes(userId)) fail(403, "You do not own an affected node for this correction.");
+  if (!correction.approvals.includes(userId)) {
+    correction.approvals.push(userId);
+    ensureParticipation(game, userId).approvalsGiven += 1;
+  }
+
+  if (correction.approvals.length === correction.requiredApprovals.length) {
+    const choice = correctionChoiceById(game, correction.choiceId);
+    const option = optionById(choice, correction.optionId);
+    applyCorrection(game, choice, option, correction);
+    advanceTurn(game);
+  }
+
+  return getGameView(store, gameId, userId);
+}
+
+function applyCorrection(game, choice, option, correction) {
+  applyCorrectionAction(game, option.action || { type: "noChange" });
+  const baseScore = option.correct ? 10 : 0;
+  correction.hintPenalty = correction.hintUsed ? Number(option.hintPenalty ?? 3) : 0;
+  correction.scoreAwarded = Math.max(0, baseScore - correction.hintPenalty);
+  correction.status = "applied";
+  correction.appliedAt = nowIso();
+  choice.status = "resolved";
+  choice.resolvedByCorrectionId = correction.id;
+  ensureParticipation(game, correction.requestedBy).correctionsApplied += 1;
+}
+
+function applyCorrectionAction(game, action) {
+  if (action.type === "noChange") return;
+  if (action.type === "removeEdge") {
+    game.sharedEdges = game.sharedEdges.filter((edge) => edge.id !== action.edgeId);
+    return;
+  }
+  if (action.type === "replaceEdge") {
+    const nextEdge = deepClone({ ...action.edge, id: action.edgeId || action.edge?.id });
+    const index = game.sharedEdges.findIndex((edge) => edge.id === nextEdge.id);
+    if (index >= 0) {
+      game.sharedEdges[index] = nextEdge;
+    } else {
+      game.sharedEdges.push(nextEdge);
+    }
+    return;
+  }
+  if (action.type === "addEdge") {
+    const nextEdge = deepClone(action.edge);
+    if (!game.sharedEdges.some((edge) => edge.id === nextEdge.id)) game.sharedEdges.push(nextEdge);
+  }
+}
+
+function buildFinalResults(store, game) {
+  const phase2 = game.scoring.phase2 || scoreGraph(game.startingEdges, game.goldEdges);
+  const final = game.scoring.final || scoreGraph(game.sharedEdges, game.goldEdges);
+  const hintPenalties = game.corrections.reduce((sum, correction) => sum + (correction.hintPenalty || 0), 0);
+  const correctionPoints = game.corrections.reduce((sum, correction) => sum + (correction.scoreAwarded || 0), 0);
+  const teamScore = Math.max(0, Math.round((phase2.f1 * 50) + (final.f1 * 100) + correctionPoints));
+  const individualParticipation = game.players.map((userId) => ({
+    user: publicUser(requireUser(store, userId)),
+    ...ensureParticipation(game, userId),
+  }));
+
+  return {
+    phase2Accuracy: phase2,
+    finalGraphAccuracy: final,
+    hintPenalties,
+    correctionPoints,
+    teamScore,
+    individualParticipation,
+  };
+}
+
+function addCorrectionChoice(store, gameId, teacherId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  const edgeId = String(input.edgeId || "").trim();
+  if (edgeId && !game.sharedEdges.some((edge) => edge.id === edgeId)) fail(400, "Unknown edge for correction choice.");
+  const options = Array.isArray(input.options) ? input.options.slice(0, 3) : [];
+  if (options.length !== 3) fail(400, "Correction choices require exactly three options.");
+  const choice = {
+    id: input.id || createId(store, "correctionChoice", "cc"),
+    edgeId,
+    status: "open",
+    issueType: input.issueType || "manual",
+    prompt: String(input.prompt || "Choose a correction.").trim(),
+    affectedNodeIds: Array.isArray(input.affectedNodeIds) ? input.affectedNodeIds : [],
+    options,
+  };
+  game.correctionChoices.push(choice);
+  return deepClone(choice);
+}
+
+function seedSampleStore(store) {
+  ensureStoreShape(store);
+  if (store.metadata.sampleSeeded) return store;
+  if (findUserByUsername(store, "teacher")) {
+    store.metadata.sampleSeeded = true;
+    return store;
+  }
+
+  const teacher = registerUser(store, { username: "teacher", password: "teacher123", role: "teacher" });
+  const maya = registerUser(store, { username: "maya", password: "student123", role: "student" });
+  const liam = registerUser(store, { username: "liam", password: "student123", role: "student" });
+  const noah = registerUser(store, { username: "noah", password: "student123", role: "student" });
+  const game = requireGame(store, createGame(store, teacher.id, { title: "Sample: River Cleanup Graph" }).id);
+  game.joinCode = "RIVER7";
+  joinGame(store, maya.id, game.joinCode);
+  joinGame(store, liam.id, game.joinCode);
+  joinGame(store, noah.id, game.joinCode);
+
+  addSourceText(store, game.id, teacher.id, {
+    title: "Factory Spill",
+    body: "A factory spill leaked dye into the river after a storage tank cracked.",
+    assignedUserIds: [maya.id],
+  });
+  addSourceText(store, game.id, teacher.id, {
+    title: "Community Response",
+    body: "Volunteers organized a cleanup and removed trash from the riverbank.",
+    assignedUserIds: [liam.id],
+  });
+  addSourceText(store, game.id, teacher.id, {
+    title: "Watershed Recovery",
+    body: "Heavy rain increased runoff, while wetlands filtered water before it reached the river.",
+    assignedUserIds: [noah.id],
+  });
+
+  [
+    { id: "n-factory", label: "factory", ownerIds: [maya.id], type: "source" },
+    { id: "n-spill", label: "spill", ownerIds: [maya.id], type: "event" },
+    { id: "n-river", label: "river", ownerIds: [maya.id, liam.id, noah.id], type: "place" },
+    { id: "n-fish", label: "fish", ownerIds: [liam.id], type: "organism" },
+    { id: "n-volunteers", label: "volunteers", ownerIds: [liam.id], type: "actor" },
+    { id: "n-cleanup", label: "cleanup", ownerIds: [liam.id], type: "event" },
+    { id: "n-rain", label: "heavy rain", ownerIds: [noah.id], type: "event" },
+    { id: "n-wetlands", label: "wetlands", ownerIds: [noah.id], type: "place" },
+  ].forEach((node) => addGraphNode(store, game.id, teacher.id, node));
+
+  [
+    { id: "e-start-1", source: "n-factory", target: "n-spill", label: "causes" },
+    { id: "e-start-2", source: "n-spill", target: "n-river", label: "protects" },
+    { id: "e-start-3", source: "n-fish", target: "n-river", label: "supports" },
+    { id: "e-start-4", source: "n-volunteers", target: "n-cleanup", label: "perform" },
+    { id: "e-start-5", source: "n-rain", target: "n-river", label: "increases runoff" },
+  ].forEach((edge) => addStartingEdge(store, game.id, teacher.id, edge));
+
+  [
+    { id: "e-gold-1", source: "n-factory", target: "n-spill", label: "causes" },
+    { id: "e-gold-2", source: "n-spill", target: "n-river", label: "pollutes" },
+    { id: "e-gold-3", source: "n-river", target: "n-fish", label: "supports" },
+    { id: "e-gold-4", source: "n-volunteers", target: "n-cleanup", label: "perform" },
+    { id: "e-gold-5", source: "n-cleanup", target: "n-river", label: "restores" },
+    { id: "e-gold-6", source: "n-rain", target: "n-river", label: "increases runoff" },
+    { id: "e-gold-7", source: "n-wetlands", target: "n-river", label: "filters" },
+  ].forEach((edge) => addGoldEdge(store, game.id, teacher.id, edge));
+
+  game.sharedEdges = deepClone(game.startingEdges);
+  game.phase = PHASES.INITIAL;
+  game.correctionChoices = [
+    {
+      id: "cc-spill-label",
+      edgeId: "e-start-2",
+      status: "open",
+      issueType: "wrongly_labeled",
+      prompt: "The spill-to-river edge has the wrong relationship label.",
+      affectedNodeIds: ["n-spill", "n-river"],
+      options: [
+        {
+          id: "pollutes",
+          label: "Change label to pollutes",
+          hint: "A spill adds dye to the water, so the relationship should describe harm.",
+          correct: true,
+          action: {
+            type: "replaceEdge",
+            edgeId: "e-start-2",
+            edge: { id: "e-start-2", source: "n-spill", target: "n-river", label: "pollutes" },
+          },
+        },
+        {
+          id: "reverse",
+          label: "Reverse the direction",
+          hint: "Direction is already from event to affected place.",
+          correct: false,
+          action: {
+            type: "replaceEdge",
+            edgeId: "e-start-2",
+            edge: { id: "e-start-2", source: "n-river", target: "n-spill", label: "protects" },
+          },
+        },
+        {
+          id: "remove",
+          label: "Remove the edge",
+          hint: "The two nodes are related, so removal would lose evidence.",
+          correct: false,
+          action: { type: "removeEdge", edgeId: "e-start-2" },
+        },
+      ],
+    },
+    {
+      id: "cc-fish-direction",
+      edgeId: "e-start-3",
+      status: "open",
+      issueType: "reversed",
+      prompt: "The fish-and-river edge points in the wrong direction.",
+      affectedNodeIds: ["n-fish", "n-river"],
+      options: [
+        {
+          id: "reverse",
+          label: "Reverse to river supports fish",
+          hint: "The habitat supports the organism, not the other way around.",
+          correct: true,
+          action: {
+            type: "replaceEdge",
+            edgeId: "e-start-3",
+            edge: { id: "e-start-3", source: "n-river", target: "n-fish", label: "supports" },
+          },
+        },
+        {
+          id: "relabel",
+          label: "Keep direction and label it harms",
+          hint: "A label change cannot fix the arrow direction.",
+          correct: false,
+          action: {
+            type: "replaceEdge",
+            edgeId: "e-start-3",
+            edge: { id: "e-start-3", source: "n-fish", target: "n-river", label: "harms" },
+          },
+        },
+        {
+          id: "remove",
+          label: "Remove the edge",
+          hint: "The concepts are connected by the text.",
+          correct: false,
+          action: { type: "removeEdge", edgeId: "e-start-3" },
+        },
+      ],
+    },
+  ];
+  store.metadata.sampleSeeded = true;
+  store.metadata.sampleGameId = game.id;
+  store.metadata.sampleJoinCode = game.joinCode;
+  return store;
+}
+
+module.exports = {
+  PHASES,
+  addChatMessage,
+  addCorrectionChoice,
+  addGoldEdge,
+  addGraphNode,
+  addSourceText,
+  addStartingEdge,
+  approveCorrection,
+  buildFinalResults,
+  createAuthSession,
+  createEmptyStore,
+  createGame,
+  ensureStoreShape,
+  executeProposal,
+  getGameView,
+  joinGame,
+  listGamesForUser,
+  loginUser,
+  logoutToken,
+  publicUser,
+  registerUser,
+  requireGame,
+  scoreGraph,
+  seedSampleStore,
+  setGamePhase,
+  submitCorrection,
+  submitProposal,
+  userForToken,
+};

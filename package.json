@@ -1,0 +1,13 @@
+{
+  "name": "sim-story-puzzle-multiplayer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vanilla JS educational graph puzzle with a local multiplayer prototype.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/game_engine.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

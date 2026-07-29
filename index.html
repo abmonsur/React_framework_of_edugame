@@ -19,8 +19,210 @@
         <span id="score">0</span>
         <small>score</small>
       </div>
+      <div class="timer-clock" aria-live="polite" aria-label="Puzzle timer">
+        <span id="timerClock">00:00</span>
+        <small>time</small>
+      </div>
     </div>
   </header>
+
+  <section id="multiplayerApp" class="multiplayer-shell" aria-labelledby="multiplayerTitle">
+    <div class="multiplayer-heading">
+      <div>
+        <p class="eyebrow">Rough multiplayer prototype</p>
+        <h2 id="multiplayerTitle">Collaborative Graph Session</h2>
+      </div>
+      <div class="mp-session-actions">
+        <span id="mpUserBadge" class="mp-badge">Not signed in</span>
+        <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
+        <button id="mpLogoutButton" type="button" class="secondary" hidden>Log out</button>
+      </div>
+    </div>
+
+    <p id="mpStatus" class="status-line" role="status"></p>
+
+    <div id="mpAuthView" class="mp-auth-grid">
+      <form id="mpLoginForm" class="mp-form">
+        <h3>Login</h3>
+        <label>
+          <span>Username</span>
+          <input name="username" autocomplete="username" required>
+        </label>
+        <label>
+          <span>Password</span>
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit">Login</button>
+      </form>
+
+      <form id="mpRegisterForm" class="mp-form">
+        <h3>Register</h3>
+        <label>
+          <span>Username</span>
+          <input name="username" autocomplete="username" required>
+        </label>
+        <label>
+          <span>Password</span>
+          <input name="password" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <label>
+          <span>Role</span>
+          <select name="role">
+            <option value="student">Student</option>
+            <option value="teacher">Teacher</option>
+          </select>
+        </label>
+        <button type="submit">Create account</button>
+      </form>
+
+      <aside class="mp-sample-card">
+        <h3>Sample game</h3>
+        <p>Teacher: <code>teacher</code> / <code>teacher123</code></p>
+        <p>Students: <code>maya</code>, <code>liam</code>, <code>noah</code> / <code>student123</code></p>
+        <p>Join code: <code>RIVER7</code></p>
+      </aside>
+    </div>
+
+    <div id="mpSessionView" hidden>
+      <div class="mp-lobby-grid">
+        <form id="mpCreateGameForm" class="mp-form">
+          <h3>Create game</h3>
+          <label>
+            <span>Title</span>
+            <input name="title" value="New graph session">
+          </label>
+          <button type="submit">Create</button>
+        </form>
+
+        <form id="mpJoinGameForm" class="mp-form">
+          <h3>Join game</h3>
+          <label>
+            <span>Join code</span>
+            <input name="joinCode" placeholder="RIVER7">
+          </label>
+          <button type="submit">Join</button>
+        </form>
+
+        <div class="mp-form">
+          <h3>Your games</h3>
+          <div id="mpGameList" class="mp-game-list"></div>
+        </div>
+      </div>
+
+      <section id="mpGameWorkspace" class="mp-workspace" hidden>
+        <div class="mp-phase-bar">
+          <div>
+            <span id="mpPhaseName" class="mp-badge">setup</span>
+            <strong id="mpGameTitle">Game</strong>
+            <span id="mpJoinCode" class="mp-code"></span>
+          </div>
+          <form id="mpPhaseForm" class="mp-phase-form" hidden>
+            <select name="phase" aria-label="Game phase">
+              <option value="setup">Setup</option>
+              <option value="initial_proposals">Initial Proposals</option>
+              <option value="collaborative_construction">Collaborative Construction</option>
+              <option value="scoring_discussion">Scoring and Discussion</option>
+              <option value="corrections">Corrections</option>
+              <option value="final_results">Final Results</option>
+            </select>
+            <button type="submit">Set phase</button>
+          </form>
+        </div>
+
+        <div class="mp-main-grid">
+          <section class="mp-panel">
+            <h3>Players and Assignments</h3>
+            <div id="mpPlayerList" class="mp-chip-list"></div>
+            <div id="mpAssignedTexts" class="mp-stack"></div>
+            <div id="mpAssignedNodes" class="mp-chip-list"></div>
+          </section>
+
+          <section id="mpTeacherSetup" class="mp-panel" hidden>
+            <h3>Teacher Setup</h3>
+            <form id="mpTextForm" class="mp-inline-form">
+              <input name="title" placeholder="Source title" required>
+              <textarea name="body" placeholder="Source text" required></textarea>
+              <input name="assignedUsernames" placeholder="Assigned students, comma-separated">
+              <button type="submit">Add text</button>
+            </form>
+            <form id="mpNodeForm" class="mp-inline-form">
+              <input name="label" placeholder="Node label" required>
+              <input name="type" placeholder="Type" value="concept">
+              <input name="ownerUsernames" placeholder="Owner students, comma-separated">
+              <button type="submit">Add node</button>
+            </form>
+            <form id="mpStartingEdgeForm" class="mp-inline-form">
+              <select name="source" required></select>
+              <input name="label" placeholder="Starting edge label" required>
+              <select name="target" required></select>
+              <button type="submit">Add starting edge</button>
+            </form>
+            <form id="mpGoldEdgeForm" class="mp-inline-form">
+              <select name="source" required></select>
+              <input name="label" placeholder="Gold edge label" required>
+              <select name="target" required></select>
+              <button type="submit">Add gold edge</button>
+            </form>
+          </section>
+        </div>
+
+        <section class="mp-panel">
+          <div class="section-heading">
+            <h3>Shared Graph</h3>
+            <span id="mpTurnSummary" class="mp-badge"></span>
+          </div>
+          <div id="mpGraph" class="mp-graph" aria-live="polite"></div>
+        </section>
+
+        <div class="mp-main-grid">
+          <section class="mp-panel">
+            <h3>Proposals</h3>
+            <form id="mpProposalForm" class="mp-inline-form" hidden>
+              <select name="action">
+                <option value="add">Add edge</option>
+                <option value="remove">Remove edge</option>
+                <option value="update">Update edge</option>
+              </select>
+              <select name="edgeId"></select>
+              <select name="source"></select>
+              <input name="label" placeholder="Relationship label">
+              <select name="target"></select>
+              <textarea name="rationale" placeholder="Rationale"></textarea>
+              <button type="submit">Submit proposal</button>
+            </form>
+            <div id="mpProposalList" class="mp-stack"></div>
+          </section>
+
+          <section id="mpScoringPanel" class="mp-panel" hidden>
+            <h3>Scoring and Results</h3>
+            <div id="mpScoringSummary" class="mp-score-grid"></div>
+            <div id="mpIssueList" class="mp-stack"></div>
+            <div id="mpFinalResults" class="mp-stack"></div>
+          </section>
+        </div>
+
+        <div class="mp-main-grid">
+          <section id="mpCorrectionsPanel" class="mp-panel" hidden>
+            <h3>Corrections</h3>
+            <label class="mp-check">
+              <input id="mpHintToggle" type="checkbox">
+              Use hint for selected correction
+            </label>
+            <div id="mpCorrectionList" class="mp-stack"></div>
+          </section>
+
+          <section id="mpChatPanel" class="mp-panel" hidden>
+            <h3>Discussion</h3>
+            <div id="mpChatLog" class="mp-chat-log"></div>
+            <form id="mpChatForm" class="mp-chat-form">
+              <input name="message" placeholder="Message">
+              <button type="submit">Send</button>
+            </form>
+          </section>
+        </div>
+      </section>
+    </div>
+  </section>
 
   <main class="app-shell">
     <section id="setupPanel" class="setup-panel" aria-labelledby="setup-title">
@@ -134,5 +336,6 @@
   </template>
 
   <script src="./app.js"></script>
+  <script src="./multiplayer.js?v=5"></script>
 </body>
 </html>

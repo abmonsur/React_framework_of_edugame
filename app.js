@@ -11,6 +11,9 @@ const state = {
   activeConnector: null,
   activeImageDrag: null,
   boardZoom: 1,
+  timerStartedAt: null,
+  timerIntervalId: null,
+  elapsedSeconds: 0,
 };
 
 const els = {
@@ -19,6 +22,7 @@ const els = {
   demoButton: document.querySelector("#demoButton"),
   loadStatus: document.querySelector("#loadStatus"),
   score: document.querySelector("#score"),
+  timerClock: document.querySelector("#timerClock"),
   storyTitle: document.querySelector("#storyTitle"),
   storyText: document.querySelector("#storyText"),
   storyboard: document.querySelector("#storyboard"),
@@ -47,6 +51,7 @@ const els = {
 const BOARD_ZOOM_MIN = 0.6;
 const BOARD_ZOOM_MAX = 1.6;
 const BOARD_ZOOM_STEP = 0.1;
+const DISTRACTOR_OPTION_RATE = 0.2;
 const DEFAULT_SENTENCE_TRANSFORMER_MODEL = "sentence-transformers/all-MiniLM-L6-v2";
 const BROWSER_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
 const TRANSFORMERS_JS_URL = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
@@ -112,6 +117,41 @@ function setStatus(message) {
 function setScore(value) {
   state.score = value;
   els.score.textContent = String(value);
+}
+
+function formatElapsedTime(totalSeconds) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const minuteText = String(minutes).padStart(2, "0");
+  const secondText = String(seconds).padStart(2, "0");
+  return hours ? `${hours}:${minuteText}:${secondText}` : `${minuteText}:${secondText}`;
+}
+
+function updateTimerClock() {
+  if (state.timerStartedAt) {
+    state.elapsedSeconds = Math.floor((Date.now() - state.timerStartedAt) / 1000);
+  }
+  if (els.timerClock) {
+    els.timerClock.textContent = formatElapsedTime(state.elapsedSeconds);
+  }
+}
+
+function startPuzzleTimer() {
+  stopPuzzleTimer();
+  state.elapsedSeconds = 0;
+  state.timerStartedAt = Date.now();
+  updateTimerClock();
+  state.timerIntervalId = window.setInterval(updateTimerClock, 1000);
+}
+
+function stopPuzzleTimer() {
+  if (state.timerIntervalId) {
+    window.clearInterval(state.timerIntervalId);
+    state.timerIntervalId = null;
+  }
+  updateTimerClock();
+  state.timerStartedAt = null;
 }
 
 function resetLoadedData() {
@@ -387,6 +427,9 @@ function shuffled(items) {
 function renderGame(game) {
   state.game = hydrateImageUrls(game);
   setScore(0);
+  state.lastScoreResult = null;
+  els.newPuzzleButton.textContent = "New Puzzle";
+  startPuzzleTimer();
   chooseMissingArguments();
   renderStory();
   renderStoryboard();
@@ -510,10 +553,11 @@ function createStoryPuzzleCard() {
   const args = events.flatMap((event) => (
     eventArguments(event).filter((arg) => arg.role !== "action")
   ));
+  const puzzleOptions = [...args, ...createDistractorArguments(args)];
 
   const card = document.createElement("article");
   card.className = "story-puzzle-card";
-  card.append(createStoryArgumentGraph(events, args));
+  card.append(createStoryArgumentGraph(events, args, puzzleOptions));
   return card;
 }
 
@@ -571,7 +615,7 @@ function createEventPuzzleCard(event, hideMissing = true, showDescription = fals
   return card;
 }
 
-function createStoryArgumentGraph(events, args) {
+function createStoryArgumentGraph(events, args, puzzleOptions = args) {
   const graph = document.createElement("div");
   graph.className = "argument-graph story-argument-graph";
   graph.append(createStoryGraphEdges(args));
@@ -585,10 +629,10 @@ function createStoryArgumentGraph(events, args) {
     clusterGrid.append(createStoryEventCluster(event, graph));
   });
 
-  shuffled(args).forEach((arg, index) => {
+  shuffled(puzzleOptions).forEach((arg, index) => {
     const piece = createArgumentPiece(arg);
     piece.classList.add("board-piece");
-    const position = initialStoryPiecePosition(index, args.length);
+    const position = initialStoryPiecePosition(index, puzzleOptions.length);
     piece.style.left = `${position.x}%`;
     piece.style.top = `${position.y}%`;
     pieceLayer.append(piece);
@@ -1101,6 +1145,137 @@ function eventArguments(event) {
     }));
 }
 
+function createDistractorArguments(args) {
+  const validArgs = args.filter((arg) => arg.value && arg.value !== "Not specified");
+  const distractorCount = Math.ceil(args.length * DISTRACTOR_OPTION_RATE);
+  const usedValues = new Set(args.map((arg) => normalizeComparableText(arg.value)));
+  const distractors = [];
+
+  for (const arg of validArgs) {
+    if (distractors.length >= distractorCount) break;
+    const value = distractorValueForArgument(arg, usedValues);
+    if (!value) continue;
+
+    usedValues.add(normalizeComparableText(value));
+    distractors.push({
+      ...arg,
+      id: `${arg.id}:distractor-${distractors.length + 1}`,
+      value,
+      isDistractor: true,
+      sourceArgumentId: arg.id,
+    });
+  }
+
+  return distractors;
+}
+
+function distractorValueForArgument(arg, usedValues) {
+  const candidates = [
+    mappedDistractorValue(arg.value),
+    roleDistractorValue(arg),
+    typoDistractorValue(arg.value),
+    adjacentRoleDistractorValue(arg),
+  ].filter(Boolean);
+
+  return candidates.find((candidate) => (
+    normalizeComparableText(candidate) !== normalizeComparableText(arg.value)
+    && !usedValues.has(normalizeComparableText(candidate))
+  )) || null;
+}
+
+function mappedDistractorValue(value) {
+  const normalized = normalizeComparableText(value);
+  const replacements = [
+    ["plastic", "plythene"],
+    ["polythene", "plastic"],
+    ["sea", "ocean"],
+    ["ocean", "sea"],
+    ["water", "river water"],
+    ["stone", "brick"],
+    ["brick", "stone"],
+    ["steps", "stairway"],
+    ["mother", "aunt"],
+    ["father", "uncle"],
+    ["child", "younger sibling"],
+    ["women", "girls"],
+    ["men", "boys"],
+    ["anger", "frustration"],
+    ["breathing", "swimming"],
+    ["underwater", "near the shore"],
+    ["island", "coast"],
+    ["school", "classroom"],
+    ["home", "house"],
+    ["city", "town"],
+    ["morning", "afternoon"],
+    ["night", "evening"],
+  ];
+
+  const replacement = replacements.find(([term]) => normalized.includes(term));
+  if (!replacement) return null;
+
+  const pattern = new RegExp(`\\b${escapeRegExp(replacement[0])}\\b`, "i");
+  return String(value).replace(pattern, replacement[1]);
+}
+
+function roleDistractorValue(arg) {
+  const value = String(arg.value || "").trim();
+  if (!value) return null;
+
+  if (arg.role === "location") return nearbyLocationLabel(value);
+  if (arg.role === "time") return nearbyTimeLabel(value);
+  if (arg.role === "agent") return nearbyActorLabel(value);
+  if (arg.role === "patient") return nearbyObjectLabel(value);
+  return null;
+}
+
+function nearbyLocationLabel(value) {
+  if (/^(in|on|at|near)\b/i.test(value)) return value.replace(/^(in|on|at|near)\b/i, "near");
+  return `near ${value}`;
+}
+
+function nearbyTimeLabel(value) {
+  if (/morning/i.test(value)) return value.replace(/morning/i, "afternoon");
+  if (/afternoon/i.test(value)) return value.replace(/afternoon/i, "evening");
+  if (/evening|night/i.test(value)) return value.replace(/evening|night/i, "morning");
+  return `later ${value}`;
+}
+
+function nearbyActorLabel(value) {
+  if (/\bmother\b/i.test(value)) return value.replace(/\bmother\b/i, "aunt");
+  if (/\bfather\b/i.test(value)) return value.replace(/\bfather\b/i, "uncle");
+  if (/\bwomen\b/i.test(value)) return value.replace(/\bwomen\b/i, "girls");
+  if (/\bmen\b/i.test(value)) return value.replace(/\bmen\b/i, "boys");
+  return `another ${value}`;
+}
+
+function nearbyObjectLabel(value) {
+  if (/\band\b/i.test(value)) return value.replace(/\band\b.*$/i, "");
+  return `similar ${value}`;
+}
+
+function typoDistractorValue(value) {
+  const text = String(value || "").trim();
+  const words = text.match(/[A-Za-z]{5,}/g);
+  if (!words?.length) return null;
+
+  const word = words[0];
+  if (/plastic/i.test(word)) return text.replace(word, "plythene");
+  const typo = `${word.slice(0, 2)}${word.slice(3, 4)}${word.slice(2, 3)}${word.slice(4)}`;
+  return text.replace(word, typo);
+}
+
+function adjacentRoleDistractorValue(arg) {
+  const event = eventById(arg.eventId);
+  if (!event) return null;
+  const alternate = eventArguments(event).find((candidate) => (
+    candidate.role !== "action"
+    && candidate.role !== arg.role
+    && candidate.value
+    && candidate.value !== "Not specified"
+  ));
+  return alternate?.value || null;
+}
+
 function createArgumentPiece(arg, showLabel = true) {
   const node = els.template.content.firstElementChild.cloneNode(true);
   node.classList.add("argument-node", `${arg.role}-answer-node`);
@@ -1108,6 +1283,10 @@ function createArgumentPiece(arg, showLabel = true) {
   node.dataset.argumentLabel = arg.label;
   node.dataset.argumentRole = arg.role;
   node.dataset.argumentValue = arg.value;
+  if (arg.isDistractor) {
+    node.dataset.distractor = "true";
+    node.dataset.sourceArgumentId = arg.sourceArgumentId;
+  }
   node.innerHTML = `
     ${showLabel ? `<span class="argument-node-role">${escapeHtml(arg.label)}</span>` : ""}
     <strong>${escapeHtml(arg.value)}</strong>
@@ -1325,6 +1504,7 @@ function dropzoneForArgument(argumentId) {
 
 function connectSlotToPiece(slot, piece) {
   clearSlotConnection(slot);
+  clearSlotScore(slot);
   slot.dataset.connectedPieceId = piece.dataset.argumentId;
   slot.classList.add("connected");
   slot.classList.remove("correct", "incorrect");
@@ -1338,6 +1518,7 @@ function clearPieceConnections(piece) {
     if (slot.dataset.connectedPieceId !== piece.dataset.argumentId) return;
     delete slot.dataset.connectedPieceId;
     slot.classList.remove("connected", "correct", "incorrect");
+    clearSlotScore(slot);
     syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
   });
   piece.classList.remove("connected-piece");
@@ -1347,6 +1528,7 @@ function clearSlotConnection(slot) {
   const connectedPiece = connectedPieceForSlot(slot);
   delete slot.dataset.connectedPieceId;
   slot.classList.remove("connected", "correct", "incorrect");
+  clearSlotScore(slot);
   slot.setAttribute("aria-label", `Place ${slot.dataset.argumentLabel || "argument"} node`);
   syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
   if (!connectedPiece) return;
@@ -1393,6 +1575,7 @@ function startPieceMove(event, piece) {
 
   if (originSlot) {
     originSlot.classList.remove("correct", "incorrect");
+    clearSlotScore(originSlot);
     originSlot.textContent = "";
     originSlot.append(placeholder);
   }
@@ -1468,6 +1651,7 @@ function cancelPieceMove() {
 function placePieceInSlot(piece, slot) {
   clearPieceConnections(piece);
   clearSlotConnection(slot);
+  clearSlotScore(slot);
   const existing = slot.querySelector(".argument-piece");
   if (existing && existing !== piece) {
     const slotRect = slot.getBoundingClientRect();
@@ -1478,6 +1662,7 @@ function placePieceInSlot(piece, slot) {
   piece.classList.remove("board-piece");
   clearPieceBoardPosition(piece);
   slot.classList.remove("correct", "incorrect");
+  clearSlotScore(slot);
   syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
 }
 
@@ -1602,6 +1787,25 @@ function resetEmptyDropzones() {
     if (!slot.querySelector(".argument-piece") && !slot.dataset.connectedPieceId) slot.textContent = "";
     slot.classList.remove("piece-over", "needs-selection");
   });
+}
+
+function clearSlotScore(slot) {
+  slot.querySelector(".node-score-badge")?.remove();
+  slot.removeAttribute("data-node-score");
+}
+
+function clearAllNodeScores() {
+  document.querySelectorAll(".dropzone").forEach(clearSlotScore);
+}
+
+function renderNodeScore(slot, score) {
+  clearSlotScore(slot);
+  const badge = document.createElement("span");
+  badge.className = "node-score-badge";
+  badge.textContent = `${Math.round(score * 100)}%`;
+  badge.title = `Node score: ${score.toFixed(3)}`;
+  slot.dataset.nodeScore = score.toFixed(3);
+  slot.append(badge);
 }
 
 function argumentById(argumentId) {
@@ -1929,11 +2133,14 @@ async function scoreGraphs(input, options = {}) {
 }
 
 async function checkPuzzle() {
+  stopPuzzleTimer();
   setStatus("Scoring graph with semantic edge matching...");
   els.checkPuzzleButton.disabled = true;
+  els.newPuzzleButton.disabled = true;
 
   const slots = els.puzzleBoard.querySelectorAll(".dropzone");
   slots.forEach((slot) => slot.classList.remove("correct", "incorrect"));
+  clearAllNodeScores();
 
   try {
     const scoringInput = {
@@ -1949,6 +2156,7 @@ async function checkPuzzle() {
       const correct = Boolean(edgeScore) && edgeScore.score === 1;
       slot.classList.toggle("correct", correct);
       slot.classList.toggle("incorrect", !correct);
+      renderNodeScore(slot, edgeScore?.targetSimilarity || 0);
     });
 
     setScore(`${Math.round(result.overallScore * 100)}%`);
@@ -1960,9 +2168,21 @@ async function checkPuzzle() {
       + `${result.correctEdgeCount} of ${result.groundTruthEdgeCount} edges exactly correct. `
       + `Missing ${result.missingEdgeCount}; extra ${result.playerExtraEdgeCount}.${fallbackNote}`,
     );
+    els.newPuzzleButton.textContent = "Reset Puzzle";
   } finally {
     els.checkPuzzleButton.disabled = false;
+    els.newPuzzleButton.disabled = false;
   }
+}
+
+function resetPuzzleBoard() {
+  chooseMissingArguments();
+  renderPuzzle();
+  state.lastScoreResult = null;
+  setScore(0);
+  startPuzzleTimer();
+  els.newPuzzleButton.textContent = "New Puzzle";
+  setStatus("Puzzle board reshuffled. Timer reset to 00:00.");
 }
 
 function renderReview() {
@@ -1976,6 +2196,10 @@ function renderReview() {
 function cssEscape(value) {
   if (window.CSS?.escape) return CSS.escape(value);
   return String(value).replace(/["\\]/g, "\\$&");
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function escapeHtml(value) {
@@ -2039,12 +2263,7 @@ els.toggleOptionsButton.addEventListener("click", () => {
 });
 els.hideOptionsPanelButton.addEventListener("click", () => setOptionsCollapsed(true));
 els.checkPuzzleButton.addEventListener("click", checkPuzzle);
-els.newPuzzleButton.addEventListener("click", () => {
-  chooseMissingArguments();
-  renderPuzzle();
-  setScore(0);
-  setStatus("Puzzle board reset.");
-});
+els.newPuzzleButton.addEventListener("click", resetPuzzleBoard);
 els.zoomOutButton.addEventListener("click", () => {
   setPuzzleBoardZoom(state.boardZoom - BOARD_ZOOM_STEP);
 });
