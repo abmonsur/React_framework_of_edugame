@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const engine = require("../game_engine");
+const { gameDataFromZip } = require("../zip_import");
 
 function seededStore() {
   const store = engine.createEmptyStore();
@@ -17,6 +18,62 @@ function userByName(store, username) {
 
 function sampleGame(store) {
   return engine.requireGame(store, store.metadata.sampleGameId);
+}
+
+function makeStoredZip(files) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  Object.entries(files).forEach(([name, content]) => {
+    const nameBuffer = Buffer.from(name);
+    const data = Buffer.from(content);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 6);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt32LE(0, 10);
+    local.writeUInt32LE(0, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuffer.length, 26);
+    local.writeUInt16LE(0, 28);
+    localParts.push(local, nameBuffer, data);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt32LE(0, 12);
+    central.writeUInt32LE(0, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBuffer.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, nameBuffer);
+    offset += local.length + nameBuffer.length + data.length;
+  });
+
+  const centralDirectory = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(Object.keys(files).length, 8);
+  eocd.writeUInt16LE(Object.keys(files).length, 10);
+  eocd.writeUInt32LE(centralDirectory.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralDirectory, eocd]);
 }
 
 test("stage 1 authentication: registers users, hashes passwords, and logs in", () => {
@@ -140,6 +197,40 @@ test("stage 5 Phase 2 round-robin graph: current player executes one own proposa
   assert.equal(sampleGame(store).chat.length, 1);
 });
 
+test("stage 5 teacher view: proposals retain each student's submitted work", () => {
+  const store = seededStore();
+  const game = sampleGame(store);
+  const teacher = userByName(store, "teacher");
+  const maya = userByName(store, "maya");
+  const liam = userByName(store, "liam");
+
+  engine.submitProposal(store, game.id, maya.id, {
+    change: {
+      action: "add",
+      source: "n-spill",
+      target: "n-river",
+      label: "pollutes",
+    },
+  });
+  engine.submitProposal(store, game.id, liam.id, {
+    change: {
+      action: "add",
+      source: "n-cleanup",
+      target: "n-river",
+      label: "restores",
+    },
+  });
+
+  const teacherView = engine.getGameView(store, game.id, teacher.id);
+  assert.equal(teacherView.proposals.length, 2);
+  assert.deepEqual(
+    teacherView.proposals.map((proposal) => proposal.playerId).sort(),
+    [liam.id, maya.id].sort(),
+  );
+  assert.equal(teacherView.proposals.find((proposal) => proposal.playerId === maya.id).change.edge.label, "pollutes");
+  assert.equal(teacherView.proposals.find((proposal) => proposal.playerId === liam.id).change.edge.label, "restores");
+});
+
 test("stage 6 graph scoring: precision, recall, F1, wrong labels, reversed edges, and missing edges", () => {
   const store = seededStore();
   const game = sampleGame(store);
@@ -213,4 +304,216 @@ test("stage 8 final results: final accuracy, hint penalties, team score, and par
     finalView.finalResults.individualParticipation.find((entry) => entry.user.id === maya.id).hintsUsed,
     1,
   );
+});
+
+test("stage 9 ZIP import: teacher ZIP builds multiplayer data visible to students by join code", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, { username: "zipteacher", password: "teacher123", role: "teacher" });
+  const student = engine.registerUser(store, { username: "zipstudent", password: "student123", role: "student" });
+  const created = engine.createGame(store, teacher.id, { title: "ZIP game" });
+  const zip = makeStoredZip({
+    "story.txt": "A gardener plants seeds in the school garden.",
+    "events.json": JSON.stringify({
+      events: [
+        {
+          id: "planting",
+          trigger: "plants",
+          sentence: "A gardener plants seeds in the school garden.",
+          agent: ["gardener"],
+          patient: ["seeds"],
+          location: "school garden",
+          time: "spring",
+          image_index: 0,
+        },
+      ],
+    }),
+    "images/scene_01.png": "not really an image, but counted as an image entry",
+  });
+  const importedData = gameDataFromZip(zip, { title: "Imported class graph" });
+  const { imported } = engine.importGameData(store, created.id, teacher.id, importedData);
+
+  assert.equal(imported.eventCount, 1);
+  assert.equal(imported.sourceTextCount, 1);
+  assert.equal(imported.nodeCount, 5);
+  assert.equal(imported.goldEdgeCount, 4);
+  assert.equal(imported.startingEdgeCount, 0);
+  assert.equal(imported.imageCount, 1);
+
+  const joined = engine.joinGame(store, student.id, created.joinCode);
+  assert.equal(joined.sourceTexts.length, 1);
+  assert.equal(joined.nodes.length, 5);
+  assert.equal(joined.puzzleData.events.length, 1);
+  assert.equal(joined.puzzleData.story, "A gardener plants seeds in the school garden.");
+  assert.match(joined.puzzleData.scenes[0].image_data_url, /^data:image\/png;base64,/);
+  assert.equal(joined.goldEdges.length, 0);
+
+  engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.INITIAL);
+  const proposal = engine.submitProposal(store, created.id, student.id, {
+    change: {
+      action: "add",
+      source: "planting:action",
+      target: "planting:agent",
+      label: "does",
+    },
+  });
+  assert.equal(proposal.playerId, student.id);
+});
+
+test("stage 9 puzzle graph proposal: one student board submission can contain multiple edges", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, { username: "boardteacher", password: "teacher123", role: "teacher" });
+  const student = engine.registerUser(store, { username: "boardstudent", password: "student123", role: "student" });
+  const created = engine.createGame(store, teacher.id, { title: "Board proposal game" });
+  const zip = makeStoredZip({
+    "story.txt": "A gardener plants seeds in the school garden.",
+    "events.json": JSON.stringify({
+      events: [
+        {
+          id: "planting",
+          trigger: "plants",
+          sentence: "A gardener plants seeds in the school garden.",
+          agent: ["gardener"],
+          patient: ["seeds"],
+          location: "school garden",
+          time: "spring",
+          image_index: 0,
+        },
+      ],
+    }),
+  });
+
+  engine.importGameData(store, created.id, teacher.id, gameDataFromZip(zip, { title: "Board proposal game" }));
+  engine.joinGame(store, student.id, created.joinCode);
+  engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.INITIAL);
+
+  const proposal = engine.submitProposal(store, created.id, student.id, {
+    change: {
+      action: "batch",
+      changes: [
+        {
+          action: "add",
+          edge: { source: "planting:action", target: "planting:agent", label: "does" },
+        },
+        {
+          action: "add",
+          edge: { source: "planting:action", target: "planting:patient", label: "acts on" },
+        },
+      ],
+    },
+    metadata: {
+      type: "puzzle-board",
+      placedCount: 2,
+      totalSlots: 4,
+    },
+  });
+  assert.equal(proposal.change.action, "batch");
+  assert.equal(proposal.change.changes.length, 2);
+  assert.equal(proposal.metadata.type, "puzzle-board");
+
+  const teacherView = engine.getGameView(store, created.id, teacher.id);
+  assert.equal(teacherView.proposals.length, 1);
+  assert.equal(teacherView.proposals[0].playerId, student.id);
+  assert.equal(teacherView.proposals[0].change.changes.length, 2);
+
+  engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.COLLABORATIVE);
+  const executed = engine.executeProposal(store, created.id, student.id, proposal.id);
+  assert.equal(executed.sharedEdges.length, 2);
+  assert.equal(executed.proposals[0].status, "executed");
+});
+
+test("stage 9 puzzle proposal: submitted puzzle can be reviewed even without graph edges", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, { username: "puzzleteacher", password: "teacher123", role: "teacher" });
+  const student = engine.registerUser(store, { username: "puzzlestudent", password: "student123", role: "student" });
+  const created = engine.createGame(store, teacher.id, { title: "Puzzle-only proposal game" });
+
+  engine.joinGame(store, student.id, created.joinCode);
+  engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.INITIAL);
+
+  const proposal = engine.submitProposal(store, created.id, student.id, {
+    change: {
+      action: "batch",
+      changes: [],
+    },
+    metadata: {
+      type: "puzzle-board",
+      puzzle: {
+        filledCount: 1,
+        totalSlots: 4,
+        events: [{
+          id: "event-1",
+          order: 0,
+          trigger: "plants",
+          slots: [{
+            slotId: "event-1:agent",
+            role: "agent",
+            relation: "does",
+            placedValue: "extra puzzle piece",
+            filled: true,
+            graphNode: false,
+          }],
+        }],
+      },
+    },
+  });
+
+  assert.equal(proposal.change.action, "batch");
+  assert.equal(proposal.change.changes.length, 0);
+  assert.equal(proposal.metadata.puzzle.events[0].slots[0].placedValue, "extra puzzle piece");
+
+  const teacherView = engine.getGameView(store, created.id, teacher.id);
+  assert.equal(teacherView.proposals.length, 1);
+  assert.equal(teacherView.proposals[0].metadata.puzzle.filledCount, 1);
+});
+
+test("stage 9 puzzle progress: each teacher and student has saved board progress", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, { username: "progressteacher", password: "teacher123", role: "teacher" });
+  const student = engine.registerUser(store, { username: "progressstudent", password: "student123", role: "student" });
+  const created = engine.createGame(store, teacher.id, { title: "Progress game" });
+  const zip = makeStoredZip({
+    "story.txt": "A gardener plants seeds in the school garden.",
+    "events.json": JSON.stringify({
+      events: [
+        {
+          id: "planting",
+          trigger: "plants",
+          agent: ["gardener"],
+          patient: ["seeds"],
+          location: "school garden",
+          time: "spring",
+        },
+      ],
+    }),
+  });
+
+  engine.importGameData(store, created.id, teacher.id, gameDataFromZip(zip, { title: "Progress game" }));
+  engine.joinGame(store, student.id, created.joinCode);
+
+  const teacherProgress = engine.savePuzzleProgress(store, created.id, teacher.id, {
+    progress: {
+      slots: [{ slotId: "planting:agent", pieceId: "planting:patient" }],
+      loosePieces: [{ pieceId: "planting:location", left: "24px", top: "70px" }],
+    },
+  });
+  const studentProgress = engine.savePuzzleProgress(store, created.id, student.id, {
+    progress: {
+      slots: [{ slotId: "planting:patient", pieceId: "planting:agent" }],
+      loosePieces: [],
+    },
+  });
+
+  assert.equal(teacherProgress.slots[0].pieceId, "planting:patient");
+  assert.equal(studentProgress.slots[0].pieceId, "planting:agent");
+  assert.equal(engine.getPuzzleProgress(store, created.id, teacher.id).slots[0].slotId, "planting:agent");
+  assert.equal(engine.getPuzzleProgress(store, created.id, student.id).slots[0].slotId, "planting:patient");
+
+  const teacherView = engine.getGameView(store, created.id, teacher.id);
+  assert.equal(teacherView.puzzleProgress.slots[0].pieceId, "planting:patient");
+  assert.equal(teacherView.puzzleProgressByUser[teacher.id].slots[0].pieceId, "planting:patient");
+  assert.equal(teacherView.puzzleProgressByUser[student.id].slots[0].pieceId, "planting:agent");
+
+  const studentView = engine.getGameView(store, created.id, student.id);
+  assert.equal(studentView.puzzleProgress.slots[0].pieceId, "planting:agent");
+  assert.equal(studentView.puzzleProgressByUser, undefined);
 });

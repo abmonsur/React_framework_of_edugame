@@ -9,6 +9,53 @@ multiplayer panel uses a local Node server for authentication, persistence,
 phase control, turn order, proposal validation, scoring, correction approvals,
 and final results.
 
+## Quick Play Guide
+
+Start the game from this directory:
+
+```bash
+python3 -m http.server 8035
+```
+
+Then open:
+
+```text
+http://localhost:8035/
+```
+
+From this project folder, `python3 -m http.server` is intercepted by a local
+wrapper and starts the multiplayer backend. That backend is required for login,
+saved progress, join codes, puzzle submission, and teacher/student sessions.
+
+### Teacher
+
+1. Open the local URL and create or log in with a **Teacher** account.
+2. Create a game, or use the seeded sample game.
+3. In **Teacher Setup**, import a SIM ZIP containing `story.txt`,
+   `events.json`, and optional `images/`.
+4. Share the game join code with students.
+5. Set the phase to **Initial Proposals** when students should work on the
+   puzzle.
+6. Watch each student's saved puzzle progress and submitted puzzle proposals in
+   the game view.
+7. Move the class through **Collaborative Construction**, **Scoring and
+   Discussion**, **Corrections**, and **Final Results**.
+
+### Student
+
+1. Open the same local URL in any browser and create or log in with a
+   **Student** account.
+2. Enter the teacher's join code.
+3. Work on the puzzle board. Progress is saved per student and restored after a
+   reload or browser switch.
+4. During **Initial Proposals**, click **Submit puzzle** to send the current
+   puzzle itself to the teacher.
+5. During **Collaborative Construction**, review proposals and, on your turn,
+   execute one of your own submitted proposals.
+6. During **Corrections**, choose and approve corrections for graph nodes you
+   own.
+7. Review the final score and participation report in **Final Results**.
+
 ## Current Architecture
 
 - `index.html`, `styles.css`, and `app.js` preserve the existing single-player
@@ -17,7 +64,8 @@ and final results.
 - `server.js` serves the static files and exposes JSON API routes.
 - `game_engine.js` contains the server-owned game rules and scoring logic.
 - `data/game_store.json` is created by the server and stores users, sessions,
-  games, graph data, proposals, chat, scores, corrections, and approvals.
+  games, graph data, puzzle progress, proposals, chat, scores, corrections, and
+  approvals.
 - `test/game_engine.test.js` covers the staged multiplayer behavior with
   Node's built-in test runner.
 
@@ -94,24 +142,49 @@ images, that will be visible in the activities.
 
 ## Use
 
-For the multiplayer prototype, start the local Node server from this directory:
+For multiple browsers or multiple accounts, start the shared local server from
+this directory:
 
 ```bash
-npm start
+node server.js
 ```
 
 If port `8000` is already in use, the server automatically tries the next
-available port up to `8010`. Use the URL printed by `npm start`.
+available port up to `8010`. Use the URL printed by `node server.js`.
 
-Open:
+Open the printed URL in every browser, for example:
 
 ```text
 http://localhost:8000/
 ```
 
-If login or account creation does not work, make sure the page is being served
-by `npm start`, not only by `python -m http.server` or by opening the HTML file
-directly. The multiplayer panel needs the Node API routes under `/api`.
+If you type the static-server command from this directory, the project now
+intercepts it and starts the same Node multiplayer backend on the requested
+port:
+
+```bash
+python3 -m http.server 8031
+```
+
+Then open:
+
+```text
+http://localhost:8031/
+```
+
+`npm start` is only a shortcut for the same server command:
+
+```bash
+npm start
+```
+
+Do not use an unrelated static localhost server for multiplayer login or join
+codes. A plain static server can show the single-player page, but it cannot
+share accounts or games across browsers:
+
+```bash
+python3 -m http.server 8020 --bind 127.0.0.1
+```
 
 Sample credentials are seeded on first server start:
 
@@ -127,20 +200,56 @@ The multiplayer flow is:
 
 1. Register or log in as a teacher or student.
 2. Teachers create a game or use the sample game and share the join code.
-3. Teachers add source texts, nodes, starting edges, gold edges, and assignments.
-4. In **Initial Proposals**, students see only their assigned text and nodes,
-   submit private proposals, and cannot chat.
-5. In **Collaborative Construction**, students see the shared graph, all
+3. Teachers build the multiplayer game once from a SIM ZIP in **Teacher Setup**. The ZIP
+   import reads `story.txt` and `events.json`, accepts `images/` when present,
+   creates imported source text, graph nodes, and gold-standard edges, and saves
+   them to the multiplayer game. This same import also renders the puzzle board
+   for the teacher and for students who join with the code.
+4. Teachers can still manually add source texts, nodes, starting edges, gold
+   edges, and assignments after import.
+5. In **Initial Proposals**, students see only their assigned text and nodes,
+   build the puzzle on the board, and click **Submit puzzle** to send that
+   puzzle itself as a private proposal. Student and teacher puzzle progress is
+   saved separately.
+6. In **Collaborative Construction**, students see the shared graph, all
    proposals, ownership, chat, and turn order. On their turn, students can
    execute one of their own Phase 1 proposals.
-6. In **Scoring and Discussion**, the server scores the graph against the gold
+7. In **Scoring and Discussion**, the server scores the graph against the gold
    graph with precision, recall, and F1, and marks incorrect, missing, reversed,
    and wrongly labeled edges. Editing is disabled and chat remains available.
-7. In **Corrections**, students use round-robin turns to choose one of three
+8. In **Corrections**, students use round-robin turns to choose one of three
    correction options. A correction is applied only after every affected node
    owner approves it. Using hints reduces correction points.
-8. In **Final Results**, the server reports Phase 2 accuracy, final graph
+9. In **Final Results**, the server reports Phase 2 accuracy, final graph
    accuracy, hint penalties, team score, and individual participation.
+
+### Multiplayer ZIP Import
+
+The multiplayer ZIP import uses the same core format as the original
+single-player upload:
+
+- `story.txt`: full source story text.
+- `events.json`: event extraction data. It may be either an array of events or
+  an object with an `events` array.
+- `images/`: optional for multiplayer import. Image files are counted and
+  preserved in import metadata, but the multiplayer graph view currently uses
+  the text/event graph and does not display scene images.
+
+Each imported event becomes one action node. Event arguments become graph nodes:
+
+- `agent` creates a `does` edge from the action.
+- `patient` creates an `acts on` edge from the action.
+- `location` creates a `happens at` edge from the action.
+- `time` creates a `happens when` edge from the action.
+
+Imported edges become the gold-standard graph. The shared starting graph is
+empty by default so students can propose and construct the graph. The teacher
+can manually add starting edges after import if the session should begin with a
+partially built graph.
+
+Imported source text and nodes are assigned to all current and future students
+by default, so a student who joins later with the code can see the imported
+content and can propose graph changes involving imported nodes.
 
 Run tests:
 
@@ -148,8 +257,9 @@ Run tests:
 npm test
 ```
 
-For the original single-player static puzzle only, a plain static server still
-works:
+For the original standalone single-player static puzzle only, a plain static
+server still works, but it does not support login, multiplayer persistence, or
+student join codes:
 
 ```bash
 python -m http.server 8000

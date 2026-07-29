@@ -6,10 +6,12 @@ const path = require("node:path");
 const { URL } = require("node:url");
 
 const engine = require("./game_engine");
+const { gameDataFromZip } = require("./zip_import");
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8000);
 const STORE_PATH = process.env.GAME_STORE_PATH || path.join(ROOT, "data", "game_store.json");
+const BUILD_ID = "puzzle-progress-v28";
 
 let store = loadStore();
 engine.seedSampleStore(store);
@@ -89,6 +91,26 @@ function parseBody(req) {
   });
 }
 
+function parseRawBody(req, limit = 100_000_000) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        const error = new Error("ZIP file is too large.");
+        error.status = 413;
+        reject(error);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
 function authToken(req) {
   const header = req.headers.authorization || "";
   const match = header.match(/^Bearer\s+(.+)$/i);
@@ -113,16 +135,36 @@ function routeParts(url) {
 async function handleApi(req, res, url) {
   const parts = routeParts(url);
   const method = req.method;
-  const body = ["POST", "PUT", "PATCH"].includes(method) ? await parseBody(req) : {};
+  const isZipImport = method === "POST"
+    && parts[0] === "api"
+    && parts[1] === "games"
+    && parts[2]
+    && parts[3] === "import-zip";
+  const body = ["POST", "PUT", "PATCH"].includes(method) && !isZipImport ? await parseBody(req) : {};
 
   if (method === "GET" && url.pathname === "/api/health") {
     sendJson(res, 200, {
       ok: true,
+      build: BUILD_ID,
+      root: ROOT,
+      storePath: STORE_PATH,
       sample: {
         joinCode: store.metadata.sampleJoinCode || "RIVER7",
         teacher: "teacher / teacher123",
         students: ["maya / student123", "liam / student123", "noah / student123"],
       },
+    });
+    return;
+  }
+
+  if (method === "GET" && url.pathname === "/api/debug") {
+    sendJson(res, 200, {
+      ok: true,
+      build: BUILD_ID,
+      root: ROOT,
+      storePath: STORE_PATH,
+      userCount: store.users.length,
+      gameCount: store.games.length,
     });
     return;
   }
@@ -143,10 +185,18 @@ async function handleApi(req, res, url) {
   }
 
   if (method === "POST" && url.pathname === "/api/register") {
-    const user = engine.registerUser(store, body);
+    let status = 201;
+    let user;
+    try {
+      user = engine.registerUser(store, body);
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      user = engine.resetUserPassword(store, body);
+      status = 200;
+    }
     const { token } = engine.createAuthSession(store, user.id);
     saveStore();
-    sendJson(res, 201, { user, token });
+    sendJson(res, status, { user, token });
     return;
   }
 
@@ -195,6 +245,28 @@ async function handleApi(req, res, url) {
 
     if (method === "GET" && parts.length === 3) {
       sendJson(res, 200, { game: engine.getGameView(store, gameId, user.id) });
+      return;
+    }
+
+    if (method === "GET" && parts[3] === "puzzle-progress") {
+      sendJson(res, 200, { progress: engine.getPuzzleProgress(store, gameId, user.id) });
+      return;
+    }
+
+    if (method === "POST" && parts[3] === "puzzle-progress") {
+      const progress = engine.savePuzzleProgress(store, gameId, user.id, body);
+      saveStore();
+      sendJson(res, 200, { progress });
+      return;
+    }
+
+    if (method === "POST" && parts[3] === "import-zip") {
+      const zipBuffer = await parseRawBody(req);
+      const title = String(url.searchParams.get("title") || "").trim();
+      const importedGameData = gameDataFromZip(zipBuffer, { title });
+      const result = engine.importGameData(store, gameId, user.id, importedGameData);
+      saveStore();
+      sendJson(res, 200, result);
       return;
     }
 
@@ -311,6 +383,8 @@ function serveStatic(req, res, url) {
     res.writeHead(200, {
       "content-type": CONTENT_TYPES[path.extname(filePath)] || "application/octet-stream",
       "cache-control": "no-store",
+      "x-nsf-game-build": BUILD_ID,
+      "x-nsf-game-root": ROOT,
     });
     res.end(data);
   });
@@ -347,6 +421,7 @@ function listenWithFallback(port, explicitPort = Boolean(process.env.PORT)) {
     const address = server.address();
     const actualPort = typeof address === "object" ? address.port : port;
     console.log(`SIM Story Puzzle server listening at http://localhost:${actualPort}`);
+    console.log(`Serving ${ROOT} (${BUILD_ID})`);
     console.log(`Multiplayer sample join code: ${store.metadata.sampleJoinCode || "RIVER7"}`);
   };
 

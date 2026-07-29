@@ -23,6 +23,16 @@ body {
   background: var(--wash);
 }
 
+.local-build-banner {
+  padding: 10px 16px;
+  color: #172033;
+  background: #fff3b0;
+  border-bottom: 2px solid #d19a22;
+  font-size: 0.9rem;
+  font-weight: 900;
+  text-align: center;
+}
+
 button,
 input,
 select {
@@ -459,6 +469,241 @@ h2 {
   background: #fff;
 }
 
+.mp-student-work {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.mp-puzzle-proposal-tools {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #cfd6e2;
+  border-radius: 8px;
+  background: #eef8f4;
+}
+
+.mp-puzzle-proposal-tools[hidden] {
+  display: none;
+}
+
+.mp-puzzle-proposal-tools p {
+  margin-bottom: 0;
+  color: #334051;
+  line-height: 1.45;
+}
+
+.mp-proposal-edge {
+  padding: 8px;
+  border: 1px solid #dfe5ee;
+  border-radius: 6px;
+  background: #fbfcfe;
+}
+
+.mp-submitted-puzzle {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.mp-submitted-puzzle-summary {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
+.mp-submitted-puzzle-event {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.mp-submitted-puzzle-action {
+  display: grid;
+  gap: 3px;
+}
+
+.mp-submitted-puzzle-action span,
+.mp-submitted-puzzle-slot span,
+.mp-submitted-puzzle-slot small {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 900;
+}
+
+.mp-submitted-puzzle-action strong {
+  color: #263241;
+  font-size: 0.98rem;
+}
+
+.mp-submitted-puzzle-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.mp-submitted-puzzle-slot {
+  display: grid;
+  gap: 3px;
+  min-height: 82px;
+  padding: 9px;
+  border: 1px dashed #c7d1df;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.mp-submitted-puzzle-slot.filled {
+  border-style: solid;
+  border-color: #94b7a9;
+  background: #f1fbf6;
+}
+
+.mp-submitted-puzzle-slot.nongraph.filled {
+  border-color: #caa46a;
+  background: #fff8e9;
+}
+
+.mp-submitted-puzzle-slot strong {
+  overflow-wrap: anywhere;
+  color: #263241;
+  font-size: 0.92rem;
+}
+
+.mp-submitted-puzzle-bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mp-submitted-puzzle-bank span {
+  padding: 5px 8px;
+  border: 1px solid #cfd6e2;
+  border-radius: 999px;
+  background: #fff;
+  color: #334051;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.mp-proposal-graph-preview {
+  width: 100%;
+  min-height: 180px;
+  margin-top: 10px;
+  overflow: auto;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background:
+    linear-gradient(#edf1f6 1px, transparent 1px),
+    linear-gradient(90deg, #edf1f6 1px, transparent 1px),
+    #fbfcfe;
+  background-size: 22px 22px;
+}
+
+.mp-proposal-graph-preview svg {
+  display: block;
+  width: 100%;
+  min-width: 520px;
+  height: auto;
+}
+
+.mp-proposal-graph-edge {
+  fill: none;
+  stroke: #315b7b;
+  stroke-width: 3;
+}
+
+.mp-proposal-graph-preview marker path {
+  fill: #315b7b;
+}
+
+.mp-proposal-graph-label rect {
+  fill: #fff;
+  stroke: #9fb1c3;
+}
+
+.mp-proposal-graph-label text {
+  fill: #2f3d4d;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.mp-proposal-graph-node rect {
+  stroke-width: 2;
+}
+
+.mp-proposal-graph-node.source rect {
+  fill: #fff8e6;
+  stroke: #d3a12f;
+}
+
+.mp-proposal-graph-node.target rect {
+  fill: #edf8f4;
+  stroke: #2e8a69;
+}
+
+.mp-proposal-graph-node text {
+  fill: #263241;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.mp-student-work-heading,
+.mp-proposal-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.mp-student-work-heading span,
+.mp-proposal-meta span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.mp-proposal-card.executed {
+  border-color: rgba(18, 109, 50, 0.35);
+  background: #f0faf3;
+}
+
+.mp-edge-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.mp-edge-details div {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #dfe5ee;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.mp-edge-details dt {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.mp-edge-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #263241;
+  font-weight: 800;
+}
+
 .mp-text-card p,
 .mp-proposal-card p,
 .mp-correction-card p,
@@ -786,6 +1031,13 @@ h2 {
 
 .board-heading .subhead {
   margin-bottom: 0;
+}
+
+.puzzle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .board-zoom-controls {

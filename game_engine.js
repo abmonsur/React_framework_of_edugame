@@ -142,8 +142,8 @@ function registerUser(store, input) {
   const password = String(input?.password || "");
   const role = String(input?.role || "");
 
-  if (!/^[a-z0-9_-]{3,32}$/.test(username)) {
-    fail(400, "Username must be 3-32 characters using letters, numbers, underscore, or dash.");
+  if (!/^[a-z0-9_.@-]{3,64}$/.test(username)) {
+    fail(400, "Username must be 3-64 characters using letters, numbers, underscore, dash, dot, or @.");
   }
   if (password.length < 6) fail(400, "Password must be at least 6 characters.");
   if (!VALID_ROLES.has(role)) fail(400, "Role must be teacher or student.");
@@ -157,6 +157,20 @@ function registerUser(store, input) {
     ...passwordRecord(password),
   };
   store.users.push(user);
+  return publicUser(user);
+}
+
+function resetUserPassword(store, input) {
+  ensureStoreShape(store);
+  const username = normalizeUsername(input?.username);
+  const password = String(input?.password || "");
+  if (!/^[a-z0-9_.@-]{3,64}$/.test(username)) {
+    fail(400, "Username must be 3-64 characters using letters, numbers, underscore, dash, dot, or @.");
+  }
+  if (password.length < 6) fail(400, "Password must be at least 6 characters.");
+  const user = findUserByUsername(store, username);
+  if (!user) fail(404, "User not found.");
+  Object.assign(user, passwordRecord(password));
   return publicUser(user);
 }
 
@@ -257,6 +271,8 @@ function createGame(store, teacherId, input = {}) {
       phase2: null,
       final: null,
     },
+    puzzleData: null,
+    puzzleProgress: {},
     finalResults: null,
     participation: {},
   };
@@ -268,6 +284,7 @@ function requireGame(store, gameId) {
   const game = store.games.find((candidate) => candidate.id === gameId);
   if (!game) fail(404, "Game not found.");
   if (!game.participation) game.participation = {};
+  if (!game.puzzleProgress || typeof game.puzzleProgress !== "object") game.puzzleProgress = {};
   if (!Array.isArray(game.players)) game.players = [];
   if (!Array.isArray(game.sharedEdges)) game.sharedEdges = [];
   if (!Array.isArray(game.correctionChoices)) game.correctionChoices = [];
@@ -312,8 +329,20 @@ function joinGame(store, userId, joinCode) {
   if (!game) fail(404, "No game uses that join code.");
   if (user.role !== "student") fail(403, "Only students join games as players.");
   if (!game.players.includes(userId)) game.players.push(userId);
+  enrollStudentInSharedImportedContent(game, userId);
   ensureParticipation(game, userId);
   return getGameView(store, game.id, userId);
+}
+
+function enrollStudentInSharedImportedContent(game, userId) {
+  game.sourceTexts.forEach((text) => {
+    if (!text.assignToAllStudents) return;
+    if (!text.assignedUserIds.includes(userId)) text.assignedUserIds.push(userId);
+  });
+  game.nodes.forEach((node) => {
+    if (!node.ownedByAllStudents) return;
+    if (!node.ownerIds.includes(userId)) node.ownerIds.push(userId);
+  });
 }
 
 function parseUsernameList(value) {
@@ -432,12 +461,149 @@ function addGoldEdge(store, gameId, teacherId, input = {}) {
   return deepClone(edge);
 }
 
+function safeImportedId(value, fallback) {
+  const normalized = String(value || fallback)
+    .trim()
+    .replace(/[^A-Za-z0-9:_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return normalized || fallback;
+}
+
+function importedRelationLabel(role) {
+  return {
+    agent: "does",
+    patient: "acts on",
+    location: "happens at",
+    time: "happens when",
+  }[role] || "relates to";
+}
+
+function importedEventArguments(event) {
+  const agent = Array.isArray(event.agent) ? event.agent.filter(Boolean).join(", ") : String(event.agent || "");
+  const patient = Array.isArray(event.patient) ? event.patient.filter(Boolean).join(", ") : String(event.patient || "");
+  return [
+    ["agent", "Agent", agent],
+    ["patient", "Patient", patient],
+    ["location", "Where", event.location || ""],
+    ["time", "When", event.time || ""],
+  ]
+    .map(([role, type, value]) => ({
+      role,
+      type,
+      value: String(value || "").trim(),
+    }))
+    .filter((arg) => arg.value && arg.value !== "Not specified");
+}
+
+function importGameData(store, gameId, teacherId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  const events = Array.isArray(input.events) ? input.events : [];
+  if (!events.length) fail(400, "Imported game data must include at least one event.");
+
+  const studentIds = game.players.slice();
+  const title = String(input.title || "Imported story graph").trim() || "Imported story graph";
+  const story = String(input.story || "").trim();
+
+  game.title = title;
+  game.phase = PHASES.SETUP;
+  game.sourceTexts = [];
+  game.nodes = [];
+  game.startingEdges = [];
+  game.goldEdges = [];
+  game.sharedEdges = [];
+  game.proposals = [];
+  game.chat = [];
+  game.correctionChoices = [];
+  game.corrections = [];
+  game.turn = { phase: null, order: [], index: 0, updatedAt: nowIso() };
+  game.scoring = { phase2: null, final: null };
+  game.finalResults = null;
+  game.puzzleProgress = {};
+  game.puzzleData = {
+    title,
+    story,
+    events: deepClone(events),
+    scenes: deepClone(input.scenes || []),
+  };
+  game.importedFromZip = {
+    importedAt: nowIso(),
+    summary: input.importSummary || null,
+  };
+
+  const sourceBody = story || events.map((event) => event.source_text || event.description).filter(Boolean).join("\n\n");
+  if (sourceBody) {
+    game.sourceTexts.push({
+      id: createId(store, "text", "txt-"),
+      title: "Imported source story",
+      body: sourceBody,
+      assignedUserIds: studentIds.slice(),
+      assignToAllStudents: true,
+      createdAt: nowIso(),
+    });
+  }
+
+  const seenNodeIds = new Set();
+  const addImportedNode = (node) => {
+    if (seenNodeIds.has(node.id)) return;
+    seenNodeIds.add(node.id);
+    game.nodes.push({
+      ...node,
+      ownerIds: studentIds.slice(),
+      ownedByAllStudents: true,
+      createdAt: nowIso(),
+    });
+  };
+
+  events
+    .slice()
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .forEach((event, eventIndex) => {
+      const eventId = safeImportedId(event.id, `event-${eventIndex + 1}`);
+      const actionNodeId = `${eventId}:action`;
+      addImportedNode({
+        id: actionNodeId,
+        label: String(event.trigger || `Event ${eventIndex + 1}`),
+        type: "action",
+      });
+
+      importedEventArguments(event).forEach((arg) => {
+        const targetNodeId = `${eventId}:${arg.role}`;
+        addImportedNode({
+          id: targetNodeId,
+          label: arg.value,
+          type: arg.role,
+        });
+        game.goldEdges.push({
+          id: `gold-${eventId}-${arg.role}`,
+          source: actionNodeId,
+          target: targetNodeId,
+          label: importedRelationLabel(arg.role),
+        });
+      });
+    });
+
+  return {
+    game: getGameView(store, gameId, teacherId),
+    imported: {
+      title: game.title,
+      sourceTextCount: game.sourceTexts.length,
+      nodeCount: game.nodes.length,
+      goldEdgeCount: game.goldEdges.length,
+      startingEdgeCount: game.startingEdges.length,
+      eventCount: events.length,
+      imageCount: input.importSummary?.imageCount || 0,
+    },
+  };
+}
+
 function ensureParticipation(game, userId) {
   if (!game.participation[userId]) game.participation[userId] = emptyParticipation();
   return game.participation[userId];
 }
 
 function ownerNames(store, node) {
+  if (node.ownedByAllStudents && !(node.ownerIds || []).length) return ["All students"];
   return (node.ownerIds || []).map((userId) => requireUser(store, userId).username);
 }
 
@@ -488,10 +654,12 @@ function getGameView(store, gameId, userId) {
   if (privateStudentView) {
     const visibleNodeIds = new Set(
       game.nodes
-        .filter((node) => (node.ownerIds || []).includes(user.id))
+        .filter((node) => node.ownedByAllStudents || (node.ownerIds || []).includes(user.id))
         .map((node) => node.id),
     );
-    sourceTexts = game.sourceTexts.filter((text) => (text.assignedUserIds || []).includes(user.id));
+    sourceTexts = game.sourceTexts.filter((text) => (
+      text.assignToAllStudents || (text.assignedUserIds || []).includes(user.id)
+    ));
     nodes = game.nodes.filter((node) => visibleNodeIds.has(node.id));
     sharedEdges = visibleEdgesForNodes(game.sharedEdges, visibleNodeIds);
     startingEdges = visibleEdgesForNodes(game.startingEdges, visibleNodeIds);
@@ -526,13 +694,58 @@ function getGameView(store, gameId, userId) {
     corrections: game.corrections,
     scoring: game.scoring,
     finalResults: game.finalResults,
+    puzzleData: game.puzzleData,
+    puzzleProgress: game.puzzleProgress?.[user.id] || null,
+    puzzleProgressByUser: isTeacher ? game.puzzleProgress : undefined,
     participation: game.participation,
   });
 }
 
+function normalizePuzzleProgress(input = {}) {
+  const progress = input.progress && typeof input.progress === "object" ? input.progress : input;
+  const slots = Array.isArray(progress.slots) ? progress.slots : [];
+  const loosePieces = Array.isArray(progress.loosePieces) ? progress.loosePieces : [];
+  return {
+    version: Number(progress.version) || 1,
+    slots: slots
+      .map((slot) => ({
+        slotId: String(slot.slotId || "").trim(),
+        pieceId: String(slot.pieceId || "").trim(),
+      }))
+      .filter((slot) => slot.slotId && slot.pieceId),
+    loosePieces: loosePieces
+      .map((piece) => ({
+        pieceId: String(piece.pieceId || piece.argumentId || "").trim(),
+        left: String(piece.left || "").trim(),
+        top: String(piece.top || "").trim(),
+      }))
+      .filter((piece) => piece.pieceId),
+    savedAt: nowIso(),
+  };
+}
+
+function savePuzzleProgress(store, gameId, userId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureGameAccess(store, game, userId);
+  if (!game.puzzleData?.events?.length) fail(409, "This game does not have an imported puzzle.");
+  const progress = normalizePuzzleProgress(input);
+  game.puzzleProgress[userId] = progress;
+  return deepClone(progress);
+}
+
+function getPuzzleProgress(store, gameId, userId) {
+  const game = requireGame(store, gameId);
+  ensureGameAccess(store, game, userId);
+  return deepClone(game.puzzleProgress?.[userId] || null);
+}
+
 function involvedNodeIdsForChange(game, change) {
   const ids = new Set();
-  if (change.action === "add") {
+  if (change.action === "batch") {
+    change.changes.forEach((childChange) => {
+      involvedNodeIdsForChange(game, childChange).forEach((nodeId) => ids.add(nodeId));
+    });
+  } else if (change.action === "add") {
     ids.add(change.edge.source);
     ids.add(change.edge.target);
   } else if (change.action === "remove") {
@@ -554,13 +767,22 @@ function involvedNodeIdsForChange(game, change) {
 function playerOwnsAnyNode(game, userId, nodeIds) {
   return nodeIds.some((nodeId) => {
     const node = game.nodes.find((candidate) => candidate.id === nodeId);
-    return Boolean(node?.ownerIds?.includes(userId));
+    return Boolean(node?.ownedByAllStudents || node?.ownerIds?.includes(userId));
   });
 }
 
-function normalizeGraphChange(store, game, input = {}) {
+function normalizeGraphChange(store, game, input = {}, options = {}) {
   const action = String(input.action || "").trim();
-  if (!["add", "remove", "update"].includes(action)) fail(400, "Proposal action must be add, remove, or update.");
+  if (!["add", "remove", "update", "batch"].includes(action)) fail(400, "Proposal action must be add, remove, update, or batch.");
+
+  if (action === "batch") {
+    const changes = Array.isArray(input.changes) ? input.changes : [];
+    if (!changes.length && !options.allowEmptyBatch) fail(400, "A puzzle proposal must contain at least one placed piece.");
+    return {
+      action,
+      changes: changes.map((change) => normalizeGraphChange(store, game, change, options)),
+    };
+  }
 
   if (action === "add") {
     return {
@@ -591,17 +813,24 @@ function submitProposal(store, gameId, userId, input = {}) {
   if (user.role !== "student") fail(403, "Only students submit proposals.");
   if (game.phase !== PHASES.INITIAL) fail(409, "Proposals are only open during Initial Proposals.");
 
-  const change = normalizeGraphChange(store, game, input.change || input);
+  const isPuzzleProposal = input.metadata?.type === "puzzle-board";
+  const filledPuzzleSlots = Number(input.metadata?.puzzle?.filledCount || input.metadata?.filledCount || input.metadata?.placedCount || 0);
+  const change = normalizeGraphChange(store, game, input.change || input, { allowEmptyBatch: isPuzzleProposal });
   const nodeIds = involvedNodeIdsForChange(game, change);
-  if (!playerOwnsAnyNode(game, userId, nodeIds)) {
+  if (isPuzzleProposal && filledPuzzleSlots <= 0) {
+    fail(400, "A puzzle proposal must contain at least one placed piece.");
+  }
+  if (nodeIds.length && !playerOwnsAnyNode(game, userId, nodeIds)) {
     fail(403, "A proposal must involve at least one node you own.");
   }
+  if (!nodeIds.length && !isPuzzleProposal) fail(403, "A proposal must involve at least one node you own.");
 
   const proposal = {
     id: createId(store, "proposal", "p"),
     playerId: userId,
     change,
     rationale: String(input.rationale || "").trim(),
+    metadata: input.metadata ? deepClone(input.metadata) : null,
     status: "submitted",
     createdAt: nowIso(),
     executedAt: null,
@@ -612,6 +841,10 @@ function submitProposal(store, gameId, userId, input = {}) {
 }
 
 function applyGraphChange(game, change) {
+  if (change.action === "batch") {
+    change.changes.forEach((childChange) => applyGraphChange(game, childChange));
+    return;
+  }
   if (change.action === "add") {
     if (!game.sharedEdges.some((edge) => edge.id === change.edge.id)) {
       game.sharedEdges.push(deepClone(change.edge));
@@ -891,6 +1124,10 @@ function affectedOwnerIds(game, affectedNodeIds) {
   const ownerIds = new Set();
   affectedNodeIds.forEach((nodeId) => {
     const node = game.nodes.find((candidate) => candidate.id === nodeId);
+    if (node?.ownedByAllStudents) {
+      game.players.forEach((playerId) => ownerIds.add(playerId));
+      return;
+    }
     (node?.ownerIds || []).forEach((ownerId) => {
       if (game.players.includes(ownerId)) ownerIds.add(ownerId);
     });
@@ -1232,6 +1469,8 @@ module.exports = {
   ensureStoreShape,
   executeProposal,
   getGameView,
+  getPuzzleProgress,
+  importGameData,
   joinGame,
   listGamesForUser,
   loginUser,
@@ -1239,6 +1478,8 @@ module.exports = {
   publicUser,
   registerUser,
   requireGame,
+  resetUserPassword,
+  savePuzzleProgress,
   scoreGraph,
   seedSampleStore,
   setGamePhase,

@@ -10,6 +10,7 @@ const state = {
   activeDrag: null,
   activeConnector: null,
   activeImageDrag: null,
+  applyingProgress: false,
   boardZoom: 1,
   timerStartedAt: null,
   timerIntervalId: null,
@@ -414,7 +415,7 @@ function hydrateImageUrls(game) {
       const file = candidates.map((name) => state.imageFiles.get(name)).find(Boolean);
       return {
         ...scene,
-        image_url: file ? URL.createObjectURL(file) : scene.image_path,
+        image_url: file ? URL.createObjectURL(file) : scene.image_data_url || scene.image_url || scene.image_path,
       };
     }),
   };
@@ -697,6 +698,7 @@ function createStoryEventCluster(event, graph) {
         if (!slot) return;
         clearSlotConnection(slot);
         resetEmptyDropzones();
+        notifyPuzzleProgressChanged();
         requestAnimationFrame(updateAllArgumentGraphs);
       });
 
@@ -1511,6 +1513,7 @@ function connectSlotToPiece(slot, piece) {
   slot.setAttribute("aria-label", `${slot.dataset.argumentLabel || "Argument"} connected.`);
   piece.classList.add("connected-piece");
   syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
+  notifyPuzzleProgressChanged();
 }
 
 function clearPieceConnections(piece) {
@@ -1697,6 +1700,7 @@ function placePieceOnBoard(piece, graph, viewportLeft, viewportTop) {
   piece.classList.add("board-piece");
   piece.style.left = `${left}px`;
   piece.style.top = `${top}px`;
+  notifyPuzzleProgressChanged();
 }
 
 function restorePieceToOrigin(drag) {
@@ -1893,6 +1897,191 @@ function buildPlayerGraphFromBoard() {
   });
 
   return { nodes, edges };
+}
+
+function buildPuzzleProposalFromBoard() {
+  const changes = [];
+  const boardEdges = [];
+  const skipped = [];
+  const puzzleEvents = [];
+  const slots = Array.from(els.puzzleBoard.querySelectorAll(".dropzone"));
+  let filledCount = 0;
+
+  slots.forEach((slot) => {
+    const piece = slot.querySelector(".argument-piece") || connectedPieceForSlot(slot);
+    const expectedArg = argumentById(slot.dataset.acceptArgumentId);
+    const event = expectedArg ? eventById(expectedArg.eventId) : null;
+    if (!expectedArg || !event) return;
+
+    if (!piece) {
+      skipped.push({
+        slot: slot.dataset.acceptArgumentId,
+        reason: "empty",
+      });
+      return;
+    }
+
+    filledCount += 1;
+    const placedArg = argumentById(piece.dataset.argumentId);
+    if (!placedArg) {
+      skipped.push({
+        slot: slot.dataset.acceptArgumentId,
+        placedArgumentId: piece.dataset.argumentId,
+        placedLabel: piece.dataset.argumentValue || piece.textContent.trim(),
+        reason: "not a graph node",
+      });
+      return;
+    }
+
+    const edge = {
+      source: `${event.id}:action`,
+      target: placedArg.id,
+      label: relationLabel(expectedArg.role),
+    };
+    changes.push({
+      action: "add",
+      edge,
+    });
+    boardEdges.push({
+      expectedSlotId: expectedArg.id,
+      expectedRole: expectedArg.role,
+      expectedValue: expectedArg.value,
+      placedArgumentId: placedArg.id,
+      placedRole: placedArg.role,
+      placedValue: placedArg.value,
+      edge,
+    });
+  });
+
+  sortedGameEvents().forEach((event) => {
+    puzzleEvents.push({
+      id: event.id,
+      order: event.order,
+      trigger: event.trigger || "Not specified",
+      description: event.source_text || event.description || "",
+      sceneLabel: `Scene ${Number(event.scene_index ?? event.order ?? 0) + 1}`,
+      slots: eventArguments(event)
+        .filter((arg) => arg.role !== "action")
+        .map((arg) => {
+          const slot = dropzoneForArgument(arg.id);
+          const piece = slot?.querySelector(".argument-piece") || (slot ? connectedPieceForSlot(slot) : null);
+          const placedArg = piece ? argumentById(piece.dataset.argumentId) : null;
+          return {
+            slotId: arg.id,
+            role: arg.role,
+            label: arg.label,
+            relation: relationLabel(arg.role),
+            placedArgumentId: piece?.dataset.argumentId || "",
+            placedRole: placedArg?.role || piece?.dataset.argumentRole || "",
+            placedValue: piece?.dataset.argumentValue || piece?.textContent.trim() || "",
+            filled: Boolean(piece),
+            graphNode: Boolean(placedArg),
+          };
+        }),
+    });
+  });
+
+  const slottedPieceIds = new Set(
+    slots
+      .map((slot) => slot.querySelector(".argument-piece") || connectedPieceForSlot(slot))
+      .filter(Boolean)
+      .map((piece) => piece.dataset.argumentId),
+  );
+  const unplacedPieces = Array.from(els.puzzleBoard.querySelectorAll(".argument-piece"))
+    .filter((piece) => !slottedPieceIds.has(piece.dataset.argumentId))
+    .map((piece) => ({
+      argumentId: piece.dataset.argumentId || "",
+      role: piece.dataset.argumentRole || "",
+      value: piece.dataset.argumentValue || piece.textContent.trim(),
+    }));
+
+  return {
+    changes,
+    boardEdges,
+    skipped,
+    puzzle: {
+      version: 1,
+      events: puzzleEvents,
+      unplacedPieces,
+      filledCount,
+      totalSlots: slots.length,
+    },
+    filledCount,
+    placedCount: boardEdges.length,
+    totalSlots: slots.length,
+  };
+}
+
+function exportPuzzleProgress() {
+  const slots = Array.from(els.puzzleBoard.querySelectorAll(".dropzone"))
+    .map((slot) => {
+      const piece = slot.querySelector(".argument-piece") || connectedPieceForSlot(slot);
+      return piece ? {
+        slotId: slot.dataset.acceptArgumentId || "",
+        pieceId: piece.dataset.argumentId || "",
+      } : null;
+    })
+    .filter(Boolean);
+
+  const loosePieces = Array.from(els.puzzleBoard.querySelectorAll(".argument-piece.board-piece"))
+    .map((piece) => ({
+      pieceId: piece.dataset.argumentId || "",
+      left: piece.style.left || "",
+      top: piece.style.top || "",
+    }))
+    .filter((piece) => piece.pieceId);
+
+  return {
+    version: 1,
+    slots,
+    loosePieces,
+  };
+}
+
+function applyPuzzleProgress(progress) {
+  if (!progress || typeof progress !== "object") return;
+  const pieces = new Map(
+    Array.from(els.puzzleBoard.querySelectorAll(".argument-piece"))
+      .map((piece) => [piece.dataset.argumentId, piece]),
+  );
+  const graph = els.puzzleBoard.querySelector(".story-argument-graph");
+  const layer = graph?.querySelector(".argument-piece-layer");
+
+  state.applyingProgress = true;
+  try {
+    (progress.slots || []).forEach((entry) => {
+      const slot = dropzoneForArgument(entry.slotId);
+      const piece = pieces.get(entry.pieceId);
+      if (slot && piece) placePieceInSlot(piece, slot);
+    });
+
+    const slottedPieceIds = new Set(
+      Array.from(els.puzzleBoard.querySelectorAll(".dropzone"))
+        .map((slot) => slot.querySelector(".argument-piece") || connectedPieceForSlot(slot))
+        .filter(Boolean)
+        .map((piece) => piece.dataset.argumentId),
+    );
+    (progress.loosePieces || []).forEach((entry) => {
+      const piece = pieces.get(entry.pieceId);
+      if (!piece || !layer || slottedPieceIds.has(entry.pieceId)) return;
+      clearPieceConnections(piece);
+      layer.append(piece);
+      piece.classList.add("board-piece");
+      piece.style.left = entry.left || piece.style.left || "8%";
+      piece.style.top = entry.top || piece.style.top || "70%";
+    });
+    resetEmptyDropzones();
+    requestAnimationFrame(updateAllArgumentGraphs);
+  } finally {
+    state.applyingProgress = false;
+  }
+}
+
+function notifyPuzzleProgressChanged() {
+  if (state.applyingProgress) return;
+  if (typeof window.onPuzzleProgressChange === "function") {
+    window.onPuzzleProgressChange(exportPuzzleProgress());
+  }
 }
 
 function graphNodeLabel(graph, nodeRef) {
@@ -2241,7 +2430,7 @@ els.toggleStoryboardButton.addEventListener("click", () => {
 function setSetupCollapsed(collapsed) {
   document.body.classList.toggle("setup-collapsed", collapsed);
   els.setupPanel.hidden = collapsed;
-  els.toggleSetupButton.textContent = collapsed ? "Upload game files" : "Hide upload";
+  els.toggleSetupButton.textContent = collapsed ? "Single-player upload" : "Hide upload";
   els.toggleSetupButton.setAttribute("aria-expanded", String(!collapsed));
   requestAnimationFrame(syncPuzzleBoardLayout);
 }
@@ -2294,5 +2483,14 @@ if (window.ResizeObserver && els.puzzleBoardViewport) {
   puzzleBoardResizeObserver.observe(els.puzzleBoardViewport);
 }
 
+window.renderGame = renderGame;
+window.setSetupCollapsed = setSetupCollapsed;
+window.setOptionsCollapsed = setOptionsCollapsed;
+window.syncPuzzleBoardLayout = syncPuzzleBoardLayout;
+window.buildPuzzleProposalFromBoard = buildPuzzleProposalFromBoard;
+window.exportPuzzleProgress = exportPuzzleProgress;
+window.applyPuzzleProgress = applyPuzzleProgress;
+
+setSetupCollapsed(true);
 setOptionsCollapsed(true);
 renderGame(demoGame);

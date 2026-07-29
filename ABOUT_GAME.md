@@ -14,15 +14,15 @@ The multiplayer prototype is the main mode for collaborative play.
 1. Log in as a teacher.
 2. Create a game or use the sample game.
 3. Share the join code with students.
-4. Add source texts, graph nodes, starting edges, gold-standard edges, text assignments, and node ownership.
-5. Move the game through each phase.
+4. Build the multiplayer game once from a SIM ZIP in **Teacher Setup**, or manually add source texts, graph nodes, starting edges, gold-standard edges, text assignments, and node ownership.
+5. Move the game to **Initial Proposals** when students should start playing.
 
 ### Student Flow
 
 1. Log in as a student.
 2. Join a game with the join code.
 3. In **Initial Proposals**, students only see their assigned text and owned nodes.
-4. Submit private graph-change proposals. A proposal must involve at least one node the student owns.
+4. Build the puzzle graph on the board and submit that board as a private proposal. A proposal must involve at least one node the student owns.
 5. In **Collaborative Construction**, everyone sees the shared graph, all proposals, ownership, chat, and turn order.
 6. On their turn, a student may execute one of their own Phase 1 proposals.
 7. In **Scoring and Discussion**, graph editing stops but chat stays open.
@@ -123,3 +123,23 @@ Sample credentials:
 - Join code: `RIVER7`
 
 The sample includes assigned source texts, owned graph nodes, starting edges, gold-standard edges, one wrongly labeled edge, one reversed edge, and additional missing gold edges.
+
+## ZIP-Built Multiplayer Games
+
+The teacher ZIP import uses the same basic format as the original single-player upload:
+
+- `story.txt`: full source story text.
+- `events.json`: event extraction data, either as an array or as an object with an `events` array.
+- `images/`: optional for multiplayer import. Images are counted, but the multiplayer graph view currently displays the text/event graph rather than scene images.
+
+When a teacher imports a ZIP into a multiplayer game:
+
+- The imported story becomes source text.
+- Each event becomes an action node.
+- Event arguments become graph nodes.
+- Argument relationships become gold-standard edges.
+- The shared starting graph begins empty by default.
+- Imported content is assigned to all current and future students.
+- The existing puzzle board is hydrated from the same server-saved ZIP data for the teacher and joined students.
+
+This means students who join later with the game code can see the imported source text and nodes during **Initial Proposals**.

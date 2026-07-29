@@ -4,9 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=28">
 </head>
 <body>
+  <div class="local-build-banner">
+    LOCAL BUILD puzzle-progress-v28 - Submit puzzle saves and restores each user's progress
+  </div>
   <header class="app-header">
     <div>
       <p class="eyebrow">SIM educational game</p>
@@ -15,6 +18,7 @@
     <div class="header-actions">
       <button id="toggleSetupButton" type="button" class="secondary" aria-controls="setupPanel" aria-expanded="true">Hide upload</button>
       <button id="toggleOptionsButton" type="button" class="secondary" aria-controls="optionsPanel" aria-expanded="true">Hide options</button>
+      <button id="mpSubmitPuzzleHeaderButton" type="button">Submit puzzle</button>
       <div class="scoreboard" aria-live="polite">
         <span id="score">0</span>
         <small>score</small>
@@ -33,7 +37,9 @@
         <h2 id="multiplayerTitle">Collaborative Graph Session</h2>
       </div>
       <div class="mp-session-actions">
+        <span id="mpBuildBadge" class="mp-badge">Build puzzle-progress-v28</span>
         <span id="mpUserBadge" class="mp-badge">Not signed in</span>
+        <button id="mpShowPuzzleButton" type="button" class="secondary" hidden>Show puzzle</button>
         <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
         <button id="mpLogoutButton" type="button" class="secondary" hidden>Log out</button>
       </div>
@@ -139,6 +145,13 @@
 
           <section id="mpTeacherSetup" class="mp-panel" hidden>
             <h3>Teacher Setup</h3>
+            <form id="mpZipImportForm" class="mp-inline-form">
+              <label>
+                <span>Build from SIM ZIP</span>
+                <input name="zipFile" type="file" accept="application/zip,.zip" required>
+              </label>
+              <button type="submit">Import ZIP into game</button>
+            </form>
             <form id="mpTextForm" class="mp-inline-form">
               <input name="title" placeholder="Source title" required>
               <textarea name="body" placeholder="Source text" required></textarea>
@@ -177,6 +190,9 @@
         <div class="mp-main-grid">
           <section class="mp-panel">
             <h3>Proposals</h3>
+            <div id="mpPuzzleProposalTools" class="mp-puzzle-proposal-tools" hidden>
+              <button id="mpSubmitPuzzleProposalButton" type="button">Submit puzzle</button>
+            </div>
             <form id="mpProposalForm" class="mp-inline-form" hidden>
               <select name="action">
                 <option value="add">Add edge</option>
@@ -227,13 +243,13 @@
   <main class="app-shell">
     <section id="setupPanel" class="setup-panel" aria-labelledby="setup-title">
       <div class="setup-heading">
-        <h2 id="setup-title">Load a generated story</h2>
+        <h2 id="setup-title">Standalone single-player upload</h2>
         <button id="hideSetupPanelButton" type="button" class="secondary">Hide</button>
       </div>
       <div class="setup-copy">
         <p>
-          Upload one ZIP file containing the story, extracted events, image
-          metadata, and scene images.
+          Optional single-player preview only. For multiplayer sessions, use
+          the teacher ZIP import inside Teacher Setup.
         </p>
       </div>
       <div class="format-guide" aria-label="ZIP format instructions">
@@ -298,7 +314,10 @@
 
         <div class="section-heading">
           <h2>Complete the whole story graph</h2>
-          <button id="checkPuzzleButton" type="button">Check Puzzle</button>
+          <div class="puzzle-actions">
+            <button id="mpSubmitPuzzleButton" type="button">Submit puzzle</button>
+            <button id="checkPuzzleButton" type="button">Check Puzzle</button>
+          </div>
         </div>
 
         <div class="puzzle-layout">
@@ -335,7 +354,7 @@
     <button class="argument-piece" type="button"></button>
   </template>
 
-  <script src="./app.js"></script>
-  <script src="./multiplayer.js?v=5"></script>
+  <script src="./app.js?v=28"></script>
+  <script src="./multiplayer.js?v=28"></script>
 </body>
 </html>
