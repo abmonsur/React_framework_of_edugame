@@ -14,7 +14,7 @@ The multiplayer prototype is the main mode for collaborative play.
 1. Log in as a teacher.
 2. Create a game or use the sample game.
 3. Share the join code with students.
-4. Build the multiplayer game once from a SIM ZIP in **Teacher Setup**, or manually add source texts, graph nodes, starting edges, gold-standard edges, text assignments, and node ownership.
+4. Build the multiplayer game once from the teacher-only SIM ZIP upload.
 5. Move the game to **Initial Proposals** when students should start playing.
 
 ### Student Flow

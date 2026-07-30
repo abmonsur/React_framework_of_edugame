@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css?v=28">
+  <link rel="stylesheet" href="./styles.css?v=33">
 </head>
 <body>
   <div class="local-build-banner">
-    LOCAL BUILD puzzle-progress-v28 - Submit puzzle saves and restores each user's progress
+    LOCAL BUILD score-proposals-v33 - Teachers can score player submissions
   </div>
   <header class="app-header">
     <div>
@@ -37,7 +37,7 @@
         <h2 id="multiplayerTitle">Collaborative Graph Session</h2>
       </div>
       <div class="mp-session-actions">
-        <span id="mpBuildBadge" class="mp-badge">Build puzzle-progress-v28</span>
+        <span id="mpBuildBadge" class="mp-badge">Build score-proposals-v33</span>
         <span id="mpUserBadge" class="mp-badge">Not signed in</span>
         <button id="mpShowPuzzleButton" type="button" class="secondary" hidden>Show puzzle</button>
         <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
@@ -133,49 +133,21 @@
             </select>
             <button type="submit">Set phase</button>
           </form>
+          <form id="mpZipImportForm" class="mp-phase-form mp-zip-import-form" hidden>
+            <label>
+              <span>SIM ZIP</span>
+              <input name="zipFile" type="file" accept="application/zip,.zip" required>
+            </label>
+            <button type="submit">Import ZIP</button>
+          </form>
         </div>
 
         <div class="mp-main-grid">
-          <section class="mp-panel">
+          <section class="mp-panel mp-player-panel">
             <h3>Players and Assignments</h3>
             <div id="mpPlayerList" class="mp-chip-list"></div>
             <div id="mpAssignedTexts" class="mp-stack"></div>
             <div id="mpAssignedNodes" class="mp-chip-list"></div>
-          </section>
-
-          <section id="mpTeacherSetup" class="mp-panel" hidden>
-            <h3>Teacher Setup</h3>
-            <form id="mpZipImportForm" class="mp-inline-form">
-              <label>
-                <span>Build from SIM ZIP</span>
-                <input name="zipFile" type="file" accept="application/zip,.zip" required>
-              </label>
-              <button type="submit">Import ZIP into game</button>
-            </form>
-            <form id="mpTextForm" class="mp-inline-form">
-              <input name="title" placeholder="Source title" required>
-              <textarea name="body" placeholder="Source text" required></textarea>
-              <input name="assignedUsernames" placeholder="Assigned students, comma-separated">
-              <button type="submit">Add text</button>
-            </form>
-            <form id="mpNodeForm" class="mp-inline-form">
-              <input name="label" placeholder="Node label" required>
-              <input name="type" placeholder="Type" value="concept">
-              <input name="ownerUsernames" placeholder="Owner students, comma-separated">
-              <button type="submit">Add node</button>
-            </form>
-            <form id="mpStartingEdgeForm" class="mp-inline-form">
-              <select name="source" required></select>
-              <input name="label" placeholder="Starting edge label" required>
-              <select name="target" required></select>
-              <button type="submit">Add starting edge</button>
-            </form>
-            <form id="mpGoldEdgeForm" class="mp-inline-form">
-              <select name="source" required></select>
-              <input name="label" placeholder="Gold edge label" required>
-              <select name="target" required></select>
-              <button type="submit">Add gold edge</button>
-            </form>
           </section>
         </div>
 
@@ -249,7 +221,7 @@
       <div class="setup-copy">
         <p>
           Optional single-player preview only. For multiplayer sessions, use
-          the teacher ZIP import inside Teacher Setup.
+          the teacher SIM ZIP import in the game controls.
         </p>
       </div>
       <div class="format-guide" aria-label="ZIP format instructions">
@@ -313,7 +285,7 @@
         </section>
 
         <div class="section-heading">
-          <h2>Complete the whole story graph</h2>
+          <h2 id="puzzleModeTitle">Complete the whole story graph</h2>
           <div class="puzzle-actions">
             <button id="mpSubmitPuzzleButton" type="button">Submit puzzle</button>
             <button id="checkPuzzleButton" type="button">Check Puzzle</button>
@@ -323,7 +295,7 @@
         <div class="puzzle-layout">
           <div>
             <div class="board-heading">
-              <h3 class="subhead">Whole Story Puzzle Board</h3>
+              <h3 id="puzzleBoardTitle" class="subhead">Whole Story Puzzle Board</h3>
               <div class="board-zoom-controls" aria-label="Puzzle board zoom controls">
                 <button id="zoomOutButton" class="secondary icon-button" type="button" aria-label="Zoom out">-</button>
                 <input id="puzzleZoomSlider" type="range" min="60" max="160" step="10" value="100" aria-label="Puzzle board zoom">
@@ -354,7 +326,7 @@
     <button class="argument-piece" type="button"></button>
   </template>
 
-  <script src="./app.js?v=28"></script>
-  <script src="./multiplayer.js?v=28"></script>
+  <script src="./app.js?v=33"></script>
+  <script src="./multiplayer.js?v=33"></script>
 </body>
 </html>

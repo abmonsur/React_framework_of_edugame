@@ -11,7 +11,7 @@ const { gameDataFromZip } = require("./zip_import");
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8000);
 const STORE_PATH = process.env.GAME_STORE_PATH || path.join(ROOT, "data", "game_store.json");
-const BUILD_ID = "puzzle-progress-v28";
+const BUILD_ID = "score-proposals-v33";
 
 let store = loadStore();
 engine.seedSampleStore(store);
@@ -305,6 +305,13 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    if (method === "DELETE" && parts[3] === "players" && parts[4]) {
+      const game = engine.removePlayer(store, gameId, user.id, parts[4]);
+      saveStore();
+      sendJson(res, 200, { game });
+      return;
+    }
+
     if (method === "POST" && parts[3] === "proposals" && parts.length === 4) {
       const proposal = engine.submitProposal(store, gameId, user.id, body);
       saveStore();
@@ -314,6 +321,13 @@ async function handleApi(req, res, url) {
 
     if (method === "POST" && parts[3] === "proposals" && parts[5] === "execute") {
       const game = engine.executeProposal(store, gameId, user.id, parts[4]);
+      saveStore();
+      sendJson(res, 200, { game });
+      return;
+    }
+
+    if (method === "POST" && parts[3] === "proposals" && parts[5] === "score") {
+      const game = engine.scoreProposal(store, gameId, user.id, parts[4]);
       saveStore();
       sendJson(res, 200, { game });
       return;

@@ -286,12 +286,41 @@ function requireGame(store, gameId) {
   if (!game.participation) game.participation = {};
   if (!game.puzzleProgress || typeof game.puzzleProgress !== "object") game.puzzleProgress = {};
   if (!Array.isArray(game.players)) game.players = [];
+  if (!Array.isArray(game.sourceTexts)) game.sourceTexts = [];
+  if (!Array.isArray(game.nodes)) game.nodes = [];
+  if (!Array.isArray(game.proposals)) game.proposals = [];
+  if (!Array.isArray(game.chat)) game.chat = [];
   if (!Array.isArray(game.sharedEdges)) game.sharedEdges = [];
   if (!Array.isArray(game.correctionChoices)) game.correctionChoices = [];
   if (!Array.isArray(game.corrections)) game.corrections = [];
   if (!game.scoring) game.scoring = { phase2: null, final: null };
   if (!game.turn) game.turn = { phase: null, order: [], index: 0, updatedAt: nowIso() };
+  collapseSubmittedPuzzleProposals(game);
   return game;
+}
+
+function isSubmittedPuzzleProposal(proposal) {
+  return proposal?.status === "submitted" && proposal.metadata?.type === "puzzle-board";
+}
+
+function collapseSubmittedPuzzleProposals(game) {
+  if (!Array.isArray(game.proposals) || game.proposals.length < 2) return false;
+
+  const latestIndexesByPlayer = new Map();
+  game.proposals.forEach((proposal, index) => {
+    if (isSubmittedPuzzleProposal(proposal)) {
+      latestIndexesByPlayer.set(proposal.playerId, index);
+    }
+  });
+  if (!latestIndexesByPlayer.size) return false;
+
+  const nextProposals = game.proposals.filter((proposal, index) => (
+    !isSubmittedPuzzleProposal(proposal)
+    || latestIndexesByPlayer.get(proposal.playerId) === index
+  ));
+  const changed = nextProposals.length !== game.proposals.length;
+  if (changed) game.proposals = nextProposals;
+  return changed;
 }
 
 function ensureTeacherForGame(store, game, userId) {
@@ -332,6 +361,47 @@ function joinGame(store, userId, joinCode) {
   enrollStudentInSharedImportedContent(game, userId);
   ensureParticipation(game, userId);
   return getGameView(store, game.id, userId);
+}
+
+function removePlayer(store, gameId, teacherId, playerId) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  const player = requireUser(store, playerId);
+  if (player.role !== "student") fail(400, "Only student players can be removed.");
+  if (!game.players.includes(playerId)) fail(404, "That student is not in this game.");
+
+  const previousTurnUserId = currentTurnUserId(game);
+  game.players = game.players.filter((userId) => userId !== playerId);
+  game.sourceTexts.forEach((text) => {
+    text.assignedUserIds = (text.assignedUserIds || []).filter((userId) => userId !== playerId);
+  });
+  game.nodes.forEach((node) => {
+    node.ownerIds = (node.ownerIds || []).filter((userId) => userId !== playerId);
+  });
+  game.proposals = game.proposals.filter((proposal) => proposal.playerId !== playerId);
+  game.chat = game.chat.filter((message) => message.userId !== playerId);
+  game.corrections = game.corrections.filter((correction) => correction.requestedBy !== playerId);
+  game.corrections.forEach((correction) => {
+    correction.requiredApprovals = (correction.requiredApprovals || []).filter((userId) => userId !== playerId);
+    correction.approvals = (correction.approvals || []).filter((userId) => userId !== playerId);
+  });
+  if (game.puzzleProgress) delete game.puzzleProgress[playerId];
+  delete game.participation[playerId];
+
+  if (Array.isArray(game.turn?.order)) {
+    game.turn.order = game.turn.order.filter((userId) => userId !== playerId);
+    if (!game.turn.order.length) {
+      game.turn.index = 0;
+    } else if (previousTurnUserId && previousTurnUserId !== playerId && game.turn.order.includes(previousTurnUserId)) {
+      game.turn.index = game.turn.order.indexOf(previousTurnUserId);
+    } else {
+      game.turn.index = game.turn.index % game.turn.order.length;
+    }
+    game.turn.updatedAt = nowIso();
+  }
+
+  if (game.finalResults) game.finalResults = null;
+  return getGameView(store, gameId, teacherId);
 }
 
 function enrollStudentInSharedImportedContent(game, userId) {
@@ -618,6 +688,12 @@ function currentTurnUserId(game) {
   return order[game.turn.index % order.length] || null;
 }
 
+function proposalForView(proposal, revealScore) {
+  const copy = deepClone(proposal);
+  if (!revealScore) delete copy.score;
+  return copy;
+}
+
 function initRoundRobin(game, phase) {
   const order = game.players.slice();
   game.turn = {
@@ -688,7 +764,7 @@ function getGameView(store, gameId, userId) {
     startingEdges,
     sharedEdges,
     goldEdges: revealGold ? game.goldEdges : [],
-    proposals,
+    proposals: proposals.map((proposal) => proposalForView(proposal, revealGold)),
     chat: game.phase === PHASES.INITIAL ? [] : game.chat,
     correctionChoices: game.correctionChoices,
     corrections: game.corrections,
@@ -835,8 +911,18 @@ function submitProposal(store, gameId, userId, input = {}) {
     createdAt: nowIso(),
     executedAt: null,
   };
+  let replacedPrevious = false;
+  if (isPuzzleProposal) {
+    const proposalCount = game.proposals.length;
+    game.proposals = game.proposals.filter((candidate) => !(
+      candidate.playerId === userId
+      && candidate.status === "submitted"
+      && candidate.metadata?.type === "puzzle-board"
+    ));
+    replacedPrevious = game.proposals.length !== proposalCount;
+  }
   game.proposals.push(proposal);
-  ensureParticipation(game, userId).proposalsSubmitted += 1;
+  if (!replacedPrevious) ensureParticipation(game, userId).proposalsSubmitted += 1;
   return deepClone(proposal);
 }
 
@@ -860,6 +946,33 @@ function applyGraphChange(game, change) {
     if (index < 0) fail(400, "Unknown edge for update.");
     game.sharedEdges[index] = deepClone({ ...change.edge, id: change.edgeId });
   }
+}
+
+function graphEdgesFromChange(game, change) {
+  if (!change) return [];
+  if (change.action === "batch") return (change.changes || []).flatMap((childChange) => graphEdgesFromChange(game, childChange));
+  if (["add", "update"].includes(change.action) && change.edge) return [change.edge];
+  if (change.action === "remove") {
+    const edge = game.sharedEdges.find((candidate) => candidate.id === change.edgeId);
+    return edge ? [edge] : [];
+  }
+  return [];
+}
+
+function scoreProposal(store, gameId, teacherId, proposalId) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  const proposal = game.proposals.find((candidate) => candidate.id === proposalId);
+  if (!proposal) fail(404, "Proposal not found.");
+  if (!game.goldEdges.length) fail(409, "Import a ZIP or add gold edges before scoring proposals.");
+
+  const score = {
+    ...scoreGraph(graphEdgesFromChange(game, proposal.change), game.goldEdges),
+    scoredAt: nowIso(),
+    scoredBy: teacherId,
+  };
+  proposal.score = score;
+  return getGameView(store, gameId, teacherId);
 }
 
 function executeProposal(store, gameId, userId, proposalId) {
@@ -1478,8 +1591,10 @@ module.exports = {
   publicUser,
   registerUser,
   requireGame,
+  removePlayer,
   resetUserPassword,
   savePuzzleProgress,
+  scoreProposal,
   scoreGraph,
   seedSampleStore,
   setGamePhase,

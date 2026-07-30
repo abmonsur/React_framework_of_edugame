@@ -114,6 +114,50 @@ test("stage 2 game creation and joining: teachers create join codes and students
   assert.throws(() => engine.createGame(store, student.id, { title: "Bad" }), /Only teachers/);
 });
 
+test("stage 2 player management: teachers can remove students from games", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, { username: "teacher2", password: "teacher123", role: "teacher" });
+  const student = engine.registerUser(store, { username: "student2", password: "student123", role: "student" });
+  const other = engine.registerUser(store, { username: "student3", password: "student123", role: "student" });
+  const game = engine.createGame(store, teacher.id, { title: "Roster cleanup" });
+
+  engine.joinGame(store, student.id, game.joinCode);
+  engine.joinGame(store, other.id, game.joinCode);
+  engine.addSourceText(store, game.id, teacher.id, {
+    title: "Assigned",
+    body: "Assigned reading.",
+    assignedUserIds: [student.id, other.id],
+  });
+  engine.addGraphNode(store, game.id, teacher.id, {
+    id: "n-action",
+    label: "Action",
+    ownerIds: [student.id, other.id],
+  });
+  engine.addGraphNode(store, game.id, teacher.id, {
+    id: "n-target",
+    label: "Target",
+    ownerIds: [student.id],
+  });
+  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.INITIAL);
+  engine.submitProposal(store, game.id, student.id, {
+    action: "add",
+    source: "n-action",
+    target: "n-target",
+    label: "causes",
+  });
+
+  const view = engine.removePlayer(store, game.id, teacher.id, student.id);
+  const rawGame = engine.requireGame(store, game.id);
+  assert.equal(view.players.some((player) => player.id === student.id), false);
+  assert.equal(view.players.some((player) => player.id === other.id), true);
+  assert.equal(rawGame.sourceTexts[0].assignedUserIds.includes(student.id), false);
+  assert.equal(rawGame.nodes.some((node) => node.ownerIds.includes(student.id)), false);
+  assert.equal(rawGame.proposals.some((proposal) => proposal.playerId === student.id), false);
+  assert.equal(rawGame.participation[student.id], undefined);
+  assert.throws(() => engine.getGameView(store, game.id, student.id), /not in this game/);
+  assert.throws(() => engine.removePlayer(store, game.id, student.id, other.id), /Only this game's teacher/);
+});
+
 test("stage 3 text and node assignment: students see only assigned setup data", () => {
   const store = seededStore();
   const game = sampleGame(store);
@@ -386,6 +430,23 @@ test("stage 9 puzzle graph proposal: one student board submission can contain mu
   engine.joinGame(store, student.id, created.joinCode);
   engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.INITIAL);
 
+  const firstProposal = engine.submitProposal(store, created.id, student.id, {
+    change: {
+      action: "batch",
+      changes: [
+        {
+          action: "add",
+          edge: { source: "planting:action", target: "planting:agent", label: "does" },
+        },
+      ],
+    },
+    metadata: {
+      type: "puzzle-board",
+      placedCount: 1,
+      totalSlots: 4,
+    },
+  });
+
   const proposal = engine.submitProposal(store, created.id, student.id, {
     change: {
       action: "batch",
@@ -406,14 +467,27 @@ test("stage 9 puzzle graph proposal: one student board submission can contain mu
       totalSlots: 4,
     },
   });
+  assert.notEqual(proposal.id, firstProposal.id);
   assert.equal(proposal.change.action, "batch");
   assert.equal(proposal.change.changes.length, 2);
   assert.equal(proposal.metadata.type, "puzzle-board");
 
   const teacherView = engine.getGameView(store, created.id, teacher.id);
   assert.equal(teacherView.proposals.length, 1);
+  assert.equal(teacherView.proposals[0].id, proposal.id);
   assert.equal(teacherView.proposals[0].playerId, student.id);
   assert.equal(teacherView.proposals[0].change.changes.length, 2);
+  assert.equal(teacherView.participation[student.id].proposalsSubmitted, 1);
+
+  const scoredView = engine.scoreProposal(store, created.id, teacher.id, proposal.id);
+  const scoredProposal = scoredView.proposals.find((item) => item.id === proposal.id);
+  assert.equal(scoredProposal.score.correctEdgeCount, 2);
+  assert.equal(scoredProposal.score.playerEdgeCount, 2);
+  assert.equal(scoredProposal.score.goldEdgeCount, 4);
+  assert.equal(Number(scoredProposal.score.precision.toFixed(3)), 1);
+  assert.equal(Number(scoredProposal.score.recall.toFixed(3)), 0.5);
+  assert.equal(Number(scoredProposal.score.f1.toFixed(3)), 0.667);
+  assert.throws(() => engine.scoreProposal(store, created.id, student.id, proposal.id), /Only this game's teacher/);
 
   engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.COLLABORATIVE);
   const executed = engine.executeProposal(store, created.id, student.id, proposal.id);

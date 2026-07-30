@@ -11,6 +11,9 @@ const state = {
   activeConnector: null,
   activeImageDrag: null,
   applyingProgress: false,
+  puzzleRenderOptions: {
+    solutionMode: false,
+  },
   boardZoom: 1,
   timerStartedAt: null,
   timerIntervalId: null,
@@ -44,6 +47,8 @@ const els = {
   zoomInButton: document.querySelector("#zoomInButton"),
   resetZoomButton: document.querySelector("#resetZoomButton"),
   reviewTimeline: document.querySelector("#reviewTimeline"),
+  puzzleModeTitle: document.querySelector("#puzzleModeTitle"),
+  puzzleBoardTitle: document.querySelector("#puzzleBoardTitle"),
   checkPuzzleButton: document.querySelector("#checkPuzzleButton"),
   newPuzzleButton: document.querySelector("#newPuzzleButton"),
   template: document.querySelector("#argumentPieceTemplate"),
@@ -425,24 +430,47 @@ function shuffled(items) {
   return [...items].sort(() => Math.random() - 0.5);
 }
 
-function renderGame(game) {
+function renderGame(game, options = {}) {
+  state.puzzleRenderOptions = {
+    solutionMode: Boolean(options.solutionMode),
+  };
   state.game = hydrateImageUrls(game);
   setScore(0);
   state.lastScoreResult = null;
   els.newPuzzleButton.textContent = "New Puzzle";
-  startPuzzleTimer();
+  els.newPuzzleButton.hidden = state.puzzleRenderOptions.solutionMode;
+  els.checkPuzzleButton.hidden = state.puzzleRenderOptions.solutionMode;
+  els.puzzleModeTitle.textContent = state.puzzleRenderOptions.solutionMode
+    ? "Ground truth story graph"
+    : "Complete the whole story graph";
+  els.puzzleBoardTitle.textContent = state.puzzleRenderOptions.solutionMode
+    ? "Teacher Solution Board"
+    : "Whole Story Puzzle Board";
+  if (state.puzzleRenderOptions.solutionMode) {
+    stopPuzzleTimer();
+    state.elapsedSeconds = 0;
+    updateTimerClock();
+  } else {
+    startPuzzleTimer();
+  }
   chooseMissingArguments();
   renderStory();
   renderStoryboard();
   renderPuzzle();
   renderReview();
-  setStatus(`Loaded ${state.game.events.length} events and ${state.game.scenes.length} scenes.`);
+  setStatus(
+    state.puzzleRenderOptions.solutionMode
+      ? `Showing teacher solution from ${state.game.events.length} imported event(s).`
+      : `Loaded ${state.game.events.length} events and ${state.game.scenes.length} scenes.`,
+  );
 }
 
 function chooseMissingArguments() {
   const args = sortedGameEvents().flatMap(eventArguments);
   state.missingArgumentIds = new Set(
-    args.filter((arg) => arg.role !== "action").map((arg) => arg.id),
+    state.puzzleRenderOptions.solutionMode
+      ? []
+      : args.filter((arg) => arg.role !== "action").map((arg) => arg.id),
   );
 }
 
@@ -506,12 +534,15 @@ function renderStoryboard() {
 
 function renderPuzzle() {
   els.puzzleBoard.innerHTML = "";
+  els.puzzleBoard.classList.toggle("solution-board", state.puzzleRenderOptions.solutionMode);
   renderOptions();
   els.puzzleBoard.append(createStoryPuzzleCard());
   applyPuzzleBoardZoom();
 
   state.activeDrag = null;
-  enablePuzzlePieceMovement();
+  if (!state.puzzleRenderOptions.solutionMode) {
+    enablePuzzlePieceMovement();
+  }
   requestAnimationFrame(updateAllArgumentGraphs);
 }
 
@@ -554,7 +585,9 @@ function createStoryPuzzleCard() {
   const args = events.flatMap((event) => (
     eventArguments(event).filter((arg) => arg.role !== "action")
   ));
-  const puzzleOptions = [...args, ...createDistractorArguments(args)];
+  const puzzleOptions = state.puzzleRenderOptions.solutionMode
+    ? []
+    : [...args, ...createDistractorArguments(args)];
 
   const card = document.createElement("article");
   card.className = "story-puzzle-card";
@@ -618,7 +651,9 @@ function createEventPuzzleCard(event, hideMissing = true, showDescription = fals
 
 function createStoryArgumentGraph(events, args, puzzleOptions = args) {
   const graph = document.createElement("div");
-  graph.className = "argument-graph story-argument-graph";
+  graph.className = state.puzzleRenderOptions.solutionMode
+    ? "argument-graph story-argument-graph solution-argument-graph"
+    : "argument-graph story-argument-graph";
   graph.append(createStoryGraphEdges(args));
 
   const clusterGrid = document.createElement("div");
@@ -630,20 +665,23 @@ function createStoryArgumentGraph(events, args, puzzleOptions = args) {
     clusterGrid.append(createStoryEventCluster(event, graph));
   });
 
-  shuffled(puzzleOptions).forEach((arg, index) => {
-    const piece = createArgumentPiece(arg);
-    piece.classList.add("board-piece");
-    const position = initialStoryPiecePosition(index, puzzleOptions.length);
-    piece.style.left = `${position.x}%`;
-    piece.style.top = `${position.y}%`;
-    pieceLayer.append(piece);
-  });
+  if (!state.puzzleRenderOptions.solutionMode) {
+    shuffled(puzzleOptions).forEach((arg, index) => {
+      const piece = createArgumentPiece(arg);
+      piece.classList.add("board-piece");
+      const position = initialStoryPiecePosition(index, puzzleOptions.length);
+      piece.style.left = `${position.x}%`;
+      piece.style.top = `${position.y}%`;
+      pieceLayer.append(piece);
+    });
+  }
 
   graph.append(clusterGrid, pieceLayer);
   return graph;
 }
 
 function createStoryEventCluster(event, graph) {
+  const solutionMode = state.puzzleRenderOptions.solutionMode;
   const scene = sceneForEvent(event);
   const cluster = document.createElement("div");
   cluster.className = "event-graph-cluster";
@@ -663,7 +701,9 @@ function createStoryEventCluster(event, graph) {
   }
 
   const actionNode = document.createElement("div");
-  actionNode.className = "argument-node action-node event-action-node movable-image-node";
+  actionNode.className = solutionMode
+    ? "argument-node action-node event-action-node"
+    : "argument-node action-node event-action-node movable-image-node";
   actionNode.innerHTML = `
     <span class="piece-number">Scene ${event.scene_index + 1} / Event ${event.order + 1}</span>
     <span class="argument-node-role">Action</span>
@@ -683,9 +723,11 @@ function createStoryEventCluster(event, graph) {
       edgeLabel.className = `argument-edge-label ${arg.role}-edge-label`;
       edgeLabel.dataset.edgeId = arg.id;
       edgeLabel.textContent = relationLabel(arg.role);
-      edgeLabel.tabIndex = 0;
-      edgeLabel.setAttribute("role", "button");
-      edgeLabel.setAttribute("aria-label", `Drag ${arg.label} relation to a puzzle piece`);
+      if (!solutionMode) {
+        edgeLabel.tabIndex = 0;
+        edgeLabel.setAttribute("role", "button");
+        edgeLabel.setAttribute("aria-label", `Drag ${arg.label} relation to a puzzle piece`);
+      }
 
       const disconnectButton = document.createElement("button");
       disconnectButton.className = "disconnect-connection-button";
@@ -703,13 +745,16 @@ function createStoryEventCluster(event, graph) {
       });
 
       const node = document.createElement("div");
-      node.className = `argument-node argument-target-node ${arg.role}-node`;
+      node.className = solutionMode
+        ? `argument-node solution-argument-node ${arg.role}-node`
+        : `argument-node argument-target-node ${arg.role}-node`;
       node.dataset.argumentId = arg.id;
-      node.append(createStoryDropzone(arg));
+      node.append(solutionMode ? createArgumentNodeContent(arg, false) : createStoryDropzone(arg));
 
       branch.append(node);
       cluster.append(branch);
-      graph.append(edgeLabel, disconnectButton);
+      graph.append(edgeLabel);
+      if (!solutionMode) graph.append(disconnectButton);
     });
 
   return cluster;
@@ -895,7 +940,7 @@ function updateStoryArgumentGraphEdges(graph) {
   const graphHeight = graphRect.height / graphScale;
   svg.setAttribute("viewBox", `0 0 ${graphWidth} ${graphHeight}`);
 
-  graph.querySelectorAll(".argument-target-node[data-argument-id]").forEach((target) => {
+  graph.querySelectorAll(".event-graph-cluster .argument-branch > .argument-node[data-argument-id]").forEach((target) => {
     const cluster = target.closest(".event-graph-cluster");
     const action = cluster?.querySelector(".action-node");
     const argumentId = target.dataset.argumentId;
@@ -2322,6 +2367,10 @@ async function scoreGraphs(input, options = {}) {
 }
 
 async function checkPuzzle() {
+  if (state.puzzleRenderOptions.solutionMode) {
+    setStatus("Teacher solution is displayed from the imported ZIP ground truth.");
+    return;
+  }
   stopPuzzleTimer();
   setStatus("Scoring graph with semantic edge matching...");
   els.checkPuzzleButton.disabled = true;
@@ -2365,6 +2414,11 @@ async function checkPuzzle() {
 }
 
 function resetPuzzleBoard() {
+  if (state.puzzleRenderOptions.solutionMode) {
+    renderPuzzle();
+    setStatus("Teacher solution is displayed from the imported ZIP ground truth.");
+    return;
+  }
   chooseMissingArguments();
   renderPuzzle();
   state.lastScoreResult = null;

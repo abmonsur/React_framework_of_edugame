@@ -31,14 +31,15 @@ saved progress, join codes, puzzle submission, and teacher/student sessions.
 
 1. Open the local URL and create or log in with a **Teacher** account.
 2. Create a game, or use the seeded sample game.
-3. In **Teacher Setup**, import a SIM ZIP containing `story.txt`,
-   `events.json`, and optional `images/`.
+3. Use the teacher-only SIM ZIP upload in the game controls to import a ZIP
+   containing `story.txt`, `events.json`, and optional `images/`.
 4. Share the game join code with students.
 5. Set the phase to **Initial Proposals** when students should work on the
    puzzle.
-6. Watch each student's saved puzzle progress and submitted puzzle proposals in
+6. Remove students from the player list if someone joined the wrong game.
+7. Watch each student's saved puzzle progress and submitted puzzle proposals in
    the game view.
-7. Move the class through **Collaborative Construction**, **Scoring and
+8. Move the class through **Collaborative Construction**, **Scoring and
    Discussion**, **Corrections**, and **Final Results**.
 
 ### Student
@@ -200,27 +201,25 @@ The multiplayer flow is:
 
 1. Register or log in as a teacher or student.
 2. Teachers create a game or use the sample game and share the join code.
-3. Teachers build the multiplayer game once from a SIM ZIP in **Teacher Setup**. The ZIP
+3. Teachers build the multiplayer game once from the SIM ZIP upload. The ZIP
    import reads `story.txt` and `events.json`, accepts `images/` when present,
    creates imported source text, graph nodes, and gold-standard edges, and saves
    them to the multiplayer game. This same import also renders the puzzle board
    for the teacher and for students who join with the code.
-4. Teachers can still manually add source texts, nodes, starting edges, gold
-   edges, and assignments after import.
-5. In **Initial Proposals**, students see only their assigned text and nodes,
+4. In **Initial Proposals**, students see only their assigned text and nodes,
    build the puzzle on the board, and click **Submit puzzle** to send that
    puzzle itself as a private proposal. Student and teacher puzzle progress is
    saved separately.
-6. In **Collaborative Construction**, students see the shared graph, all
+5. In **Collaborative Construction**, students see the shared graph, all
    proposals, ownership, chat, and turn order. On their turn, students can
    execute one of their own Phase 1 proposals.
-7. In **Scoring and Discussion**, the server scores the graph against the gold
+6. In **Scoring and Discussion**, the server scores the graph against the gold
    graph with precision, recall, and F1, and marks incorrect, missing, reversed,
    and wrongly labeled edges. Editing is disabled and chat remains available.
-8. In **Corrections**, students use round-robin turns to choose one of three
+7. In **Corrections**, students use round-robin turns to choose one of three
    correction options. A correction is applied only after every affected node
    owner approves it. Using hints reduces correction points.
-9. In **Final Results**, the server reports Phase 2 accuracy, final graph
+8. In **Final Results**, the server reports Phase 2 accuracy, final graph
    accuracy, hint penalties, team score, and individual participation.
 
 ### Multiplayer ZIP Import
@@ -243,9 +242,7 @@ Each imported event becomes one action node. Event arguments become graph nodes:
 - `time` creates a `happens when` edge from the action.
 
 Imported edges become the gold-standard graph. The shared starting graph is
-empty by default so students can propose and construct the graph. The teacher
-can manually add starting edges after import if the session should begin with a
-partially built graph.
+empty by default so students can propose and construct the graph.
 
 Imported source text and nodes are assigned to all current and future students
 by default, so a student who joins later with the code can see the imported

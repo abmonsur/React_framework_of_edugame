@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const CLIENT_BUILD_ID = "puzzle-progress-v28";
+  const CLIENT_BUILD_ID = "score-proposals-v33";
   const LOCAL_STORE_KEY = "mpLocalStoreV1";
 
   const PHASE_LABELS = {
@@ -53,12 +53,7 @@
     playerList: document.querySelector("#mpPlayerList"),
     assignedTexts: document.querySelector("#mpAssignedTexts"),
     assignedNodes: document.querySelector("#mpAssignedNodes"),
-    teacherSetup: document.querySelector("#mpTeacherSetup"),
     zipImportForm: document.querySelector("#mpZipImportForm"),
-    textForm: document.querySelector("#mpTextForm"),
-    nodeForm: document.querySelector("#mpNodeForm"),
-    startingEdgeForm: document.querySelector("#mpStartingEdgeForm"),
-    goldEdgeForm: document.querySelector("#mpGoldEdgeForm"),
     turnSummary: document.querySelector("#mpTurnSummary"),
     graph: document.querySelector("#mpGraph"),
     puzzleProposalTools: document.querySelector("#mpPuzzleProposalTools"),
@@ -744,12 +739,41 @@
     if (!game.participation) game.participation = {};
     if (!game.puzzleProgress || typeof game.puzzleProgress !== "object") game.puzzleProgress = {};
     if (!Array.isArray(game.players)) game.players = [];
+    if (!Array.isArray(game.sourceTexts)) game.sourceTexts = [];
+    if (!Array.isArray(game.nodes)) game.nodes = [];
+    if (!Array.isArray(game.proposals)) game.proposals = [];
+    if (!Array.isArray(game.chat)) game.chat = [];
     if (!Array.isArray(game.sharedEdges)) game.sharedEdges = [];
     if (!Array.isArray(game.corrections)) game.corrections = [];
     if (!Array.isArray(game.correctionChoices)) game.correctionChoices = [];
     if (!game.turn) game.turn = { phase: null, order: [], index: 0, updatedAt: nowIso() };
     if (!game.scoring) game.scoring = { phase2: null, final: null };
+    localCollapseSubmittedPuzzleProposals(game);
     return game;
+  }
+
+  function localIsSubmittedPuzzleProposal(proposal) {
+    return proposal?.status === "submitted" && proposal.metadata?.type === "puzzle-board";
+  }
+
+  function localCollapseSubmittedPuzzleProposals(game) {
+    if (!Array.isArray(game.proposals) || game.proposals.length < 2) return false;
+
+    const latestIndexesByPlayer = new Map();
+    game.proposals.forEach((proposal, index) => {
+      if (localIsSubmittedPuzzleProposal(proposal)) {
+        latestIndexesByPlayer.set(proposal.playerId, index);
+      }
+    });
+    if (!latestIndexesByPlayer.size) return false;
+
+    const nextProposals = game.proposals.filter((proposal, index) => (
+      !localIsSubmittedPuzzleProposal(proposal)
+      || latestIndexesByPlayer.get(proposal.playerId) === index
+    ));
+    const changed = nextProposals.length !== game.proposals.length;
+    if (changed) game.proposals = nextProposals;
+    return changed;
   }
 
   function localEnsureTeacher(store, game, userId) {
@@ -767,6 +791,12 @@
   function localCurrentTurnUserId(game) {
     const order = game.turn?.order || [];
     return order.length ? order[game.turn.index % order.length] : null;
+  }
+
+  function localProposalForView(proposal, revealScore) {
+    const copy = clone(proposal);
+    if (!revealScore) delete copy.score;
+    return copy;
   }
 
   function localInitRoundRobin(game, phase) {
@@ -838,7 +868,7 @@
       startingEdges,
       sharedEdges,
       goldEdges: revealGold ? game.goldEdges : [],
-      proposals,
+      proposals: proposals.map((proposal) => localProposalForView(proposal, revealGold)),
       chat: game.phase === "initial_proposals" ? [] : game.chat,
       correctionChoices: game.correctionChoices,
       corrections: game.corrections,
@@ -1296,6 +1326,7 @@
     let correctEdgeCount = 0;
     let reversedEdgeCount = 0;
     let wronglyLabeledEdgeCount = 0;
+    let incorrectEdgeCount = 0;
     const edgeAnalyses = playerEdges.map((edge) => {
       const key = localEdgeKey(edge);
       playerExactCounts.set(key, (playerExactCounts.get(key) || 0) + 1);
@@ -1322,6 +1353,7 @@
         wronglyLabeledEdgeCount += 1;
         return { edge: clone(edge), status: "wrongly_labeled", goldEdgeId: wronglyLabeled.id, expected: clone(wronglyLabeled) };
       }
+      incorrectEdgeCount += 1;
       return { edge: clone(edge), status: "incorrect", goldEdgeId: null };
     });
     const consumedExact = new Map();
@@ -1345,6 +1377,7 @@
       correctEdgeCount,
       playerEdgeCount: playerEdges.length,
       goldEdgeCount: goldEdges.length,
+      incorrectEdgeCount,
       reversedEdgeCount,
       wronglyLabeledEdgeCount,
       missingEdgeCount: missingEdges.length,
@@ -1390,6 +1423,68 @@
       game.scoring.final = localScoreGraph(game.sharedEdges, game.goldEdges);
       game.finalResults = localBuildFinalResults(store, game);
     }
+  }
+
+  function localRemovePlayer(store, game, teacherId, playerId) {
+    localEnsureTeacher(store, game, teacherId);
+    const player = localRequireUser(store, playerId);
+    if (player.role !== "student") localError(400, "Only student players can be removed.");
+    if (!game.players.includes(playerId)) localError(404, "That student is not in this game.");
+
+    const previousTurnUserId = localCurrentTurnUserId(game);
+    game.players = game.players.filter((userId) => userId !== playerId);
+    game.sourceTexts.forEach((text) => {
+      text.assignedUserIds = (text.assignedUserIds || []).filter((userId) => userId !== playerId);
+    });
+    game.nodes.forEach((node) => {
+      node.ownerIds = (node.ownerIds || []).filter((userId) => userId !== playerId);
+    });
+    game.proposals = game.proposals.filter((proposal) => proposal.playerId !== playerId);
+    game.chat = game.chat.filter((message) => message.userId !== playerId);
+    game.corrections = game.corrections.filter((correction) => correction.requestedBy !== playerId);
+    game.corrections.forEach((correction) => {
+      correction.requiredApprovals = (correction.requiredApprovals || []).filter((userId) => userId !== playerId);
+      correction.approvals = (correction.approvals || []).filter((userId) => userId !== playerId);
+    });
+    if (game.puzzleProgress) delete game.puzzleProgress[playerId];
+    delete game.participation[playerId];
+
+    if (Array.isArray(game.turn?.order)) {
+      game.turn.order = game.turn.order.filter((userId) => userId !== playerId);
+      if (!game.turn.order.length) {
+        game.turn.index = 0;
+      } else if (previousTurnUserId && previousTurnUserId !== playerId && game.turn.order.includes(previousTurnUserId)) {
+        game.turn.index = game.turn.order.indexOf(previousTurnUserId);
+      } else {
+        game.turn.index %= game.turn.order.length;
+      }
+      game.turn.updatedAt = nowIso();
+    }
+
+    if (game.finalResults) game.finalResults = null;
+  }
+
+  function localGraphEdgesFromChange(game, change) {
+    if (!change) return [];
+    if (change.action === "batch") return (change.changes || []).flatMap((childChange) => localGraphEdgesFromChange(game, childChange));
+    if (["add", "update"].includes(change.action) && change.edge) return [change.edge];
+    if (change.action === "remove") {
+      const edge = game.sharedEdges.find((candidate) => candidate.id === change.edgeId);
+      return edge ? [edge] : [];
+    }
+    return [];
+  }
+
+  function localScoreProposal(store, game, teacherId, proposalId) {
+    localEnsureTeacher(store, game, teacherId);
+    const proposal = game.proposals.find((candidate) => candidate.id === proposalId);
+    if (!proposal) localError(404, "Proposal not found.");
+    if (!game.goldEdges.length) localError(409, "Import a ZIP or add gold edges before scoring proposals.");
+    proposal.score = {
+      ...localScoreGraph(localGraphEdgesFromChange(game, proposal.change), game.goldEdges),
+      scoredAt: nowIso(),
+      scoredBy: teacherId,
+    };
   }
 
   function localInvolvedNodeIds(game, change) {
@@ -1709,6 +1804,12 @@
         return { game: localGetGameView(store, game.id, user.id) };
       }
 
+      if (method === "DELETE" && parts[3] === "players" && parts[4]) {
+        localRemovePlayer(store, game, user.id, parts[4]);
+        saveLocalStore(store);
+        return { game: localGetGameView(store, game.id, user.id) };
+      }
+
       if (method === "POST" && parts[3] === "proposals" && parts.length === 4) {
         localEnsureGameAccess(store, game, user.id);
         if (user.role !== "student") localError(403, "Only students submit proposals.");
@@ -1734,8 +1835,18 @@
           createdAt: nowIso(),
           executedAt: null,
         };
+        let replacedPrevious = false;
+        if (isPuzzleProposal) {
+          const proposalCount = game.proposals.length;
+          game.proposals = game.proposals.filter((candidate) => !(
+            candidate.playerId === user.id
+            && candidate.status === "submitted"
+            && candidate.metadata?.type === "puzzle-board"
+          ));
+          replacedPrevious = game.proposals.length !== proposalCount;
+        }
         game.proposals.push(proposal);
-        localEnsureParticipation(game, user.id).proposalsSubmitted += 1;
+        if (!replacedPrevious) localEnsureParticipation(game, user.id).proposalsSubmitted += 1;
         saveLocalStore(store);
         return { proposal: clone(proposal), game: localGetGameView(store, game.id, user.id) };
       }
@@ -1754,6 +1865,12 @@
         proposal.executedAt = nowIso();
         localEnsureParticipation(game, user.id).proposalsExecuted += 1;
         localAdvanceTurn(game);
+        saveLocalStore(store);
+        return { game: localGetGameView(store, game.id, user.id) };
+      }
+
+      if (method === "POST" && parts[3] === "proposals" && parts[5] === "score") {
+        localScoreProposal(store, game, user.id, parts[4]);
         saveLocalStore(store);
         return { game: localGetGameView(store, game.id, user.id) };
       }
@@ -1922,18 +2039,6 @@
       await submitZipImport().catch((error) => setStatus(error.message, true));
     });
 
-    [
-      [els.textForm, submitText],
-      [els.nodeForm, submitNode],
-      [els.startingEdgeForm, (form) => submitEdge(form, "start")],
-      [els.goldEdgeForm, (form) => submitEdge(form, "gold")],
-    ].forEach(([form, handler]) => {
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        await handler(form).catch((error) => setStatus(error.message, true));
-      });
-    });
-
     els.proposalForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       await submitProposal().catch((error) => setStatus(error.message, true));
@@ -2074,42 +2179,6 @@
     document.querySelector(".game-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  async function submitText(form) {
-    const data = formData(form);
-    const { game } = await api(`/api/games/${state.game.id}/texts`, {
-      method: "POST",
-      body: data,
-    });
-    state.game = game;
-    resetForm(form);
-    renderGame();
-    setStatus("Added source text.");
-  }
-
-  async function submitNode(form) {
-    const data = formData(form);
-    const { game } = await api(`/api/games/${state.game.id}/nodes`, {
-      method: "POST",
-      body: data,
-    });
-    state.game = game;
-    resetForm(form);
-    renderGame();
-    setStatus("Added graph node.");
-  }
-
-  async function submitEdge(form, kind) {
-    const data = formData(form);
-    const { game } = await api(`/api/games/${state.game.id}/edges/${kind}`, {
-      method: "POST",
-      body: data,
-    });
-    state.game = game;
-    resetForm(form);
-    renderGame();
-    setStatus(kind === "gold" ? "Added gold edge." : "Added starting edge.");
-  }
-
   async function submitProposal() {
     const data = formData(els.proposalForm);
     const change = { action: data.action };
@@ -2193,6 +2262,29 @@
     state.game = game;
     renderGame();
     setStatus("Proposal executed.");
+  }
+
+  async function scoreProposal(proposalId, username) {
+    const { game } = await api(`/api/games/${state.game.id}/proposals/${proposalId}/score`, {
+      method: "POST",
+      body: {},
+    });
+    state.game = game;
+    renderGame();
+    setStatus(`Scored ${username}'s submission.`);
+  }
+
+  async function removePlayer(playerId, username) {
+    if (!roleIsTeacher()) throw new Error("Only teachers can remove players.");
+    const confirmed = window.confirm(`Remove ${username} from this game?`);
+    if (!confirmed) return;
+    const { game } = await api(`/api/games/${state.game.id}/players/${encodeURIComponent(playerId)}`, {
+      method: "DELETE",
+    });
+    state.game = game;
+    await loadGames();
+    renderGame();
+    setStatus(`Removed ${username} from the game.`);
   }
 
   async function submitCorrection(choiceId, optionId) {
@@ -2308,8 +2400,8 @@
     els.gameTitle.textContent = state.game.title;
     els.joinCode.textContent = `Join code ${state.game.joinCode}`;
     els.phaseForm.hidden = !roleIsTeacher();
+    els.zipImportForm.hidden = !roleIsTeacher();
     els.phaseForm.elements.phase.value = state.game.phase;
-    els.teacherSetup.hidden = !roleIsTeacher();
     els.showPuzzleButton.hidden = !state.game.puzzleData?.events?.length;
     syncSubmitPuzzleButton();
     els.turnSummary.textContent = state.game.currentTurnUserId
@@ -2338,17 +2430,18 @@
       state.game.title,
       puzzleData.events.length,
       puzzleData.scenes?.length || 0,
+      roleIsTeacher() ? "teacher-solution" : "student-puzzle",
     ].join("|");
     if (state.renderedPuzzleKey === key) return;
     try {
-      window.renderGame(puzzleData);
+      window.renderGame(puzzleData, { solutionMode: roleIsTeacher() });
       if (typeof window.setSetupCollapsed === "function") window.setSetupCollapsed(true);
       if (typeof window.setOptionsCollapsed === "function") window.setOptionsCollapsed(true);
       const puzzleBoard = document.querySelector("#puzzleBoard");
       if (!puzzleBoard?.children.length) {
         throw new Error("The imported puzzle board rendered with no puzzle content.");
       }
-      restorePuzzleProgress();
+      if (!roleIsTeacher()) restorePuzzleProgress();
       state.renderedPuzzleKey = key;
     } catch (error) {
       state.renderedPuzzleKey = "";
@@ -2390,9 +2483,29 @@
   }
 
   function renderAssignments() {
-    els.playerList.innerHTML = state.game.players.map((user) => (
-      `<span class="mp-chip">${escapeHtml(user.username)} <small>${escapeHtml(user.role)}</small></span>`
-    )).join("");
+    els.playerList.innerHTML = "";
+    state.game.players.forEach((user) => {
+      const chip = document.createElement("span");
+      chip.className = "mp-chip mp-player-chip";
+
+      const name = document.createElement("span");
+      name.textContent = user.username;
+
+      const role = document.createElement("small");
+      role.textContent = user.role;
+
+      chip.append(name, role);
+      if (roleIsTeacher() && user.role === "student") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "mp-remove-player-button";
+        button.textContent = "Remove";
+        button.addEventListener("click", () => removePlayer(user.id, user.username).catch((error) => setStatus(error.message, true)));
+        chip.append(button);
+      }
+
+      els.playerList.append(chip);
+    });
 
     els.assignedTexts.innerHTML = state.game.sourceTexts.length
       ? state.game.sourceTexts.map((text) => `
@@ -2412,10 +2525,6 @@
 
   function populateNodeAndEdgeControls() {
     const nodeSelects = [
-      els.startingEdgeForm.elements.source,
-      els.startingEdgeForm.elements.target,
-      els.goldEdgeForm.elements.source,
-      els.goldEdgeForm.elements.target,
       els.proposalForm.elements.source,
       els.proposalForm.elements.target,
     ];
@@ -2469,12 +2578,23 @@
       const playerProposals = visibleProposals.filter((proposal) => proposal.playerId === player.id);
       const section = document.createElement("section");
       section.className = "mp-student-work";
-      section.innerHTML = `
-        <div class="mp-student-work-heading">
-          <strong>${escapeHtml(player.username)}</strong>
-          <span>${playerProposals.length} proposal${playerProposals.length === 1 ? "" : "s"}</span>
-        </div>
+      const heading = document.createElement("div");
+      heading.className = "mp-student-work-heading";
+      heading.innerHTML = `
+        <strong>${escapeHtml(player.username)}</strong>
+        <span>${playerProposals.length} proposal${playerProposals.length === 1 ? "" : "s"}</span>
       `;
+
+      const scoreTarget = latestScorableProposal(playerProposals);
+      if (roleIsTeacher() && scoreTarget) {
+        const scoreButton = document.createElement("button");
+        scoreButton.type = "button";
+        scoreButton.className = "secondary";
+        scoreButton.textContent = scoreTarget.score ? "Rescore submission" : "Score submission";
+        scoreButton.addEventListener("click", () => scoreProposal(scoreTarget.id, player.username).catch((error) => setStatus(error.message, true)));
+        heading.append(scoreButton);
+      }
+      section.append(heading);
 
       if (!playerProposals.length) {
         const empty = document.createElement("p");
@@ -2486,6 +2606,13 @@
 
       els.proposalList.append(section);
     });
+  }
+
+  function latestScorableProposal(proposals) {
+    return proposals
+      .filter((proposal) => proposal.status === "submitted" || proposal.status === "executed")
+      .slice()
+      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))[0] || null;
   }
 
   function createProposalCard(proposal) {
@@ -2508,6 +2635,9 @@
         card.insertAdjacentHTML("beforeend", `<p><strong>Rationale:</strong> ${escapeHtml(proposal.rationale)}</p>`);
       }
     }
+    if (proposal.score) {
+      card.append(createProposalScore(proposal.score));
+    }
     if (canExecuteProposal(proposal)) {
       const button = document.createElement("button");
       button.type = "button";
@@ -2516,6 +2646,30 @@
       card.append(button);
     }
     return card;
+  }
+
+  function createProposalScore(score) {
+    const wrapper = document.createElement("section");
+    wrapper.className = "mp-proposal-score";
+    wrapper.innerHTML = `
+      <div class="mp-proposal-score-heading">
+        <strong>Submission score</strong>
+        ${score.scoredAt ? `<span>${escapeHtml(new Date(score.scoredAt).toLocaleString())}</span>` : ""}
+      </div>
+      <div class="mp-score-grid">
+        ${stat("Precision", score.precision)}
+        ${stat("Recall", score.recall)}
+        ${stat("F1", score.f1)}
+        ${stat("Correct", `${Number(score.correctEdgeCount || 0)}/${Number(score.goldEdgeCount || 0)}`)}
+      </div>
+      <p>
+        ${Number(score.missingEdgeCount || 0)} missing,
+        ${Number(score.incorrectEdgeCount || 0)} incorrect,
+        ${Number(score.reversedEdgeCount || 0)} reversed,
+        ${Number(score.wronglyLabeledEdgeCount || 0)} wrongly labeled
+      </p>
+    `;
+    return wrapper;
   }
 
   function changeTitle(change) {

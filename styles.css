@@ -311,9 +311,28 @@ h2 {
   gap: 12px;
 }
 
+.mp-phase-form[hidden] {
+  display: none;
+}
+
 .multiplayer-heading,
 .mp-phase-bar {
+  flex-wrap: wrap;
   justify-content: space-between;
+}
+
+.mp-zip-import-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.mp-zip-import-form input[type="file"] {
+  max-width: 220px;
 }
 
 .multiplayer-heading h2,
@@ -339,6 +358,10 @@ h2 {
 .mp-main-grid {
   grid-template-columns: repeat(3, minmax(220px, 1fr));
   margin-top: 14px;
+}
+
+.mp-player-panel {
+  grid-column: 1 / -1;
 }
 
 .mp-main-grid {
@@ -458,6 +481,26 @@ h2 {
   font-weight: 800;
 }
 
+.mp-player-chip {
+  gap: 8px;
+}
+
+.mp-remove-player-button {
+  min-height: 24px;
+  padding: 3px 7px;
+  border-color: #f0c8b8;
+  color: #8a2f0b;
+  background: #fff5ef;
+  font-size: 0.72rem;
+}
+
+.mp-remove-player-button:hover,
+.mp-remove-player-button:focus-visible {
+  border-color: var(--warn);
+  color: #fff;
+  background: var(--warn);
+}
+
 .mp-text-card,
 .mp-proposal-card,
 .mp-correction-card,
@@ -467,6 +510,31 @@ h2 {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
+}
+
+.mp-proposal-score {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid #cfe7dc;
+  border-radius: 8px;
+  background: #f1fbf6;
+}
+
+.mp-proposal-score-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #263241;
+}
+
+.mp-proposal-score-heading span,
+.mp-proposal-score p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
 .mp-student-work {
@@ -1273,6 +1341,11 @@ h2 {
   pointer-events: stroke;
 }
 
+.solution-argument-graph .argument-edge-line {
+  cursor: default;
+  pointer-events: none;
+}
+
 .argument-edge-arrow {
   fill: #617189;
 }
@@ -1325,6 +1398,16 @@ h2 {
 .argument-edge-label:focus-visible {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.solution-argument-graph .argument-edge-label {
+  cursor: default;
+}
+
+.solution-argument-graph .argument-edge-label:hover,
+.solution-argument-graph .argument-edge-label:focus-visible {
+  border-color: #cfd6e2;
+  color: #445062;
 }
 
 .disconnect-connection-button {
@@ -1464,6 +1547,10 @@ h2 {
 .argument-piece.argument-node {
   min-height: 78px;
   align-content: center;
+}
+
+.solution-board .argument-piece-layer {
+  display: none;
 }
 
 .argument-piece:hover,
