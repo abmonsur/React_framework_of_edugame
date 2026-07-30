@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css?v=34">
+  <link rel="stylesheet" href="./styles.css?v=65">
 </head>
-<body>
+<body class="pre-auth">
   <div class="local-build-banner">
     LOCAL BUILD proposal-solution-v34 - Proposal click shows scored solution graph
   </div>
@@ -18,7 +18,7 @@
     <div class="header-actions">
       <button id="toggleSetupButton" type="button" class="secondary" aria-controls="setupPanel" aria-expanded="true">Hide upload</button>
       <button id="toggleOptionsButton" type="button" class="secondary" aria-controls="optionsPanel" aria-expanded="true">Hide options</button>
-      <button id="mpSubmitPuzzleHeaderButton" type="button">Submit puzzle</button>
+      <button id="mpSubmitPuzzleHeaderButton" type="button">Submit initial proposal</button>
       <div class="scoreboard" aria-live="polite">
         <span id="score">0</span>
         <small>score</small>
@@ -47,7 +47,21 @@
 
     <p id="mpStatus" class="status-line" role="status"></p>
 
-    <div id="mpAuthView" class="mp-auth-grid">
+    <div id="mpAuthView" class="mp-landing">
+      <div class="mp-landing-actions">
+        <button id="mpShowLoginButton" type="button">Log in</button>
+        <button id="mpShowRegisterButton" type="button" class="secondary">Register</button>
+      </div>
+
+      <aside class="mp-sample-card">
+        <h3>Sample game login info</h3>
+        <p>Teacher: <code>teacher</code> / <code>teacher123</code></p>
+        <p>Students: <code>maya</code>, <code>liam</code>, <code>noah</code> / <code>student123</code></p>
+        <p>Join code: <code>RIVER7</code></p>
+      </aside>
+    </div>
+
+    <dialog id="mpLoginDialog" class="mp-auth-dialog">
       <form id="mpLoginForm" class="mp-form">
         <h3>Login</h3>
         <label>
@@ -58,9 +72,21 @@
           <span>Password</span>
           <input name="password" type="password" autocomplete="current-password" required>
         </label>
-        <button type="submit">Login</button>
+        <aside class="mp-sample-card mp-dialog-sample">
+          <h3>Sample game login info</h3>
+          <p>Teacher: <code>teacher</code> / <code>teacher123</code></p>
+          <p>Students: <code>maya</code>, <code>liam</code>, <code>noah</code> / <code>student123</code></p>
+          <p>Join code: <code>RIVER7</code></p>
+        </aside>
+        <p id="mpLoginDialogStatus" class="status-line" role="status"></p>
+        <div class="mp-dialog-actions">
+          <button id="mpLoginCancelButton" type="button" class="secondary">Cancel</button>
+          <button type="submit">Login</button>
+        </div>
       </form>
+    </dialog>
 
+    <dialog id="mpRegisterDialog" class="mp-auth-dialog">
       <form id="mpRegisterForm" class="mp-form">
         <h3>Register</h3>
         <label>
@@ -78,29 +104,30 @@
             <option value="teacher">Teacher</option>
           </select>
         </label>
-        <button type="submit">Create account</button>
+        <p id="mpRegisterDialogStatus" class="status-line" role="status"></p>
+        <div class="mp-dialog-actions">
+          <button id="mpRegisterCancelButton" type="button" class="secondary">Cancel</button>
+          <button type="submit">Create account</button>
+        </div>
       </form>
-
-      <aside class="mp-sample-card">
-        <h3>Sample game</h3>
-        <p>Teacher: <code>teacher</code> / <code>teacher123</code></p>
-        <p>Students: <code>maya</code>, <code>liam</code>, <code>noah</code> / <code>student123</code></p>
-        <p>Join code: <code>RIVER7</code></p>
-      </aside>
-    </div>
+    </dialog>
 
     <div id="mpSessionView" hidden>
       <div class="mp-lobby-grid">
-        <form id="mpCreateGameForm" class="mp-form">
-          <h3>Create game</h3>
+        <form id="mpCreateGameForm" class="mp-form" hidden>
+          <h3>Start a new game</h3>
           <label>
             <span>Title</span>
             <input name="title" value="New graph session">
           </label>
-          <button type="submit">Create</button>
+          <label>
+            <span>Game file (SIM ZIP)</span>
+            <input name="zipFile" type="file" accept="application/zip,.zip" required>
+          </label>
+          <button type="submit">Create game</button>
         </form>
 
-        <form id="mpJoinGameForm" class="mp-form">
+        <form id="mpJoinGameForm" class="mp-form" hidden>
           <h3>Join game</h3>
           <label>
             <span>Join code</span>
@@ -110,36 +137,39 @@
         </form>
 
         <div class="mp-form">
-          <h3>Your games</h3>
+          <h3 id="mpGameListTitle">Your games</h3>
           <div id="mpGameList" class="mp-game-list"></div>
+        </div>
+
+        <div class="mp-form" id="mpPastGamesPanel">
+          <h3>Past games</h3>
+          <div id="mpPastGamesList" class="mp-game-list">
+            <p>No past games.</p>
+          </div>
         </div>
       </div>
 
       <section id="mpGameWorkspace" class="mp-workspace" hidden>
+        <div class="mp-game-nav">
+          <button id="mpBackToMenuButton" type="button" class="secondary">&larr; Back to main menu</button>
+        </div>
         <div class="mp-phase-bar">
-          <div>
-            <span id="mpPhaseName" class="mp-badge">setup</span>
-            <strong id="mpGameTitle">Game</strong>
-            <span id="mpJoinCode" class="mp-code"></span>
+          <div class="mp-game-info">
+            <div class="mp-game-info-row">
+              <span class="mp-game-info-label">Game name:</span>
+              <strong id="mpGameTitle">Game</strong>
+            </div>
+            <div class="mp-game-info-row">
+              <span class="mp-game-info-label">Join code:</span>
+              <strong id="mpJoinCode" class="mp-code"></strong>
+            </div>
+            <div class="mp-game-info-row mp-progress-row">
+              <span class="mp-game-info-label">Game progress:</span>
+              <button id="mpPrevPhaseButton" type="button" class="secondary" hidden>Previous phase</button>
+              <div id="mpPhaseProgress" class="mp-phase-progress" aria-label="Game progress"></div>
+              <button id="mpNextPhaseButton" type="button" hidden>Next phase</button>
+            </div>
           </div>
-          <form id="mpPhaseForm" class="mp-phase-form" hidden>
-            <select name="phase" aria-label="Game phase">
-              <option value="setup">Setup</option>
-              <option value="initial_proposals">Initial Proposals</option>
-              <option value="collaborative_construction">Collaborative Construction</option>
-              <option value="scoring_discussion">Scoring and Discussion</option>
-              <option value="corrections">Corrections</option>
-              <option value="final_results">Final Results</option>
-            </select>
-            <button type="submit">Set phase</button>
-          </form>
-          <form id="mpZipImportForm" class="mp-phase-form mp-zip-import-form" hidden>
-            <label>
-              <span>SIM ZIP</span>
-              <input name="zipFile" type="file" accept="application/zip,.zip" required>
-            </label>
-            <button type="submit">Import ZIP</button>
-          </form>
         </div>
 
         <div class="mp-main-grid">
@@ -147,23 +177,27 @@
             <h3>Players and Assignments</h3>
             <div id="mpPlayerList" class="mp-chip-list"></div>
             <div id="mpAssignedTexts" class="mp-stack"></div>
-            <div id="mpAssignedNodes" class="mp-chip-list"></div>
+            <details class="mp-node-assignments">
+              <summary>Node assignments</summary>
+              <div id="mpAssignedNodes" class="mp-chip-list"></div>
+            </details>
           </section>
         </div>
 
-        <section class="mp-panel">
+        <section id="mpSharedGraphPanel" class="mp-panel">
           <div class="section-heading">
             <h3>Shared Graph</h3>
             <span id="mpTurnSummary" class="mp-badge"></span>
           </div>
           <div id="mpGraph" class="mp-graph" aria-live="polite"></div>
+          <div id="mpNodeDetail" class="mp-node-detail" hidden></div>
         </section>
 
         <div class="mp-main-grid">
-          <section class="mp-panel">
-            <h3>Proposals</h3>
+          <section id="mpProposalsPanel" class="mp-panel">
+            <h3 id="mpProposalsTitle">Proposals</h3>
             <div id="mpPuzzleProposalTools" class="mp-puzzle-proposal-tools" hidden>
-              <button id="mpSubmitPuzzleProposalButton" type="button">Submit puzzle</button>
+              <button id="mpSubmitPuzzleProposalButton" type="button">Submit initial proposal</button>
             </div>
             <form id="mpProposalForm" class="mp-inline-form" hidden>
               <select name="action">
@@ -214,6 +248,11 @@
       </section>
     </div>
   </section>
+
+  <div id="boardBanner" class="board-banner" hidden>
+    <h2 id="boardBannerTitle">Puzzle board</h2>
+    <p id="boardBannerHint"></p>
+  </div>
 
   <main class="app-shell">
     <section id="setupPanel" class="setup-panel" aria-labelledby="setup-title">
@@ -282,16 +321,17 @@
         <section class="storyboard-panel" aria-labelledby="storyboard-title">
           <div class="section-heading">
             <h2 id="storyboard-title">Generated Image Sequence</h2>
-            <button id="toggleStoryboardButton" type="button" class="secondary">Hide images</button>
+            <button id="toggleStoryboardButton" type="button" class="secondary">Show images</button>
           </div>
-          <div id="storyboard" class="storyboard-strip"></div>
+          <div id="storyboard" class="storyboard-strip hidden"></div>
         </section>
 
         <div class="section-heading">
           <h2 id="puzzleModeTitle">Complete the whole story graph</h2>
           <div class="puzzle-actions">
-            <button id="mpSubmitPuzzleButton" type="button">Submit puzzle</button>
+            <button id="mpSubmitPuzzleButton" type="button">Submit initial proposal</button>
             <button id="checkPuzzleButton" type="button">Check Puzzle</button>
+            <span id="puzzleSubmitStatus" class="status-line puzzle-submit-status" role="status"></span>
           </div>
         </div>
 
@@ -325,11 +365,18 @@
     </section>
   </main>
 
+  <section id="mpBelowBoard" class="multiplayer-shell" aria-label="Your submitted proposal" hidden></section>
+
+  <div id="mpToast" class="mp-toast" role="status" hidden>
+    <p id="mpToastMessage"></p>
+    <button id="mpToastClose" type="button" class="secondary">Dismiss</button>
+  </div>
+
   <template id="argumentPieceTemplate">
     <button class="argument-piece" type="button"></button>
   </template>
 
-  <script src="./app.js?v=34"></script>
-  <script src="./multiplayer.js?v=34"></script>
+  <script src="./app.js?v=65"></script>
+  <script src="./multiplayer.js?v=65"></script>
 </body>
 </html>

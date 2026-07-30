@@ -1976,3 +1976,473 @@ h2 {
     padding: 3px 5px;
   }
 }
+
+/* The hidden attribute always wins, even against display:grid/flex rules.
+   (Without this, JS role/phase gating via el.hidden silently fails.) */
+[hidden] {
+  display: none !important;
+}
+
+/* Pre-auth landing page: only the sign-in entry points are visible. */
+body.pre-auth .header-actions,
+body.pre-auth .app-shell,
+body.pre-auth .local-build-banner,
+body.pre-auth .multiplayer-heading,
+body.pre-auth #mpRefreshButton,
+body.pre-auth #mpUserBadge,
+body.pre-auth #mpBuildBadge {
+  display: none;
+}
+
+.mp-landing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 48px 16px 56px;
+}
+
+.mp-landing[hidden] {
+  display: none !important;
+}
+
+/* Landing view: shrink the shell to a compact centered card. */
+body.pre-auth .multiplayer-shell {
+  width: min(480px, calc(100% - 32px));
+}
+
+/* The puzzle board and its header controls only appear inside a game that
+   actually has imported puzzle content (never for empty or graph-only games). */
+body:not(.mp-has-puzzle) .app-shell,
+body:not(.mp-has-puzzle) .header-actions {
+  display: none;
+}
+
+/* Inside a game, the main menu is replaced by the game view. */
+body.mp-in-game .mp-lobby-grid {
+  display: none;
+}
+
+/* Legacy single-player panels: their header toggles are retired. */
+#toggleSetupButton,
+#toggleOptionsButton {
+  display: none !important;
+}
+
+/* Teachers moderate; they do not submit puzzles or accrue a score. */
+body.mp-teacher #mpSubmitPuzzleHeaderButton,
+body.mp-teacher #mpSubmitPuzzleButton,
+body.mp-teacher .scoreboard {
+  display: none !important;
+}
+
+/* During live play the Review tab is an answer key and Check/New Puzzle leak or
+   reshuffle the truth — students get them back only at Final Results. */
+body.mp-in-game:not(.mp-teacher):not(.mp-phase-final) .mode-tabs,
+body.mp-in-game:not(.mp-teacher):not(.mp-phase-final) #reviewMode,
+body.mp-in-game:not(.mp-teacher):not(.mp-phase-final) #checkPuzzleButton,
+body.mp-in-game:not(.mp-teacher):not(.mp-phase-final) #newPuzzleButton {
+  display: none !important;
+}
+
+/* Board section banner: ties the legacy single-player board into the game flow. */
+.board-banner {
+  width: min(1440px, calc(100% - clamp(36px, 8vw, 96px)));
+  margin: 24px auto 0;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--accent);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.board-banner h2 {
+  margin: 0 0 4px;
+}
+
+.board-banner p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.board-banner[hidden] {
+  display: none !important;
+}
+
+.puzzle-submit-status {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.mp-chat-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 6px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mp-chat-divider::before,
+.mp-chat-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+.mp-role-badge {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.mp-badge.your-turn {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Node selection and the per-node move inspector. */
+.mp-node {
+  cursor: pointer;
+}
+
+.mp-node.selected {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mp-node.actionable {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(11, 107, 87, 0.22);
+}
+
+.mp-node.dimmed {
+  opacity: 0.4;
+}
+
+.mp-node {
+  transition: opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mp-node-detail {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.mp-node-detail[hidden] {
+  display: none !important;
+}
+
+.mp-node-detail-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.mp-node-detail-section {
+  display: grid;
+  gap: 8px;
+}
+
+.mp-node-detail-section h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.mp-node-detail-section p,
+.mp-node-detail-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.mp-node-move {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.mp-node-move span {
+  flex: 1;
+}
+
+.mp-node-move em {
+  font-style: normal;
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.mp-node-move small {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.mp-node-move button {
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+/* Chat docks bottom-right of the viewport so messages are always in view. */
+body.mp-chat-docked #mpChatPanel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 32px));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.22);
+}
+
+body.mp-chat-docked #mpChatPanel .mp-chat-log {
+  max-height: none;
+  min-height: 120px;
+  overflow-y: auto;
+}
+
+/* Keep page content clear of the dock, and move the toast beside it. */
+body.mp-chat-docked {
+  padding-right: 372px;
+}
+
+body.mp-chat-docked .mp-toast {
+  right: 372px;
+}
+
+@media (max-width: 1100px) {
+  body.mp-chat-docked {
+    padding-right: 0;
+  }
+
+  body.mp-chat-docked #mpChatPanel {
+    position: static;
+    width: auto;
+    max-height: none;
+    box-shadow: none;
+  }
+
+  body.mp-chat-docked .mp-toast {
+    right: 18px;
+  }
+}
+
+.mp-node-assignments summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.mp-node-assignments[open] summary {
+  margin-bottom: 8px;
+}
+
+#mpBelowBoard {
+  margin-top: 24px;
+}
+
+.mp-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  width: min(400px, calc(100vw - 36px));
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--accent);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.25);
+  animation: mp-toast-in 0.25s ease-out;
+}
+
+@keyframes mp-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.mp-toast p {
+  margin: 0;
+}
+
+.mp-toast button {
+  justify-self: end;
+}
+
+/* Game header: progress bar on top, labeled game info below. */
+.mp-phase-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.mp-phase-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mp-phase-step {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.mp-phase-step.done {
+  background: #d9ebe4;
+  color: var(--accent-strong);
+  border-color: #b8d8cc;
+}
+
+.mp-phase-step.current {
+  background: var(--accent);
+  color: #fff;
+}
+
+.mp-phase-step.upcoming {
+  background: var(--wash);
+  color: var(--muted);
+}
+
+.mp-game-info {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.mp-game-info-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-progress-row {
+  flex-wrap: wrap;
+}
+
+.mp-game-info-label {
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+#mpNextPhaseButton {
+  margin-left: 10px;
+}
+
+.mp-game-nav {
+  display: flex;
+  justify-content: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.mp-landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.mp-landing-actions button {
+  font-size: 1.05rem;
+  padding: 12px 36px;
+}
+
+.mp-landing .mp-sample-card {
+  width: min(360px, 100%);
+}
+
+.mp-auth-dialog {
+  border: none;
+  border-radius: 10px;
+  padding: 0;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+.mp-auth-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.mp-auth-dialog .mp-form {
+  width: min(360px, 92vw);
+  border: none;
+  margin: 0;
+}
+
+.mp-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.mp-dialog-sample {
+  gap: 4px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+}
+
+.mp-dialog-sample h3 {
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.mp-auth-dialog .status-line {
+  margin: 0;
+  min-height: 0;
+}
+
+.mp-form.pending button[type="submit"],
+button.mp-btn-loading {
+  position: relative;
+  color: transparent !important;
+}
+
+.mp-form.pending button[type="submit"]::after,
+button.mp-btn-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: mp-auth-spin 0.7s linear infinite;
+}
+
+button.secondary.mp-btn-loading::after {
+  border-color: rgba(0, 0, 0, 0.15);
+  border-top-color: var(--accent);
+}
+
+@keyframes mp-auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
