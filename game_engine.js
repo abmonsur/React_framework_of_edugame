@@ -1029,6 +1029,57 @@ function executeProposal(store, gameId, userId, proposalId) {
   return getGameView(store, gameId, userId);
 }
 
+function proposalContainsEdge(proposal, source, target, label) {
+  const changes = proposal.change?.action === "batch"
+    ? proposal.change.changes || []
+    : [proposal.change];
+  return changes.some((change) => {
+    const edge = change?.edge || change;
+    return edge
+      && edge.source === source
+      && edge.target === target
+      && String(edge.label || "") === label;
+  });
+}
+
+function executeNodeMove(store, gameId, userId, input = {}) {
+  const game = requireGame(store, gameId);
+  const user = ensureGameAccess(store, game, userId);
+  if (user.role !== "student") fail(403, "Only students make moves.");
+  if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Moves are only open during Collaborative Construction.");
+  if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
+
+  const source = String(input.source || "");
+  const target = String(input.target || "");
+  const label = String(input.label || "").trim();
+  if (!label) fail(400, "A move needs a relationship label.");
+  const nodeIds = new Set(game.nodes.map((node) => node.id));
+  if (!nodeIds.has(source)) fail(400, `Unknown node: ${source}.`);
+  if (!nodeIds.has(target)) fail(400, `Unknown node: ${target}.`);
+
+  const origin = input.origin === "board" ? "board" : "proposal";
+  if (origin === "proposal") {
+    const fromOwnProposal = game.proposals.some((proposal) => (
+      proposal.playerId === userId && proposalContainsEdge(proposal, source, target, label)
+    ));
+    if (!fromOwnProposal) fail(403, "That connection is not part of one of your proposals.");
+  }
+
+  const existing = game.sharedEdges.find((edge) => edge.source === source && edge.target === target);
+  if (existing && String(existing.label || "") === label) {
+    fail(409, "That connection is already in the shared graph.");
+  }
+  if (existing) {
+    existing.label = label;
+  } else {
+    game.sharedEdges.push({ id: createId(store, "edge", "e"), source, target, label });
+  }
+
+  ensureParticipation(game, userId).proposalsExecuted += 1;
+  advanceTurn(game);
+  return getGameView(store, gameId, userId);
+}
+
 function addChatMessage(store, gameId, userId, input = {}) {
   const game = requireGame(store, gameId);
   ensureGameAccess(store, game, userId);
@@ -1614,6 +1665,7 @@ module.exports = {
   createEmptyStore,
   createGame,
   ensureStoreShape,
+  executeNodeMove,
   executeProposal,
   getGameView,
   getPuzzleProgress,

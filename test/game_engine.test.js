@@ -594,3 +594,65 @@ test("stage 9 puzzle progress: each teacher and student has saved board progress
   assert.equal(studentView.puzzleProgress.slots[0].pieceId, "planting:agent");
   assert.equal(studentView.puzzleProgressByUser, undefined);
 });
+
+test("stage 10 node moves: students execute single-edge moves on their turn", () => {
+  const store = seededStore();
+  const game = sampleGame(store);
+  const teacherId = game.teacherId;
+
+  engine.setGamePhase(store, game.id, teacherId, "initial_proposals");
+  const firstId = game.players[0];
+  const secondId = game.players[1];
+  const ownedNode = game.nodes.find((node) => node.ownerIds?.includes(firstId));
+  const freshTarget = game.nodes.find((node) => (
+    node.id !== ownedNode.id
+    && !game.sharedEdges.some((edge) => edge.source === ownedNode.id && edge.target === node.id)
+  ));
+  engine.submitProposal(store, game.id, firstId, {
+    change: { action: "add", source: ownedNode.id, target: freshTarget.id, label: "relates to" },
+  });
+
+  engine.setGamePhase(store, game.id, teacherId, "collaborative_construction");
+  assert.equal(game.turn.order[game.turn.index], firstId);
+
+  // A proposal-origin move must match an edge from the mover's own proposals.
+  assert.throws(
+    () => engine.executeNodeMove(store, game.id, firstId, {
+      source: ownedNode.id, target: freshTarget.id, label: "wrong label", origin: "proposal",
+    }),
+    /not part of one of your proposals/,
+  );
+
+  const afterFirst = engine.executeNodeMove(store, game.id, firstId, {
+    source: ownedNode.id, target: freshTarget.id, label: "relates to", origin: "proposal",
+  });
+  assert.ok(afterFirst.sharedEdges.some((edge) => (
+    edge.source === ownedNode.id && edge.target === freshTarget.id && edge.label === "relates to"
+  )));
+  assert.equal(game.turn.order[game.turn.index], secondId);
+
+  // Board-origin moves allow any valid edge between known nodes.
+  let boardPair = null;
+  outer: for (const a of game.nodes) {
+    for (const b of game.nodes) {
+      if (a.id === b.id) continue;
+      if (game.sharedEdges.some((edge) => edge.source === a.id && edge.target === b.id)) continue;
+      boardPair = [a.id, b.id];
+      break outer;
+    }
+  }
+  const afterSecond = engine.executeNodeMove(store, game.id, secondId, {
+    source: boardPair[0], target: boardPair[1], label: "supports", origin: "board",
+  });
+  assert.ok(afterSecond.sharedEdges.some((edge) => (
+    edge.source === boardPair[0] && edge.target === boardPair[1] && edge.label === "supports"
+  )));
+
+  // Out of turn is rejected.
+  assert.throws(
+    () => engine.executeNodeMove(store, game.id, secondId, {
+      source: boardPair[0], target: boardPair[1], label: "again", origin: "board",
+    }),
+    /not your turn/i,
+  );
+});

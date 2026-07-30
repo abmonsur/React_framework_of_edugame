@@ -30,17 +30,24 @@ function loadStore() {
 }
 
 function saveStore() {
+  store.metadata = store.metadata || {};
+  store.metadata.rev = (store.metadata.rev || 0) + 1;
   fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
   const tmpPath = `${STORE_PATH}.tmp`;
   fs.writeFileSync(tmpPath, `${JSON.stringify(store, null, 2)}\n`);
   fs.renameSync(tmpPath, STORE_PATH);
 }
 
+function storeRevTag(gameId) {
+  return `W/"${gameId}-${store.metadata?.rev || 0}"`;
+}
+
 function corsHeaders() {
   return {
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET,POST,OPTIONS",
-    "access-control-allow-headers": "content-type,authorization",
+    "access-control-allow-headers": "content-type,authorization,if-none-match",
+    "access-control-expose-headers": "etag",
   };
 }
 
@@ -244,7 +251,21 @@ async function handleApi(req, res, url) {
     const gameId = parts[2];
 
     if (method === "GET" && parts.length === 3) {
-      sendJson(res, 200, { game: engine.getGameView(store, gameId, user.id) });
+      // The full game view is large (imported images ride inside puzzleData),
+      // so polls revalidate against the store revision instead of re-downloading.
+      const etag = storeRevTag(gameId);
+      if (req.headers["if-none-match"] === etag) {
+        res.writeHead(304, { etag, "cache-control": "no-store", ...corsHeaders() });
+        res.end();
+        return;
+      }
+      res.writeHead(200, {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        etag,
+        ...corsHeaders(),
+      });
+      res.end(JSON.stringify({ game: engine.getGameView(store, gameId, user.id) }));
       return;
     }
 
@@ -321,6 +342,13 @@ async function handleApi(req, res, url) {
 
     if (method === "POST" && parts[3] === "proposals" && parts[5] === "execute") {
       const game = engine.executeProposal(store, gameId, user.id, parts[4]);
+      saveStore();
+      sendJson(res, 200, { game });
+      return;
+    }
+
+    if (method === "POST" && parts[3] === "moves") {
+      const game = engine.executeNodeMove(store, gameId, user.id, body);
       saveStore();
       sendJson(res, 200, { game });
       return;
