@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const CLIENT_BUILD_ID = "score-proposals-v33";
+  const CLIENT_BUILD_ID = "proposal-solution-v34";
   const LOCAL_STORE_KEY = "mpLocalStoreV1";
 
   const PHASE_LABELS = {
@@ -23,6 +23,7 @@
     game: null,
     localMode: false,
     selectedGameId: safeLocalStorageGet("mpGameId"),
+    selectedProposalId: "",
     renderedPuzzleKey: "",
     puzzleSaveTimer: null,
     pendingPuzzleProgress: null,
@@ -60,6 +61,7 @@
     submitPuzzleProposalButton: document.querySelector("#mpSubmitPuzzleProposalButton"),
     proposalForm: document.querySelector("#mpProposalForm"),
     proposalList: document.querySelector("#mpProposalList"),
+    proposalReview: document.querySelector("#mpProposalReview"),
     scoringPanel: document.querySelector("#mpScoringPanel"),
     scoringSummary: document.querySelector("#mpScoringSummary"),
     issueList: document.querySelector("#mpIssueList"),
@@ -1334,7 +1336,8 @@
       if (availableExact > 0) {
         goldExactCounts.set(key, availableExact - 1);
         correctEdgeCount += 1;
-        return { edge: clone(edge), status: "correct", goldEdgeId: null };
+        const matchedGold = goldEdges.find((gold) => localEdgeKey(gold) === key);
+        return { edge: clone(edge), status: "correct", goldEdgeId: matchedGold?.id || null };
       }
       const reversed = goldEdges.find((gold) => (
         String(gold.source).toLowerCase() === String(edge.target).toLowerCase()
@@ -1475,16 +1478,51 @@
     return [];
   }
 
+  function localNodeScoresForScore(game, score) {
+    const correctGoldEdgeIds = new Set(
+      (score.edgeAnalyses || [])
+        .filter((item) => item.status === "correct" && item.goldEdgeId)
+        .map((item) => item.goldEdgeId),
+    );
+    const nodeTotals = new Map();
+
+    const addEdgeToNode = (nodeId, isCorrect) => {
+      if (!nodeTotals.has(nodeId)) {
+        nodeTotals.set(nodeId, { correctEdgeCount: 0, totalEdgeCount: 0 });
+      }
+      const total = nodeTotals.get(nodeId);
+      total.totalEdgeCount += 1;
+      if (isCorrect) total.correctEdgeCount += 1;
+    };
+
+    game.goldEdges.forEach((edge) => {
+      const isCorrect = correctGoldEdgeIds.has(edge.id);
+      addEdgeToNode(edge.source, isCorrect);
+      addEdgeToNode(edge.target, isCorrect);
+    });
+
+    return [...nodeTotals.entries()].map(([nodeId, total]) => ({
+      nodeId,
+      label: game.nodes.find((node) => node.id === nodeId)?.label || nodeId,
+      type: game.nodes.find((node) => node.id === nodeId)?.type || "",
+      correctEdgeCount: total.correctEdgeCount,
+      totalEdgeCount: total.totalEdgeCount,
+      score: total.totalEdgeCount ? total.correctEdgeCount / total.totalEdgeCount : 0,
+    }));
+  }
+
   function localScoreProposal(store, game, teacherId, proposalId) {
     localEnsureTeacher(store, game, teacherId);
     const proposal = game.proposals.find((candidate) => candidate.id === proposalId);
     if (!proposal) localError(404, "Proposal not found.");
     if (!game.goldEdges.length) localError(409, "Import a ZIP or add gold edges before scoring proposals.");
-    proposal.score = {
+    const score = {
       ...localScoreGraph(localGraphEdgesFromChange(game, proposal.change), game.goldEdges),
       scoredAt: nowIso(),
       scoredBy: teacherId,
     };
+    score.nodeScores = localNodeScoresForScore(game, score);
+    proposal.score = score;
   }
 
   function localInvolvedNodeIds(game, change) {
@@ -2264,14 +2302,15 @@
     setStatus("Proposal executed.");
   }
 
-  async function scoreProposal(proposalId, username) {
+  async function scoreProposal(proposalId, username, options = {}) {
+    state.selectedProposalId = proposalId;
     const { game } = await api(`/api/games/${state.game.id}/proposals/${proposalId}/score`, {
       method: "POST",
       body: {},
     });
     state.game = game;
     renderGame();
-    setStatus(`Scored ${username}'s submission.`);
+    if (!options.silent) setStatus(`Scored ${username}'s submission.`);
   }
 
   async function removePlayer(playerId, username) {
@@ -2606,6 +2645,7 @@
 
       els.proposalList.append(section);
     });
+    renderProposalReview(visibleProposals);
   }
 
   function latestScorableProposal(proposals) {
@@ -2618,7 +2658,20 @@
   function createProposalCard(proposal) {
     const card = document.createElement("article");
     const isPuzzleSubmission = proposal.metadata?.type === "puzzle-board";
-    card.className = `mp-proposal-card ${proposal.status === "executed" ? "executed" : ""}`;
+    card.className = `mp-proposal-card ${proposal.status === "executed" ? "executed" : ""} ${proposal.id === state.selectedProposalId ? "selected" : ""}`;
+    if (roleIsTeacher()) {
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
+      card.addEventListener("click", (event) => {
+        if (event.target.closest("button")) return;
+        selectProposal(proposal.id, userName(proposal.playerId)).catch((error) => setStatus(error.message, true));
+      });
+      card.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        selectProposal(proposal.id, userName(proposal.playerId)).catch((error) => setStatus(error.message, true));
+      });
+    }
     card.innerHTML = `
       <div class="mp-proposal-meta">
         <span>${escapeHtml(proposal.id)}</span>
@@ -2648,6 +2701,62 @@
     return card;
   }
 
+  async function selectProposal(proposalId, username) {
+    if (!roleIsTeacher()) return;
+    state.selectedProposalId = proposalId;
+    const proposal = state.game.proposals.find((candidate) => candidate.id === proposalId);
+    if (proposal && !proposal.score) {
+      await scoreProposal(proposalId, username, { silent: true });
+      return;
+    }
+    renderProposals();
+  }
+
+  function renderProposalReview(visibleProposals) {
+    if (!els.proposalReview) return;
+    const layout = els.proposalReview.parentElement;
+    const proposal = (visibleProposals || []).find((candidate) => candidate.id === state.selectedProposalId);
+    if (!roleIsTeacher() || !proposal) {
+      state.selectedProposalId = proposal ? state.selectedProposalId : "";
+      layout?.classList.remove("with-review");
+      els.proposalReview.hidden = true;
+      els.proposalReview.innerHTML = "";
+      return;
+    }
+
+    layout?.classList.add("with-review");
+    els.proposalReview.hidden = false;
+    els.proposalReview.innerHTML = "";
+
+    const heading = document.createElement("div");
+    heading.className = "mp-proposal-review-heading";
+    heading.innerHTML = `
+      <div>
+        <span>Selected submission</span>
+        <strong>${escapeHtml(userName(proposal.playerId))}</strong>
+      </div>
+    `;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "secondary";
+    close.textContent = "Close";
+    close.addEventListener("click", () => {
+      state.selectedProposalId = "";
+      renderProposals();
+    });
+    heading.append(close);
+
+    els.proposalReview.append(heading);
+    if (proposal.score) {
+      els.proposalReview.append(createProposalScore(proposal.score));
+      els.proposalReview.append(createSolutionGraphReview(proposal));
+    } else {
+      const empty = document.createElement("p");
+      empty.textContent = "Scoring this submission...";
+      els.proposalReview.append(empty);
+    }
+  }
+
   function createProposalScore(score) {
     const wrapper = document.createElement("section");
     wrapper.className = "mp-proposal-score";
@@ -2670,6 +2779,124 @@
       </p>
     `;
     return wrapper;
+  }
+
+  function createSolutionGraphReview(proposal) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "mp-solution-review";
+    const edges = state.game.goldEdges || [];
+    if (!edges.length) {
+      wrapper.textContent = "No gold solution graph is available.";
+      return wrapper;
+    }
+
+    const title = document.createElement("div");
+    title.className = "mp-solution-review-title";
+    title.innerHTML = `
+      <strong>Gold solution graph</strong>
+      <span>Node scores are based on this student's submitted edges.</span>
+    `;
+    wrapper.append(title);
+
+    const sourceIds = [...new Set(edges.map((edge) => edge.source))];
+    const targetIds = [...new Set(edges.map((edge) => edge.target))];
+    const rowCount = Math.max(sourceIds.length, targetIds.length, edges.length, 2);
+    const height = Math.min(900, Math.max(260, rowCount * 78 + 54));
+    const svg = createSvgElement("svg", {
+      viewBox: `0 0 720 ${height}`,
+      role: "img",
+      "aria-label": "Gold solution graph with node scores",
+    });
+
+    const defs = createSvgElement("defs");
+    const markerId = `solution-arrow-${String(proposal.id || "proposal").replace(/[^a-zA-Z0-9_-]/g, "")}`;
+    const marker = createSvgElement("marker", {
+      id: markerId,
+      viewBox: "0 0 10 10",
+      refX: "8",
+      refY: "5",
+      markerWidth: "6",
+      markerHeight: "6",
+      orient: "auto-start-reverse",
+    });
+    marker.append(createSvgElement("path", { d: "M 0 0 L 10 5 L 0 10 z" }));
+    defs.append(marker);
+    svg.append(defs);
+
+    const sourcePoints = graphNodePoints(sourceIds, 122, height);
+    const targetPoints = graphNodePoints(targetIds, 598, height);
+    const edgeStatusByGoldId = solutionEdgeStatusByGoldId(proposal.score);
+    edges.forEach((edge) => {
+      const source = sourcePoints.get(edge.source);
+      const target = targetPoints.get(edge.target);
+      if (!source || !target) return;
+      const status = edgeStatusByGoldId.get(edge.id) || "missing";
+      const midY = (source.y + target.y) / 2;
+      svg.append(createSvgElement("path", {
+        class: `mp-solution-graph-edge ${status}`,
+        d: `M ${source.x + 82} ${source.y} C 306 ${source.y}, 414 ${target.y}, ${target.x - 82} ${target.y}`,
+        "marker-end": `url(#${markerId})`,
+      }));
+
+      const labelGroup = createSvgElement("g", { class: "mp-proposal-graph-label" });
+      labelGroup.append(createSvgElement("rect", { x: 304, y: midY - 19, width: 112, height: 30, rx: 6 }));
+      appendSvgLabel(labelGroup, edge.label, 360, midY - 2, { maxChars: 16, maxLines: 1 });
+      svg.append(labelGroup);
+    });
+
+    const nodeScores = proposalNodeScoreMap(proposal.score);
+    sourceIds.forEach((nodeId) => appendSolutionGraphNode(svg, sourcePoints.get(nodeId), nodeId, nodeScores.get(nodeId), "source"));
+    targetIds.forEach((nodeId) => appendSolutionGraphNode(svg, targetPoints.get(nodeId), nodeId, nodeScores.get(nodeId), "target"));
+    wrapper.append(svg);
+
+    const list = document.createElement("div");
+    list.className = "mp-node-score-list";
+    [...nodeScores.values()].forEach((nodeScore) => {
+      const item = document.createElement("span");
+      item.textContent = `${nodeScore.label}: ${Math.round(Number(nodeScore.score || 0) * 100)}%`;
+      list.append(item);
+    });
+    wrapper.append(list);
+    return wrapper;
+  }
+
+  function solutionEdgeStatusByGoldId(score) {
+    const statuses = new Map();
+    (score?.edgeAnalyses || []).forEach((item) => {
+      if (!item.goldEdgeId) return;
+      const current = statuses.get(item.goldEdgeId);
+      if (current === "correct") return;
+      statuses.set(item.goldEdgeId, item.status || "incorrect");
+    });
+    return statuses;
+  }
+
+  function proposalNodeScoreMap(score) {
+    if (score?.nodeScores?.length) {
+      return new Map(score.nodeScores.map((nodeScore) => [nodeScore.nodeId, nodeScore]));
+    }
+    return new Map();
+  }
+
+  function appendSolutionGraphNode(svg, point, nodeId, nodeScore, kind) {
+    if (!point) return;
+    const score = Number(nodeScore?.score || 0);
+    const scoreClass = score >= 1 ? "correct" : score > 0 ? "partial" : "incorrect";
+    const group = createSvgElement("g", {
+      class: `mp-solution-graph-node ${kind} ${scoreClass}`,
+      transform: `translate(${point.x - 82} ${point.y - 34})`,
+    });
+    group.append(createSvgElement("rect", { width: 164, height: 68, rx: 8 }));
+    appendSvgLabel(group, nodeScore?.label || nodeLabel(nodeId), 82, 20, { maxChars: 18, maxLines: 2 });
+    const badge = createSvgElement("text", {
+      x: 82,
+      y: 52,
+      class: "mp-solution-node-score",
+      "text-anchor": "middle",
+    });
+    badge.textContent = `${Math.round(score * 100)}%`;
+    group.append(badge);
+    svg.append(group);
   }
 
   function changeTitle(change) {

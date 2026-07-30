@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css?v=33">
+  <link rel="stylesheet" href="./styles.css?v=34">
 </head>
 <body>
   <div class="local-build-banner">
-    LOCAL BUILD score-proposals-v33 - Teachers can score player submissions
+    LOCAL BUILD proposal-solution-v34 - Proposal click shows scored solution graph
   </div>
   <header class="app-header">
     <div>
@@ -37,7 +37,7 @@
         <h2 id="multiplayerTitle">Collaborative Graph Session</h2>
       </div>
       <div class="mp-session-actions">
-        <span id="mpBuildBadge" class="mp-badge">Build score-proposals-v33</span>
+        <span id="mpBuildBadge" class="mp-badge">Build proposal-solution-v34</span>
         <span id="mpUserBadge" class="mp-badge">Not signed in</span>
         <button id="mpShowPuzzleButton" type="button" class="secondary" hidden>Show puzzle</button>
         <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
@@ -178,7 +178,10 @@
               <textarea name="rationale" placeholder="Rationale"></textarea>
               <button type="submit">Submit proposal</button>
             </form>
-            <div id="mpProposalList" class="mp-stack"></div>
+            <div class="mp-proposal-layout">
+              <div id="mpProposalList" class="mp-stack"></div>
+              <aside id="mpProposalReview" class="mp-proposal-review" hidden></aside>
+            </div>
           </section>
 
           <section id="mpScoringPanel" class="mp-panel" hidden>
@@ -326,7 +329,7 @@
     <button class="argument-piece" type="button"></button>
   </template>
 
-  <script src="./app.js?v=33"></script>
-  <script src="./multiplayer.js?v=33"></script>
+  <script src="./app.js?v=34"></script>
+  <script src="./multiplayer.js?v=34"></script>
 </body>
 </html>

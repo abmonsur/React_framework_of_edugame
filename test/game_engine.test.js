@@ -487,6 +487,9 @@ test("stage 9 puzzle graph proposal: one student board submission can contain mu
   assert.equal(Number(scoredProposal.score.precision.toFixed(3)), 1);
   assert.equal(Number(scoredProposal.score.recall.toFixed(3)), 0.5);
   assert.equal(Number(scoredProposal.score.f1.toFixed(3)), 0.667);
+  assert.equal(scoredProposal.score.nodeScores.find((nodeScore) => nodeScore.nodeId === "planting:action").score, 0.5);
+  assert.equal(scoredProposal.score.nodeScores.find((nodeScore) => nodeScore.nodeId === "planting:agent").score, 1);
+  assert.equal(scoredProposal.score.nodeScores.find((nodeScore) => nodeScore.nodeId === "planting:time").score, 0);
   assert.throws(() => engine.scoreProposal(store, created.id, student.id, proposal.id), /Only this game's teacher/);
 
   engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.COLLABORATIVE);

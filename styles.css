@@ -537,6 +537,56 @@ h2 {
   font-weight: 700;
 }
 
+.mp-proposal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.mp-proposal-layout.with-review {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.85fr);
+}
+
+.mp-proposal-review[hidden] {
+  display: none;
+}
+
+.mp-proposal-review {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  gap: 10px;
+  max-height: min(780px, calc(100vh - 24px));
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #cfd6e2;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.mp-proposal-review-heading,
+.mp-solution-review-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.mp-proposal-review-heading div,
+.mp-solution-review-title {
+  display: grid;
+  gap: 3px;
+}
+
+.mp-proposal-review-heading span,
+.mp-solution-review-title span {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
 .mp-student-work {
   display: grid;
   gap: 8px;
@@ -740,6 +790,104 @@ h2 {
 .mp-proposal-card.executed {
   border-color: rgba(18, 109, 50, 0.35);
   background: #f0faf3;
+}
+
+.mp-proposal-card.selected {
+  outline: 3px solid rgba(11, 107, 87, 0.18);
+  border-color: var(--accent);
+}
+
+.mp-proposal-card[role="button"] {
+  cursor: pointer;
+}
+
+.mp-solution-review {
+  display: grid;
+  gap: 10px;
+}
+
+.mp-solution-review svg {
+  display: block;
+  width: 100%;
+  min-width: 520px;
+  height: auto;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background:
+    linear-gradient(#edf1f6 1px, transparent 1px),
+    linear-gradient(90deg, #edf1f6 1px, transparent 1px),
+    #fbfcfe;
+  background-size: 22px 22px;
+}
+
+.mp-solution-graph-edge {
+  fill: none;
+  stroke-width: 3;
+}
+
+.mp-solution-graph-edge.correct {
+  stroke: #257a4a;
+}
+
+.mp-solution-graph-edge.reversed,
+.mp-solution-graph-edge.wrongly_labeled {
+  stroke: #b88720;
+}
+
+.mp-solution-graph-edge.incorrect,
+.mp-solution-graph-edge.missing {
+  stroke: #b54708;
+  stroke-dasharray: 8 6;
+}
+
+.mp-solution-review marker path {
+  fill: #315b7b;
+}
+
+.mp-solution-graph-node rect {
+  stroke-width: 2;
+}
+
+.mp-solution-graph-node.correct rect {
+  fill: #f0faf3;
+  stroke: #2e8a69;
+}
+
+.mp-solution-graph-node.partial rect {
+  fill: #fff8e9;
+  stroke: #caa46a;
+}
+
+.mp-solution-graph-node.incorrect rect {
+  fill: #fff5ef;
+  stroke: #d58a68;
+}
+
+.mp-solution-graph-node text {
+  fill: #263241;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.mp-solution-graph-node .mp-solution-node-score {
+  fill: #334051;
+  font-size: 12px;
+}
+
+.mp-node-score-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mp-node-score-list span {
+  padding: 5px 8px;
+  border: 1px solid #cfd6e2;
+  border-radius: 999px;
+  background: #fff;
+  color: #334051;
+  font-size: 0.76rem;
+  font-weight: 900;
 }
 
 .mp-edge-details {
@@ -1695,8 +1843,14 @@ h2 {
   .mp-auth-grid,
   .mp-lobby-grid,
   .mp-main-grid,
-  .mp-score-grid {
+  .mp-score-grid,
+  .mp-proposal-layout {
     grid-template-columns: 1fr;
+  }
+
+  .mp-proposal-review {
+    position: static;
+    max-height: none;
   }
 
   .multiplayer-heading,

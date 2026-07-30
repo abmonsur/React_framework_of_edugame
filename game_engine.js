@@ -959,6 +959,39 @@ function graphEdgesFromChange(game, change) {
   return [];
 }
 
+function nodeScoresForScore(game, score) {
+  const correctGoldEdgeIds = new Set(
+    (score.edgeAnalyses || [])
+      .filter((item) => item.status === "correct" && item.goldEdgeId)
+      .map((item) => item.goldEdgeId),
+  );
+  const nodeTotals = new Map();
+
+  const addEdgeToNode = (nodeId, isCorrect) => {
+    if (!nodeTotals.has(nodeId)) {
+      nodeTotals.set(nodeId, { correctEdgeCount: 0, totalEdgeCount: 0 });
+    }
+    const total = nodeTotals.get(nodeId);
+    total.totalEdgeCount += 1;
+    if (isCorrect) total.correctEdgeCount += 1;
+  };
+
+  game.goldEdges.forEach((edge) => {
+    const isCorrect = correctGoldEdgeIds.has(edge.id);
+    addEdgeToNode(edge.source, isCorrect);
+    addEdgeToNode(edge.target, isCorrect);
+  });
+
+  return [...nodeTotals.entries()].map(([nodeId, total]) => ({
+    nodeId,
+    label: nodeLabel(game, nodeId),
+    type: game.nodes.find((node) => node.id === nodeId)?.type || "",
+    correctEdgeCount: total.correctEdgeCount,
+    totalEdgeCount: total.totalEdgeCount,
+    score: total.totalEdgeCount ? total.correctEdgeCount / total.totalEdgeCount : 0,
+  }));
+}
+
 function scoreProposal(store, gameId, teacherId, proposalId) {
   const game = requireGame(store, gameId);
   ensureTeacherForGame(store, game, teacherId);
@@ -971,6 +1004,7 @@ function scoreProposal(store, gameId, teacherId, proposalId) {
     scoredAt: nowIso(),
     scoredBy: teacherId,
   };
+  score.nodeScores = nodeScoresForScore(game, score);
   proposal.score = score;
   return getGameView(store, gameId, teacherId);
 }
