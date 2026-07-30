@@ -2548,3 +2548,5 @@ window.applyPuzzleProgress = applyPuzzleProgress;
 setSetupCollapsed(true);
 setOptionsCollapsed(true);
 renderGame(demoGame);
+// The board stays hidden behind the login landing page; don't run the clock yet.
+stopPuzzleTimer();
