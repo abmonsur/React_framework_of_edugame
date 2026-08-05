@@ -1251,7 +1251,85 @@ h2 {
 
 .puzzle-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(180px, 220px) minmax(0, 1fr) minmax(220px, 280px);
+  align-items: start;
+  gap: 14px;
+}
+
+.puzzle-board-area {
+  min-width: 0;
+}
+
+.puzzle-side-column {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  max-height: calc(min(760px, 72vh) + 32px);
+  min-width: 0;
+}
+
+.puzzle-column-list {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  max-height: min(760px, 72vh);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.puzzle-event-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(24, 32, 42, 0.08);
+}
+
+.puzzle-event-art {
+  display: grid;
+  place-items: center;
+  min-height: 92px;
+  overflow: hidden;
+  border: 1px solid #d2dbe8;
+  border-radius: 6px;
+  background: #dfe5ee;
+}
+
+.puzzle-event-art img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.puzzle-event-art span {
+  max-width: 14ch;
+  color: #445062;
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.puzzle-event-card-body {
+  display: grid;
+  gap: 4px;
+}
+
+.puzzle-event-card-body .piece-number {
+  margin-bottom: 0;
+}
+
+.puzzle-event-card-body strong {
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.puzzle-argument-column .argument-piece {
+  width: 100%;
 }
 
 .board-heading {
@@ -1328,8 +1406,8 @@ h2 {
 
 .puzzle-board-stage {
   position: relative;
-  min-width: 960px;
-  min-height: 960px;
+  min-width: 1280px;
+  min-height: 1280px;
 }
 
 .puzzle-board,
@@ -1434,12 +1512,12 @@ h2 {
   position: relative;
   z-index: 1;
   display: grid;
-  width: min(72%, 940px);
+  width: min(100%, 980px);
   grid-template-columns: minmax(0, 1fr);
-  justify-items: stretch;
+  justify-items: center;
   align-content: start;
   gap: 28px;
-  padding: 28px 0 var(--argument-bank-height, 220px) 28px;
+  padding: 28px;
 }
 
 .event-graph-cluster {
@@ -1460,6 +1538,10 @@ h2 {
 
 .event-action-node {
   gap: 6px;
+}
+
+.story-argument-graph .event-action-art {
+  display: none;
 }
 
 .movable-image-node {
@@ -1927,6 +2009,19 @@ h2 {
 
   .event-puzzle-card {
     grid-template-columns: 1fr;
+  }
+
+  .puzzle-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .puzzle-side-column {
+    max-height: none;
+  }
+
+  .puzzle-column-list {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    max-height: 300px;
   }
 
   .argument-graph {

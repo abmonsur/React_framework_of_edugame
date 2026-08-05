@@ -43,6 +43,8 @@ const els = {
   puzzleBoardViewport: document.querySelector("#puzzleBoardViewport"),
   puzzleBoardStage: document.querySelector("#puzzleBoardStage"),
   puzzleBoard: document.querySelector("#puzzleBoard"),
+  puzzleEventColumn: document.querySelector("#puzzleEventColumn"),
+  puzzleArgumentColumn: document.querySelector("#puzzleArgumentColumn"),
   puzzleZoomSlider: document.querySelector("#puzzleZoomSlider"),
   puzzleZoomValue: document.querySelector("#puzzleZoomValue"),
   zoomOutButton: document.querySelector("#zoomOutButton"),
@@ -60,9 +62,6 @@ const BOARD_ZOOM_MIN = 0.5;
 const BOARD_ZOOM_MAX = 2.4;
 const BOARD_ZOOM_STEP = 0.1;
 const BOARD_MIN_SIDE = 1280;
-const BOARD_ARGUMENT_ROW_GAP = 96;
-const BOARD_ARGUMENT_TOP_MARGIN = 24;
-const BOARD_ARGUMENT_BOTTOM_MARGIN = 36;
 const DISTRACTOR_OPTION_RATE = 0.2;
 const DEFAULT_SENTENCE_TRANSFORMER_MODEL = "sentence-transformers/all-MiniLM-L6-v2";
 const BROWSER_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
@@ -586,7 +585,7 @@ function syncPuzzleBoardStage() {
   const viewportWidth = els.puzzleBoardViewport.clientWidth;
   const viewportHeight = els.puzzleBoardViewport.clientHeight;
   const baseSide = Math.max(BOARD_MIN_SIDE, viewportWidth, viewportHeight);
-  const pieceBankHeight = storyPieceBankHeight(els.puzzleBoard.querySelectorAll(".argument-piece.board-piece").length);
+  const pieceBankHeight = 0;
 
   els.puzzleBoard.style.setProperty("--argument-bank-height", `${pieceBankHeight}px`);
   els.puzzleBoard.style.setProperty("--board-size", `${baseSide}px`);
@@ -720,14 +719,65 @@ function createStoryPuzzleCard() {
     ? []
     : [...args, ...createDistractorArguments(args)];
 
+  renderPuzzleSideColumns(events, puzzleOptions);
+
   const card = document.createElement("article");
   card.className = "story-puzzle-card";
-  card.append(createStoryArgumentGraph(events, args, puzzleOptions));
+  card.append(createStoryArgumentGraph(events, args));
   return card;
 }
 
 function renderOptions() {
   els.optionsList.innerHTML = "";
+}
+
+function renderPuzzleSideColumns(events, puzzleOptions) {
+  if (els.puzzleEventColumn) {
+    els.puzzleEventColumn.innerHTML = "";
+    alphabetizedEvents(events).forEach((event) => {
+      els.puzzleEventColumn.append(createPuzzleEventColumnCard(event));
+    });
+  }
+
+  if (els.puzzleArgumentColumn) {
+    els.puzzleArgumentColumn.innerHTML = "";
+    if (!state.puzzleRenderOptions.solutionMode) {
+      alphabetizedArguments(puzzleOptions).forEach((arg) => {
+        els.puzzleArgumentColumn.append(createArgumentPiece(arg));
+      });
+    }
+  }
+}
+
+function createPuzzleEventColumnCard(event) {
+  const scene = sceneForEvent(event);
+  const card = document.createElement("article");
+  card.className = "puzzle-event-card";
+  card.dataset.eventId = event.id;
+
+  const art = document.createElement("div");
+  art.className = "puzzle-event-art";
+  if (scene?.image_url) {
+    const img = document.createElement("img");
+    img.alt = scene.title;
+    img.src = scene.image_url;
+    art.append(img);
+  } else {
+    const placeholder = document.createElement("span");
+    placeholder.textContent = scene?.title || `Scene ${event.scene_index + 1}`;
+    art.append(placeholder);
+  }
+
+  const body = document.createElement("div");
+  body.className = "puzzle-event-card-body";
+  body.innerHTML = `
+    <span class="piece-number">Scene ${event.scene_index + 1} / Event ${event.order + 1}</span>
+    <span class="argument-node-role">Action</span>
+    <strong>${escapeHtml(event.trigger || "Not specified")}</strong>
+  `;
+
+  card.append(art, body);
+  return card;
 }
 
 function createEventPuzzleCard(event, hideMissing = true, showDescription = false) {
@@ -780,7 +830,7 @@ function createEventPuzzleCard(event, hideMissing = true, showDescription = fals
   return card;
 }
 
-function createStoryArgumentGraph(events, args, puzzleOptions = args) {
+function createStoryArgumentGraph(events, args) {
   const graph = document.createElement("div");
   graph.className = state.puzzleRenderOptions.solutionMode
     ? "argument-graph story-argument-graph solution-argument-graph"
@@ -795,18 +845,6 @@ function createStoryArgumentGraph(events, args, puzzleOptions = args) {
   alphabetizedEvents(events).forEach((event) => {
     clusterGrid.append(createStoryEventCluster(event, graph));
   });
-
-  if (!state.puzzleRenderOptions.solutionMode) {
-    const sortedPuzzleOptions = alphabetizedArguments(puzzleOptions);
-    sortedPuzzleOptions.forEach((arg, index) => {
-      const piece = createArgumentPiece(arg);
-      piece.classList.add("board-piece");
-      const position = initialStoryPiecePosition(index, sortedPuzzleOptions.length);
-      piece.style.left = position.left;
-      piece.style.top = position.top;
-      pieceLayer.append(piece);
-    });
-  }
 
   graph.append(clusterGrid, pieceLayer);
   return graph;
@@ -1484,34 +1522,6 @@ function initialBoardPiecePosition(index) {
   ][index % 5];
 }
 
-function initialStoryPiecePosition(index, total) {
-  const columns = storyPieceColumns(total);
-  const rows = Math.max(1, Math.ceil(total / columns));
-  const column = index % columns;
-  const row = Math.floor(index / columns);
-  const x = columns === 1 ? 42 : 5 + column * (73 / (columns - 1));
-  const bankHeight = storyPieceBankHeight(total);
-
-  return {
-    left: `${Math.round(x * 100) / 100}%`,
-    top: `calc(100% - ${bankHeight - BOARD_ARGUMENT_TOP_MARGIN - row * BOARD_ARGUMENT_ROW_GAP}px)`,
-  };
-}
-
-function storyPieceColumns(total) {
-  if (total <= 1) return 1;
-  return Math.min(6, Math.max(3, Math.ceil(Math.sqrt(total * 1.35))));
-}
-
-function storyPieceBankHeight(total) {
-  if (!total) return 220;
-  const rows = Math.max(1, Math.ceil(total / storyPieceColumns(total)));
-  return BOARD_ARGUMENT_TOP_MARGIN
-    + (rows - 1) * BOARD_ARGUMENT_ROW_GAP
-    + 78
-    + BOARD_ARGUMENT_BOTTOM_MARGIN;
-}
-
 function alphabetizedEvents(events) {
   return [...events].sort((a, b) => (
     alphaCompare(eventSortLabel(a), eventSortLabel(b))
@@ -1770,13 +1780,17 @@ function connectedPieceForTarget(target) {
 function connectedPieceForSlot(slot) {
   const connectedPieceId = slot.dataset.connectedPieceId;
   if (!connectedPieceId) return null;
-  return Array.from(els.puzzleBoard.querySelectorAll(".argument-piece"))
+  return allPuzzlePieces()
     .find((piece) => piece.dataset.argumentId === connectedPieceId) || null;
 }
 
 function connectedSlotsForPiece(piece) {
   return Array.from(els.puzzleBoard.querySelectorAll(".dropzone.connected"))
     .filter((slot) => slot.dataset.connectedPieceId === piece.dataset.argumentId);
+}
+
+function allPuzzlePieces() {
+  return Array.from(document.querySelectorAll("#puzzleBoard .argument-piece, #puzzleArgumentColumn .argument-piece"));
 }
 
 function startPieceMove(event, piece) {
@@ -2209,7 +2223,7 @@ function buildPuzzleProposalFromBoard() {
       .filter(Boolean)
       .map((piece) => piece.dataset.argumentId),
   );
-  const unplacedPieces = Array.from(els.puzzleBoard.querySelectorAll(".argument-piece"))
+  const unplacedPieces = allPuzzlePieces()
     .filter((piece) => !slottedPieceIds.has(piece.dataset.argumentId))
     .map((piece) => ({
       argumentId: piece.dataset.argumentId || "",
@@ -2263,7 +2277,7 @@ function exportPuzzleProgress() {
 function applyPuzzleProgress(progress) {
   if (!progress || typeof progress !== "object") return;
   const pieces = new Map(
-    Array.from(els.puzzleBoard.querySelectorAll(".argument-piece"))
+    allPuzzlePieces()
       .map((piece) => [piece.dataset.argumentId, piece]),
   );
   const graph = els.puzzleBoard.querySelector(".story-argument-graph");

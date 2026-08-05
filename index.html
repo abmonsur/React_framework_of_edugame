@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css?v=67">
+  <link rel="stylesheet" href="./styles.css?v=68">
 </head>
 <body class="pre-auth">
   <div class="local-build-banner">
-    LOCAL BUILD proposal-solution-v36 - Organized pannable puzzle board
+    LOCAL BUILD proposal-solution-v37 - External event and argument columns
   </div>
   <header class="app-header">
     <div>
@@ -37,7 +37,7 @@
         <h2 id="multiplayerTitle">Collaborative Graph Session</h2>
       </div>
       <div class="mp-session-actions">
-        <span id="mpBuildBadge" class="mp-badge">Build proposal-solution-v36</span>
+        <span id="mpBuildBadge" class="mp-badge">Build proposal-solution-v37</span>
         <span id="mpUserBadge" class="mp-badge">Not signed in</span>
         <button id="mpShowPuzzleButton" type="button" class="secondary" hidden>Show puzzle</button>
         <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
@@ -336,7 +336,12 @@
         </div>
 
         <div class="puzzle-layout">
-          <div>
+          <aside class="puzzle-side-column puzzle-event-column" aria-labelledby="puzzleEventColumnTitle">
+            <h3 id="puzzleEventColumnTitle" class="subhead">Events</h3>
+            <div id="puzzleEventColumn" class="puzzle-column-list"></div>
+          </aside>
+
+          <div class="puzzle-board-area">
             <div class="board-heading">
               <h3 id="puzzleBoardTitle" class="subhead">Whole Story Puzzle Board</h3>
               <div class="board-zoom-controls" aria-label="Puzzle board zoom controls">
@@ -353,6 +358,11 @@
               </div>
             </div>
           </div>
+
+          <aside class="puzzle-side-column puzzle-argument-column" aria-labelledby="puzzleArgumentColumnTitle">
+            <h3 id="puzzleArgumentColumnTitle" class="subhead">Arguments</h3>
+            <div id="puzzleArgumentColumn" class="puzzle-column-list"></div>
+          </aside>
         </div>
       </section>
 
@@ -376,7 +386,7 @@
     <button class="argument-piece" type="button"></button>
   </template>
 
-  <script src="./app.js?v=67"></script>
-  <script src="./multiplayer.js?v=67"></script>
+  <script src="./app.js?v=68"></script>
+  <script src="./multiplayer.js?v=68"></script>
 </body>
 </html>
