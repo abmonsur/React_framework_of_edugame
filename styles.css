@@ -64,6 +64,23 @@ button.secondary:focus-visible {
   color: #fff;
 }
 
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+button:disabled:hover,
+button:disabled:focus-visible {
+  color: #fff;
+  background: var(--accent);
+}
+
+button.secondary:disabled:hover,
+button.secondary:disabled:focus-visible {
+  color: var(--accent);
+  background: #fff;
+}
+
 .app-header {
   display: flex;
   justify-content: space-between;
@@ -1286,8 +1303,14 @@ h2 {
 }
 
 .puzzle-board-viewport {
-  max-height: min(760px, 72vh);
+  height: min(760px, 72vh);
+  min-height: min(560px, 70vh);
+  max-height: 760px;
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  touch-action: none;
+  cursor: grab;
   border: 1px solid #dfe5ee;
   border-radius: 8px;
   background:
@@ -1297,10 +1320,16 @@ h2 {
   background-size: 24px 24px;
 }
 
+.board-panning,
+.board-panning * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
 .puzzle-board-stage {
   position: relative;
-  min-width: 720px;
-  min-height: 420px;
+  min-width: 960px;
+  min-height: 960px;
 }
 
 .puzzle-board,
@@ -1313,6 +1342,11 @@ h2 {
   position: absolute;
   top: 0;
   left: 0;
+  width: var(--board-size, 960px);
+  min-width: var(--board-size, 960px);
+  height: var(--board-size, 960px);
+  min-height: var(--board-size, 960px);
+  grid-template-rows: minmax(0, 1fr);
   transform: scale(var(--board-zoom, 1));
   transform-origin: top left;
 }
@@ -1329,6 +1363,7 @@ h2 {
 
 .story-puzzle-card {
   min-width: 0;
+  height: 100%;
 }
 
 .event-puzzle-card .piece-art {
@@ -1379,6 +1414,7 @@ h2 {
 
 .story-argument-graph {
   display: block;
+  height: 100%;
   min-height: 760px;
   margin-top: 0;
 }
@@ -1398,10 +1434,12 @@ h2 {
   position: relative;
   z-index: 1;
   display: grid;
+  width: min(72%, 940px);
   grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
+  justify-items: stretch;
+  align-content: start;
   gap: 28px;
-  padding-bottom: 220px;
+  padding: 28px 0 var(--argument-bank-height, 220px) 28px;
 }
 
 .event-graph-cluster {
@@ -1611,6 +1649,15 @@ h2 {
   color: #263241;
   background: #fff;
   box-shadow: 0 8px 20px rgba(24, 32, 42, 0.08);
+}
+
+.puzzle-board-viewport .argument-node:not(.movable-image-node):not(.argument-piece) {
+  cursor: default;
+}
+
+.puzzle-board-viewport .argument-node.argument-target-node,
+.puzzle-board-viewport .argument-target-node .dropzone {
+  cursor: crosshair;
 }
 
 .action-node {

@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css?v=65">
+  <link rel="stylesheet" href="./styles.css?v=67">
 </head>
 <body class="pre-auth">
   <div class="local-build-banner">
-    LOCAL BUILD proposal-solution-v34 - Proposal click shows scored solution graph
+    LOCAL BUILD proposal-solution-v36 - Organized pannable puzzle board
   </div>
   <header class="app-header">
     <div>
@@ -37,7 +37,7 @@
         <h2 id="multiplayerTitle">Collaborative Graph Session</h2>
       </div>
       <div class="mp-session-actions">
-        <span id="mpBuildBadge" class="mp-badge">Build proposal-solution-v34</span>
+        <span id="mpBuildBadge" class="mp-badge">Build proposal-solution-v36</span>
         <span id="mpUserBadge" class="mp-badge">Not signed in</span>
         <button id="mpShowPuzzleButton" type="button" class="secondary" hidden>Show puzzle</button>
         <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
@@ -341,7 +341,7 @@
               <h3 id="puzzleBoardTitle" class="subhead">Whole Story Puzzle Board</h3>
               <div class="board-zoom-controls" aria-label="Puzzle board zoom controls">
                 <button id="zoomOutButton" class="secondary icon-button" type="button" aria-label="Zoom out">-</button>
-                <input id="puzzleZoomSlider" type="range" min="60" max="160" step="10" value="100" aria-label="Puzzle board zoom">
+                <input id="puzzleZoomSlider" type="range" min="50" max="240" step="10" value="100" aria-label="Puzzle board zoom">
                 <span id="puzzleZoomValue" class="zoom-value">100%</span>
                 <button id="zoomInButton" class="secondary icon-button" type="button" aria-label="Zoom in">+</button>
                 <button id="resetZoomButton" class="secondary" type="button">Reset</button>
@@ -376,7 +376,7 @@
     <button class="argument-piece" type="button"></button>
   </template>
 
-  <script src="./app.js?v=65"></script>
-  <script src="./multiplayer.js?v=65"></script>
+  <script src="./app.js?v=67"></script>
+  <script src="./multiplayer.js?v=67"></script>
 </body>
 </html>

@@ -10,11 +10,13 @@ const state = {
   activeDrag: null,
   activeConnector: null,
   activeImageDrag: null,
+  activeBoardPan: null,
   applyingProgress: false,
   puzzleRenderOptions: {
     solutionMode: false,
   },
   boardZoom: 1,
+  boardSide: 0,
   timerStartedAt: null,
   timerIntervalId: null,
   elapsedSeconds: 0,
@@ -54,9 +56,13 @@ const els = {
   template: document.querySelector("#argumentPieceTemplate"),
 };
 
-const BOARD_ZOOM_MIN = 0.6;
-const BOARD_ZOOM_MAX = 1.6;
+const BOARD_ZOOM_MIN = 0.5;
+const BOARD_ZOOM_MAX = 2.4;
 const BOARD_ZOOM_STEP = 0.1;
+const BOARD_MIN_SIDE = 1280;
+const BOARD_ARGUMENT_ROW_GAP = 96;
+const BOARD_ARGUMENT_TOP_MARGIN = 24;
+const BOARD_ARGUMENT_BOTTOM_MARGIN = 36;
 const DISTRACTOR_OPTION_RATE = 0.2;
 const DEFAULT_SENTENCE_TRANSFORMER_MODEL = "sentence-transformers/all-MiniLM-L6-v2";
 const BROWSER_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
@@ -540,44 +546,169 @@ function renderPuzzle() {
   applyPuzzleBoardZoom();
 
   state.activeDrag = null;
+  state.activeBoardPan = null;
   if (!state.puzzleRenderOptions.solutionMode) {
     enablePuzzlePieceMovement();
   }
   requestAnimationFrame(updateAllArgumentGraphs);
 }
 
-function setPuzzleBoardZoom(value) {
+function setPuzzleBoardZoom(value, options = {}) {
+  const focalPoint = puzzleViewportFocalPoint(options);
   const nextZoom = clamp(Number(value) || 1, BOARD_ZOOM_MIN, BOARD_ZOOM_MAX);
   state.boardZoom = Math.round(nextZoom * 100) / 100;
-  applyPuzzleBoardZoom();
+  applyPuzzleBoardZoom(focalPoint);
   requestAnimationFrame(updateAllArgumentGraphs);
 }
 
-function applyPuzzleBoardZoom() {
+function applyPuzzleBoardZoom(focalPoint = null) {
   if (!els.puzzleBoard) return;
   const zoomPercent = Math.round(state.boardZoom * 100);
   els.puzzleBoard.style.setProperty("--board-zoom", String(state.boardZoom));
-  if (els.puzzleZoomSlider) els.puzzleZoomSlider.value = String(zoomPercent);
+  if (els.puzzleZoomSlider) {
+    els.puzzleZoomSlider.min = String(Math.round(BOARD_ZOOM_MIN * 100));
+    els.puzzleZoomSlider.max = String(Math.round(BOARD_ZOOM_MAX * 100));
+    els.puzzleZoomSlider.value = String(zoomPercent);
+  }
   if (els.puzzleZoomValue) els.puzzleZoomValue.textContent = `${zoomPercent}%`;
+  if (els.zoomOutButton) els.zoomOutButton.disabled = state.boardZoom <= BOARD_ZOOM_MIN;
+  if (els.zoomInButton) els.zoomInButton.disabled = state.boardZoom >= BOARD_ZOOM_MAX;
   syncPuzzleBoardStage();
-  requestAnimationFrame(syncPuzzleBoardStage);
+  if (focalPoint) restorePuzzleViewportFocalPoint(focalPoint);
+  requestAnimationFrame(() => {
+    syncPuzzleBoardStage();
+    if (focalPoint) restorePuzzleViewportFocalPoint(focalPoint);
+  });
 }
 
 function syncPuzzleBoardStage() {
   if (!els.puzzleBoardViewport || !els.puzzleBoardStage || !els.puzzleBoard) return;
   const viewportWidth = els.puzzleBoardViewport.clientWidth;
-  const zoomOutCompensation = Math.min(state.boardZoom, 1);
-  const baseWidth = Math.max(720, viewportWidth / zoomOutCompensation);
-  els.puzzleBoard.style.width = `${baseWidth}px`;
-  els.puzzleBoard.style.minWidth = `${baseWidth}px`;
-  const baseHeight = Math.max(els.puzzleBoard.scrollHeight, els.puzzleBoard.offsetHeight);
-  els.puzzleBoardStage.style.width = `${baseWidth * state.boardZoom}px`;
-  els.puzzleBoardStage.style.height = `${baseHeight * state.boardZoom}px`;
+  const viewportHeight = els.puzzleBoardViewport.clientHeight;
+  const baseSide = Math.max(BOARD_MIN_SIDE, viewportWidth, viewportHeight);
+  const pieceBankHeight = storyPieceBankHeight(els.puzzleBoard.querySelectorAll(".argument-piece.board-piece").length);
+
+  els.puzzleBoard.style.setProperty("--argument-bank-height", `${pieceBankHeight}px`);
+  els.puzzleBoard.style.setProperty("--board-size", `${baseSide}px`);
+  els.puzzleBoard.style.width = `${baseSide}px`;
+  els.puzzleBoard.style.minWidth = `${baseSide}px`;
+  els.puzzleBoard.style.height = "auto";
+  els.puzzleBoard.style.minHeight = `${baseSide}px`;
+
+  const contentSide = Math.max(
+    baseSide,
+    els.puzzleBoard.scrollWidth,
+    els.puzzleBoard.scrollHeight,
+    els.puzzleBoard.offsetWidth,
+    els.puzzleBoard.offsetHeight,
+  );
+  const boardSide = Math.ceil(contentSide);
+  state.boardSide = boardSide;
+  els.puzzleBoard.style.setProperty("--board-size", `${boardSide}px`);
+  els.puzzleBoard.style.width = `${boardSide}px`;
+  els.puzzleBoard.style.minWidth = `${boardSide}px`;
+  els.puzzleBoard.style.height = `${boardSide}px`;
+  els.puzzleBoard.style.minHeight = `${boardSide}px`;
+  els.puzzleBoardStage.style.width = `${boardSide * state.boardZoom}px`;
+  els.puzzleBoardStage.style.height = `${boardSide * state.boardZoom}px`;
 }
 
 function syncPuzzleBoardLayout() {
   syncPuzzleBoardStage();
   updateAllArgumentGraphs();
+}
+
+function puzzleViewportFocalPoint(options = {}) {
+  if (!els.puzzleBoardViewport) return null;
+  const rect = els.puzzleBoardViewport.getBoundingClientRect();
+  const hasClientPoint = Number.isFinite(options.clientX)
+    && Number.isFinite(options.clientY)
+    && pointInRect(options.clientX, options.clientY, rect);
+  const offsetX = hasClientPoint ? options.clientX - rect.left : els.puzzleBoardViewport.clientWidth / 2;
+  const offsetY = hasClientPoint ? options.clientY - rect.top : els.puzzleBoardViewport.clientHeight / 2;
+
+  return {
+    boardX: (els.puzzleBoardViewport.scrollLeft + offsetX) / state.boardZoom,
+    boardY: (els.puzzleBoardViewport.scrollTop + offsetY) / state.boardZoom,
+    offsetX,
+    offsetY,
+  };
+}
+
+function restorePuzzleViewportFocalPoint(focalPoint) {
+  if (!els.puzzleBoardViewport || !focalPoint) return;
+  els.puzzleBoardViewport.scrollLeft = Math.max(0, (focalPoint.boardX * state.boardZoom) - focalPoint.offsetX);
+  els.puzzleBoardViewport.scrollTop = Math.max(0, (focalPoint.boardY * state.boardZoom) - focalPoint.offsetY);
+}
+
+function startBoardPan(event) {
+  if (event.button !== undefined && event.button !== 0) return;
+  if (state.activeDrag || state.activeConnector || state.activeImageDrag) return;
+  if (!isBoardPanStartTarget(event.target)) return;
+
+  event.preventDefault();
+  els.puzzleBoardViewport.setPointerCapture?.(event.pointerId);
+  state.activeBoardPan = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    startScrollLeft: els.puzzleBoardViewport.scrollLeft,
+    startScrollTop: els.puzzleBoardViewport.scrollTop,
+  };
+
+  document.body.classList.add("board-panning");
+  els.puzzleBoardViewport.addEventListener("pointermove", moveBoardPan);
+  els.puzzleBoardViewport.addEventListener("pointerup", finishBoardPan, { once: true });
+  els.puzzleBoardViewport.addEventListener("pointercancel", cancelBoardPan, { once: true });
+}
+
+function moveBoardPan(event) {
+  const pan = state.activeBoardPan;
+  if (!pan || event.pointerId !== pan.pointerId) return;
+
+  els.puzzleBoardViewport.scrollLeft = pan.startScrollLeft - (event.clientX - pan.startX);
+  els.puzzleBoardViewport.scrollTop = pan.startScrollTop - (event.clientY - pan.startY);
+}
+
+function finishBoardPan(event) {
+  if (!state.activeBoardPan || event.pointerId !== state.activeBoardPan.pointerId) return;
+  cleanupBoardPan(event.pointerId);
+}
+
+function cancelBoardPan(event) {
+  if (!state.activeBoardPan || event.pointerId !== state.activeBoardPan.pointerId) return;
+  cleanupBoardPan(event.pointerId);
+}
+
+function cleanupBoardPan(pointerId) {
+  els.puzzleBoardViewport.removeEventListener("pointermove", moveBoardPan);
+  els.puzzleBoardViewport.removeEventListener("pointerup", finishBoardPan);
+  els.puzzleBoardViewport.removeEventListener("pointercancel", cancelBoardPan);
+  try {
+    els.puzzleBoardViewport.releasePointerCapture?.(pointerId);
+  } catch {
+    // Pointer capture may already be released after a browser-level cancel.
+  }
+  document.body.classList.remove("board-panning");
+  state.activeBoardPan = null;
+}
+
+function isBoardPanStartTarget(target) {
+  if (!(target instanceof Element)) return false;
+  if (!target.closest("#puzzleBoardViewport")) return false;
+  return !target.closest([
+    "a",
+    "button",
+    "input",
+    "select",
+    "textarea",
+    ".argument-piece",
+    ".argument-node",
+    ".dropzone",
+    ".argument-edge-label",
+    ".argument-edge-line",
+    ".disconnect-connection-button",
+  ].join(", "));
 }
 
 function createStoryPuzzleCard() {
@@ -661,17 +792,18 @@ function createStoryArgumentGraph(events, args, puzzleOptions = args) {
   const pieceLayer = document.createElement("div");
   pieceLayer.className = "argument-piece-layer";
 
-  events.forEach((event) => {
+  alphabetizedEvents(events).forEach((event) => {
     clusterGrid.append(createStoryEventCluster(event, graph));
   });
 
   if (!state.puzzleRenderOptions.solutionMode) {
-    shuffled(puzzleOptions).forEach((arg, index) => {
+    const sortedPuzzleOptions = alphabetizedArguments(puzzleOptions);
+    sortedPuzzleOptions.forEach((arg, index) => {
       const piece = createArgumentPiece(arg);
       piece.classList.add("board-piece");
-      const position = initialStoryPiecePosition(index, puzzleOptions.length);
-      piece.style.left = `${position.x}%`;
-      piece.style.top = `${position.y}%`;
+      const position = initialStoryPiecePosition(index, sortedPuzzleOptions.length);
+      piece.style.left = position.left;
+      piece.style.top = position.top;
       pieceLayer.append(piece);
     });
   }
@@ -1353,14 +1485,59 @@ function initialBoardPiecePosition(index) {
 }
 
 function initialStoryPiecePosition(index, total) {
-  const columns = Math.min(6, Math.max(3, Math.ceil(Math.sqrt(total))));
+  const columns = storyPieceColumns(total);
+  const rows = Math.max(1, Math.ceil(total / columns));
   const column = index % columns;
   const row = Math.floor(index / columns);
-  const rowOffset = column % 2 === 0 ? 0 : 3;
+  const x = columns === 1 ? 42 : 5 + column * (73 / (columns - 1));
+  const bankHeight = storyPieceBankHeight(total);
+
   return {
-    x: 4 + column * (90 / columns),
-    y: 74 + (row % 4) * 6 + rowOffset,
+    left: `${Math.round(x * 100) / 100}%`,
+    top: `calc(100% - ${bankHeight - BOARD_ARGUMENT_TOP_MARGIN - row * BOARD_ARGUMENT_ROW_GAP}px)`,
   };
+}
+
+function storyPieceColumns(total) {
+  if (total <= 1) return 1;
+  return Math.min(6, Math.max(3, Math.ceil(Math.sqrt(total * 1.35))));
+}
+
+function storyPieceBankHeight(total) {
+  if (!total) return 220;
+  const rows = Math.max(1, Math.ceil(total / storyPieceColumns(total)));
+  return BOARD_ARGUMENT_TOP_MARGIN
+    + (rows - 1) * BOARD_ARGUMENT_ROW_GAP
+    + 78
+    + BOARD_ARGUMENT_BOTTOM_MARGIN;
+}
+
+function alphabetizedEvents(events) {
+  return [...events].sort((a, b) => (
+    alphaCompare(eventSortLabel(a), eventSortLabel(b))
+    || (a.order - b.order)
+    || String(a.id || "").localeCompare(String(b.id || ""))
+  ));
+}
+
+function eventSortLabel(event) {
+  return `${event.trigger || ""} ${event.description || ""}`.trim();
+}
+
+function alphabetizedArguments(args) {
+  return [...args].sort((a, b) => (
+    alphaCompare(a.value, b.value)
+    || alphaCompare(a.label, b.label)
+    || alphaCompare(eventSortLabel(eventById(a.eventId) || {}), eventSortLabel(eventById(b.eventId) || {}))
+    || alphaCompare(a.id, b.id)
+  ));
+}
+
+function alphaCompare(a, b) {
+  return String(a || "").localeCompare(String(b || ""), undefined, {
+    sensitivity: "base",
+    numeric: true,
+  });
 }
 
 function enablePuzzlePieceMovement() {
@@ -2519,6 +2696,16 @@ els.resetZoomButton.addEventListener("click", () => {
 els.puzzleZoomSlider.addEventListener("input", () => {
   setPuzzleBoardZoom(Number(els.puzzleZoomSlider.value) / 100);
 });
+els.puzzleBoardViewport.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+  const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
+  setPuzzleBoardZoom(state.boardZoom * zoomFactor, {
+    clientX: event.clientX,
+    clientY: event.clientY,
+  });
+}, { passive: false });
+els.puzzleBoardViewport.addEventListener("pointerdown", startBoardPan);
 
 document.querySelectorAll(".mode-tab").forEach((button) => {
   button.addEventListener("click", () => {

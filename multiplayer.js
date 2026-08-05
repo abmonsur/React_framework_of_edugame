@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const CLIENT_BUILD_ID = "proposal-solution-v34";
+  const CLIENT_BUILD_ID = "proposal-solution-v36";
   const LOCAL_STORE_KEY = "mpLocalStoreV1";
 
   const PHASE_LABELS = {
