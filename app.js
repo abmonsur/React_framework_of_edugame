@@ -10,6 +10,7 @@ const state = {
   activeDrag: null,
   activeConnector: null,
   activeImageDrag: null,
+  activeEventDrag: null,
   activeBoardPan: null,
   applyingProgress: false,
   puzzleRenderOptions: {
@@ -545,6 +546,7 @@ function renderPuzzle() {
   applyPuzzleBoardZoom();
 
   state.activeDrag = null;
+  state.activeEventDrag = null;
   state.activeBoardPan = null;
   if (!state.puzzleRenderOptions.solutionMode) {
     enablePuzzlePieceMovement();
@@ -701,6 +703,7 @@ function isBoardPanStartTarget(target) {
     "input",
     "select",
     "textarea",
+    ".puzzle-event-card",
     ".argument-piece",
     ".argument-node",
     ".dropzone",
@@ -754,6 +757,11 @@ function createPuzzleEventColumnCard(event) {
   const card = document.createElement("article");
   card.className = "puzzle-event-card";
   card.dataset.eventId = event.id;
+  if (!state.puzzleRenderOptions.solutionMode) {
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `Place event ${event.trigger || "Not specified"} on the puzzle board`);
+  }
 
   const art = document.createElement("div");
   art.className = "puzzle-event-art";
@@ -842,9 +850,11 @@ function createStoryArgumentGraph(events, args) {
   const pieceLayer = document.createElement("div");
   pieceLayer.className = "argument-piece-layer";
 
-  alphabetizedEvents(events).forEach((event) => {
-    clusterGrid.append(createStoryEventCluster(event, graph));
-  });
+  if (state.puzzleRenderOptions.solutionMode) {
+    alphabetizedEvents(events).forEach((event) => {
+      clusterGrid.append(createStoryEventCluster(event, graph));
+    });
+  }
 
   graph.append(clusterGrid, pieceLayer);
   return graph;
@@ -892,6 +902,7 @@ function createStoryEventCluster(event, graph) {
       const edgeLabel = document.createElement("span");
       edgeLabel.className = `argument-edge-label ${arg.role}-edge-label`;
       edgeLabel.dataset.edgeId = arg.id;
+      edgeLabel.dataset.eventId = event.id;
       edgeLabel.textContent = relationLabel(arg.role);
       if (!solutionMode) {
         edgeLabel.tabIndex = 0;
@@ -904,6 +915,7 @@ function createStoryEventCluster(event, graph) {
       disconnectButton.type = "button";
       disconnectButton.hidden = true;
       disconnectButton.dataset.argumentId = arg.id;
+      disconnectButton.dataset.eventId = event.id;
       disconnectButton.setAttribute("aria-label", `Disconnect ${arg.label}`);
       disconnectButton.addEventListener("click", () => {
         const slot = node.querySelector(".dropzone");
@@ -1551,30 +1563,49 @@ function alphaCompare(a, b) {
 }
 
 function enablePuzzlePieceMovement() {
-  document.querySelectorAll(".argument-piece").forEach((piece) => {
-    piece.addEventListener("pointerdown", (event) => startPieceMove(event, piece));
-  });
+  document.querySelectorAll(".argument-piece").forEach(enableArgumentPiece);
+  document.querySelectorAll(".puzzle-event-card").forEach(enablePuzzleEventCard);
+  document.querySelectorAll(".story-argument-graph .event-graph-cluster").forEach(enableStoryEventClusterInteractions);
+}
 
-  document.querySelectorAll(".story-argument-graph .movable-image-node").forEach((node) => {
+function enableArgumentPiece(piece) {
+  piece.addEventListener("pointerdown", (event) => startPieceMove(event, piece));
+}
+
+function enablePuzzleEventCard(card) {
+  card.addEventListener("pointerdown", (event) => startEventMove(event, card));
+}
+
+function enableStoryEventClusterInteractions(cluster) {
+  const graph = cluster.closest(".story-argument-graph");
+  const event = eventById(cluster.dataset.eventId);
+  const argumentIds = new Set(
+    event ? eventArguments(event)
+      .filter((arg) => arg.role !== "action")
+      .map((arg) => arg.id) : [],
+  );
+
+  cluster.querySelectorAll(".movable-image-node").forEach((node) => {
     node.addEventListener("pointerdown", (event) => startImageBoxMove(event, node));
   });
 
-  document.querySelectorAll(".story-argument-graph .argument-edge-label[data-edge-id]").forEach((label) => {
+  graph?.querySelectorAll(`.argument-edge-label[data-event-id="${cssEscape(cluster.dataset.eventId || "")}"]`).forEach((label) => {
     label.addEventListener("pointerdown", (event) => startConnectorDrag(event, label.dataset.edgeId));
   });
 
-  document.querySelectorAll(".story-argument-graph .argument-edge-line[data-edge-id]").forEach((path) => {
+  graph?.querySelectorAll(".argument-edge-line[data-edge-id]").forEach((path) => {
+    if (!argumentIds.has(path.dataset.edgeId)) return;
     path.addEventListener("pointerdown", (event) => startConnectorDrag(event, path.dataset.edgeId));
   });
 
-  document.querySelectorAll(".story-argument-graph .argument-target-node[data-argument-id]").forEach((target) => {
+  cluster.querySelectorAll(".argument-target-node[data-argument-id]").forEach((target) => {
     target.addEventListener("pointerdown", (event) => {
       if (event.target.closest(".argument-piece")) return;
       startConnectorDrag(event, target.dataset.argumentId);
     });
   });
 
-  document.querySelectorAll(".dropzone").forEach((slot) => {
+  cluster.querySelectorAll(".dropzone").forEach((slot) => {
     slot.addEventListener("keydown", (event) => {
       if (event.target !== slot) return;
       if (event.key !== "Enter" && event.key !== " ") return;
@@ -1791,6 +1822,154 @@ function connectedSlotsForPiece(piece) {
 
 function allPuzzlePieces() {
   return Array.from(document.querySelectorAll("#puzzleBoard .argument-piece, #puzzleArgumentColumn .argument-piece"));
+}
+
+function startEventMove(event, card) {
+  if (event.button !== undefined && event.button !== 0) return;
+  if (state.puzzleRenderOptions.solutionMode) return;
+  event.preventDefault();
+
+  const originParent = card.parentElement;
+  const originNextSibling = card.nextSibling;
+  const rect = card.getBoundingClientRect();
+  const placeholder = document.createElement("div");
+  placeholder.className = "puzzle-event-placeholder";
+  placeholder.style.height = `${rect.height}px`;
+  originParent.insertBefore(placeholder, originNextSibling);
+
+  card.classList.add("moving");
+  card.style.position = "fixed";
+  card.style.left = `${rect.left}px`;
+  card.style.top = `${rect.top}px`;
+  card.style.width = `${rect.width}px`;
+  card.style.zIndex = "50";
+  card.style.pointerEvents = "none";
+  document.body.append(card);
+
+  state.activeEventDrag = {
+    card,
+    placeholder,
+    originParent,
+    originNextSibling,
+    offsetX: event.clientX - rect.left,
+    offsetY: event.clientY - rect.top,
+    placed: false,
+  };
+
+  document.addEventListener("pointermove", moveEventCard);
+  document.addEventListener("pointerup", finishEventMove, { once: true });
+  document.addEventListener("pointercancel", cancelEventMove, { once: true });
+}
+
+function moveEventCard(event) {
+  const drag = state.activeEventDrag;
+  if (!drag) return;
+
+  drag.card.style.left = `${event.clientX - drag.offsetX}px`;
+  drag.card.style.top = `${event.clientY - drag.offsetY}px`;
+}
+
+function finishEventMove(event) {
+  const drag = state.activeEventDrag;
+  if (!drag) return;
+
+  document.removeEventListener("pointermove", moveEventCard);
+  document.removeEventListener("pointercancel", cancelEventMove);
+
+  const graph = storyBoardGraphFromPoint(event.clientX, event.clientY);
+  if (graph) {
+    drag.placed = placeEventOnBoard(
+      drag.card,
+      graph,
+      event.clientX - drag.offsetX,
+      event.clientY - drag.offsetY,
+    );
+  }
+
+  if (!drag.placed) restoreEventToOrigin(drag);
+  cleanupActiveEventMove();
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function cancelEventMove() {
+  const drag = state.activeEventDrag;
+  if (!drag) return;
+
+  document.removeEventListener("pointermove", moveEventCard);
+  document.removeEventListener("pointerup", finishEventMove);
+  restoreEventToOrigin(drag);
+  cleanupActiveEventMove();
+  requestAnimationFrame(updateAllArgumentGraphs);
+}
+
+function placeEventOnBoard(card, graph, viewportLeft, viewportTop) {
+  const event = eventById(card.dataset.eventId);
+  if (!event) return false;
+
+  const cluster = createPlacedEventCluster(event, graph);
+  const graphScale = argumentGraphScale(graph);
+  const graphRect = graph.getBoundingClientRect();
+  const clusterRect = cluster.getBoundingClientRect();
+  const left = clamp(
+    (viewportLeft - graphRect.left) / graphScale,
+    8,
+    (graphRect.width - clusterRect.width) / graphScale - 8,
+  );
+  const top = clamp(
+    (viewportTop - graphRect.top) / graphScale,
+    8,
+    (graphRect.height - clusterRect.height) / graphScale - 8,
+  );
+
+  setEventClusterBoardPosition(cluster, `${left}px`, `${top}px`);
+  card.remove();
+  notifyPuzzleProgressChanged();
+  return true;
+}
+
+function createPlacedEventCluster(event, graph) {
+  const existing = graph.querySelector(`.event-graph-cluster[data-event-id="${cssEscape(event.id)}"]`);
+  if (existing) return existing;
+
+  const cluster = createStoryEventCluster(event, graph);
+  cluster.classList.add("board-event-cluster");
+  setEventClusterBoardPosition(cluster, "8px", "8px");
+  const pieceLayer = graph.querySelector(".argument-piece-layer");
+  graph.insertBefore(cluster, pieceLayer || null);
+  enableStoryEventClusterInteractions(cluster);
+  removeEventColumnCard(event.id);
+  return cluster;
+}
+
+function setEventClusterBoardPosition(cluster, left, top) {
+  cluster.style.left = left;
+  cluster.style.top = top;
+}
+
+function removeEventColumnCard(eventId) {
+  els.puzzleEventColumn
+    ?.querySelector(`.puzzle-event-card[data-event-id="${cssEscape(eventId)}"]`)
+    ?.remove();
+}
+
+function restoreEventToOrigin(drag) {
+  if (drag.originNextSibling?.parentElement === drag.originParent) {
+    drag.originParent.insertBefore(drag.card, drag.originNextSibling);
+  } else {
+    drag.originParent.append(drag.card);
+  }
+}
+
+function cleanupActiveEventMove() {
+  const drag = state.activeEventDrag;
+  if (!drag) return;
+
+  drag.placeholder.remove();
+  if (!drag.placed) {
+    drag.card.classList.remove("moving");
+    drag.card.removeAttribute("style");
+  }
+  state.activeEventDrag = null;
 }
 
 function startPieceMove(event, piece) {
@@ -2267,8 +2446,17 @@ function exportPuzzleProgress() {
     }))
     .filter((piece) => piece.pieceId);
 
+  const placedEvents = Array.from(els.puzzleBoard.querySelectorAll(".event-graph-cluster.board-event-cluster"))
+    .map((cluster) => ({
+      eventId: cluster.dataset.eventId || "",
+      left: cluster.style.left || "",
+      top: cluster.style.top || "",
+    }))
+    .filter((event) => event.eventId);
+
   return {
-    version: 1,
+    version: 2,
+    placedEvents,
     slots,
     loosePieces,
   };
@@ -2285,6 +2473,18 @@ function applyPuzzleProgress(progress) {
 
   state.applyingProgress = true;
   try {
+    progressPlacedEvents(progress).forEach((entry, index) => {
+      const event = eventById(entry.eventId);
+      if (!event || !graph) return;
+      const cluster = createPlacedEventCluster(event, graph);
+      const fallback = initialEventClusterPosition(index);
+      setEventClusterBoardPosition(
+        cluster,
+        entry.left || fallback.left,
+        entry.top || fallback.top,
+      );
+    });
+
     (progress.slots || []).forEach((entry) => {
       const slot = dropzoneForArgument(entry.slotId);
       const piece = pieces.get(entry.pieceId);
@@ -2311,6 +2511,36 @@ function applyPuzzleProgress(progress) {
   } finally {
     state.applyingProgress = false;
   }
+}
+
+function progressPlacedEvents(progress) {
+  if (Array.isArray(progress.placedEvents) && progress.placedEvents.length) {
+    return progress.placedEvents.map((entry) => ({
+      eventId: String(entry.eventId || "").trim(),
+      left: String(entry.left || "").trim(),
+      top: String(entry.top || "").trim(),
+    })).filter((entry) => entry.eventId);
+  }
+
+  const eventIds = [];
+  (progress.slots || []).forEach((entry) => {
+    const eventId = argumentById(entry.slotId)?.eventId;
+    if (eventId && !eventIds.includes(eventId)) eventIds.push(eventId);
+  });
+
+  return eventIds.map((eventId, index) => ({
+    eventId,
+    ...initialEventClusterPosition(index),
+  }));
+}
+
+function initialEventClusterPosition(index) {
+  const column = index % 2;
+  const row = Math.floor(index / 2);
+  return {
+    left: `${32 + column * 480}px`,
+    top: `${32 + row * 360}px`,
+  };
 }
 
 function notifyPuzzleProgressChanged() {

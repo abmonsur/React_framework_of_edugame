@@ -781,8 +781,16 @@ function normalizePuzzleProgress(input = {}) {
   const progress = input.progress && typeof input.progress === "object" ? input.progress : input;
   const slots = Array.isArray(progress.slots) ? progress.slots : [];
   const loosePieces = Array.isArray(progress.loosePieces) ? progress.loosePieces : [];
+  const placedEvents = Array.isArray(progress.placedEvents) ? progress.placedEvents : [];
   return {
     version: Number(progress.version) || 1,
+    placedEvents: placedEvents
+      .map((event) => ({
+        eventId: String(event.eventId || "").trim(),
+        left: String(event.left || "").trim(),
+        top: String(event.top || "").trim(),
+      }))
+      .filter((event) => event.eventId),
     slots: slots
       .map((slot) => ({
         slotId: String(slot.slotId || "").trim(),

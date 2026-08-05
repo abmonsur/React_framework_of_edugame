@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const CLIENT_BUILD_ID = "proposal-solution-v37";
+  const CLIENT_BUILD_ID = "proposal-solution-v38";
   const LOCAL_STORE_KEY = "mpLocalStoreV1";
 
   const PHASE_LABELS = {
@@ -1671,6 +1671,13 @@
     const progress = input.progress && typeof input.progress === "object" ? input.progress : input;
     return {
       version: Number(progress.version) || 1,
+      placedEvents: (Array.isArray(progress.placedEvents) ? progress.placedEvents : [])
+        .map((event) => ({
+          eventId: String(event.eventId || "").trim(),
+          left: String(event.left || "").trim(),
+          top: String(event.top || "").trim(),
+        }))
+        .filter((event) => event.eventId),
       slots: (Array.isArray(progress.slots) ? progress.slots : [])
         .map((slot) => ({
           slotId: String(slot.slotId || "").trim(),

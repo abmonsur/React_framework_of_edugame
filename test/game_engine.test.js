@@ -569,6 +569,7 @@ test("stage 9 puzzle progress: each teacher and student has saved board progress
 
   const teacherProgress = engine.savePuzzleProgress(store, created.id, teacher.id, {
     progress: {
+      placedEvents: [{ eventId: "planting", left: "32px", top: "48px" }],
       slots: [{ slotId: "planting:agent", pieceId: "planting:patient" }],
       loosePieces: [{ pieceId: "planting:location", left: "24px", top: "70px" }],
     },
@@ -581,6 +582,8 @@ test("stage 9 puzzle progress: each teacher and student has saved board progress
   });
 
   assert.equal(teacherProgress.slots[0].pieceId, "planting:patient");
+  assert.equal(teacherProgress.placedEvents[0].eventId, "planting");
+  assert.equal(teacherProgress.placedEvents[0].left, "32px");
   assert.equal(studentProgress.slots[0].pieceId, "planting:agent");
   assert.equal(engine.getPuzzleProgress(store, created.id, teacher.id).slots[0].slotId, "planting:agent");
   assert.equal(engine.getPuzzleProgress(store, created.id, student.id).slots[0].slotId, "planting:patient");
