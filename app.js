@@ -62,7 +62,7 @@ const els = {
 const BOARD_ZOOM_MIN = 0.5;
 const BOARD_ZOOM_MAX = 2.4;
 const BOARD_ZOOM_STEP = 0.1;
-const BOARD_MIN_SIDE = 1280;
+const BOARD_MIN_SIDE = 1920;
 const DISTRACTOR_OPTION_RATE = 0.2;
 const DEFAULT_SENTENCE_TRANSFORMER_MODEL = "sentence-transformers/all-MiniLM-L6-v2";
 const BROWSER_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
@@ -586,7 +586,8 @@ function syncPuzzleBoardStage() {
   if (!els.puzzleBoardViewport || !els.puzzleBoardStage || !els.puzzleBoard) return;
   const viewportWidth = els.puzzleBoardViewport.clientWidth;
   const viewportHeight = els.puzzleBoardViewport.clientHeight;
-  const baseSide = Math.max(BOARD_MIN_SIDE, viewportWidth, viewportHeight);
+  const zoom = Number(state.boardZoom) || 1;
+  const baseSide = Math.max(BOARD_MIN_SIDE, viewportWidth / zoom, viewportHeight / zoom);
   const pieceBankHeight = 0;
 
   els.puzzleBoard.style.setProperty("--argument-bank-height", `${pieceBankHeight}px`);
@@ -610,8 +611,8 @@ function syncPuzzleBoardStage() {
   els.puzzleBoard.style.minWidth = `${boardSide}px`;
   els.puzzleBoard.style.height = `${boardSide}px`;
   els.puzzleBoard.style.minHeight = `${boardSide}px`;
-  els.puzzleBoardStage.style.width = `${boardSide * state.boardZoom}px`;
-  els.puzzleBoardStage.style.height = `${boardSide * state.boardZoom}px`;
+  els.puzzleBoardStage.style.width = `${boardSide * zoom}px`;
+  els.puzzleBoardStage.style.height = `${boardSide * zoom}px`;
 }
 
 function syncPuzzleBoardLayout() {

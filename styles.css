@@ -1418,8 +1418,8 @@ h2 {
 
 .puzzle-board-stage {
   position: relative;
-  min-width: 1280px;
-  min-height: 1280px;
+  width: 1920px;
+  height: 1920px;
 }
 
 .puzzle-board,
@@ -1432,10 +1432,10 @@ h2 {
   position: absolute;
   top: 0;
   left: 0;
-  width: var(--board-size, 960px);
-  min-width: var(--board-size, 960px);
-  height: var(--board-size, 960px);
-  min-height: var(--board-size, 960px);
+  width: var(--board-size, 1920px);
+  min-width: var(--board-size, 1920px);
+  height: var(--board-size, 1920px);
+  min-height: var(--board-size, 1920px);
   grid-template-rows: minmax(0, 1fr);
   transform: scale(var(--board-zoom, 1));
   transform-origin: top left;
