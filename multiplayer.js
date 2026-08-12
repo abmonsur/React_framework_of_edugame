@@ -3164,18 +3164,10 @@
     });
 
     const defs = createSvgElement("defs");
-    const markerId = `solution-arrow-${String(proposal.id || "proposal").replace(/[^a-zA-Z0-9_-]/g, "")}`;
-    const marker = createSvgElement("marker", {
-      id: markerId,
-      viewBox: "0 0 10 10",
-      refX: "8",
-      refY: "5",
-      markerWidth: "6",
-      markerHeight: "6",
-      orient: "auto-start-reverse",
-    });
-    marker.append(createSvgElement("path", { d: "M 0 0 L 10 5 L 0 10 z" }));
-    defs.append(marker);
+    const markerBaseId = `solution-arrow-${String(proposal.id || "proposal").replace(/[^a-zA-Z0-9_-]/g, "")}`;
+    appendSvgArrowMarker(defs, `${markerBaseId}-neutral`, "#315b7b", "auto-start-reverse");
+    appendSvgArrowMarker(defs, `${markerBaseId}-correct`, "#126d32", "auto-start-reverse");
+    appendSvgArrowMarker(defs, `${markerBaseId}-incorrect`, "#b42318", "auto-start-reverse");
     svg.append(defs);
 
     const sourcePoints = graphNodePoints(sourceIds, 122, height);
@@ -3186,16 +3178,26 @@
       const target = targetPoints.get(edge.target);
       if (!source || !target) return;
       const status = edgeStatusByGoldId.get(edge.id) || "missing";
+      const statusClass = scoreStatusClass(status);
+      const markerKey = statusClass || "neutral";
       const midY = (source.y + target.y) / 2;
       svg.append(createSvgElement("path", {
-        class: `mp-solution-graph-edge ${status}`,
+        class: `mp-solution-graph-edge ${status} ${statusClass}`,
         d: `M ${source.x + 82} ${source.y} C 306 ${source.y}, 414 ${target.y}, ${target.x - 82} ${target.y}`,
-        "marker-end": `url(#${markerId})`,
+        "marker-end": `url(#${markerBaseId}-${markerKey})`,
       }));
 
       const labelGroup = createSvgElement("g", { class: "mp-proposal-graph-label" });
-      labelGroup.append(createSvgElement("rect", { x: 304, y: midY - 19, width: 112, height: 30, rx: 6 }));
-      appendSvgLabel(labelGroup, edge.label, 360, midY - 2, { maxChars: 16, maxLines: 1 });
+      labelGroup.append(createSvgElement("rect", { x: 290, y: midY - 25, width: 140, height: 46, rx: 6 }));
+      appendSvgLabel(labelGroup, edge.label, 360, midY - 8, { maxChars: 18, maxLines: 1 });
+      const statusText = createSvgElement("text", {
+        x: 360,
+        y: midY + 12,
+        class: `mp-edge-score-label ${statusClass}`,
+        "text-anchor": "middle",
+      });
+      statusText.textContent = scoreStatusLabel(status);
+      labelGroup.append(statusText);
       svg.append(labelGroup);
     });
 
@@ -3324,6 +3326,58 @@
     const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
     Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value)));
     return node;
+  }
+
+  function appendSvgArrowMarker(defs, id, fill, orient = "auto") {
+    const marker = createSvgElement("marker", {
+      id,
+      viewBox: "0 0 10 10",
+      refX: "8",
+      refY: "5",
+      markerWidth: "6",
+      markerHeight: "6",
+      orient,
+    });
+    marker.append(createSvgElement("path", {
+      d: "M 0 0 L 10 5 L 0 10 z",
+      fill,
+    }));
+    defs.append(marker);
+  }
+
+  function scoreStatusClass(status) {
+    if (!status) return "";
+    return status === "correct" ? "correct" : "incorrect";
+  }
+
+  function scoreStatusLabel(status) {
+    return {
+      correct: "Correct",
+      reversed: "Incorrect direction",
+      wrongly_labeled: "Incorrect label",
+      incorrect: "Incorrect",
+      missing: "Missing",
+    }[status] || "";
+  }
+
+  function graphScoreForPhase() {
+    const phase = state.game?.phase;
+    if (phase === "final_results") {
+      return state.game.finalResults?.finalGraphAccuracy || state.game.scoring?.final || null;
+    }
+    if (["scoring_discussion", "corrections"].includes(phase)) {
+      return state.game.scoring?.phase2 || null;
+    }
+    return null;
+  }
+
+  function scoreStatusByEdgeId(score) {
+    const statuses = new Map();
+    (score?.edgeAnalyses || []).forEach((analysis) => {
+      if (!analysis.edge?.id) return;
+      statuses.set(analysis.edge.id, analysis.status || "incorrect");
+    });
+    return statuses;
   }
 
   function wrappedLabel(value, maxChars = 18, maxLines = 2) {
@@ -3487,9 +3541,7 @@
     els.scoringPanel.hidden = !show;
     if (!show) return;
 
-    const score = phase === "final_results"
-      ? state.game.finalResults?.finalGraphAccuracy || state.game.scoring.final
-      : state.game.scoring.phase2;
+    const score = graphScoreForPhase();
     els.scoringSummary.innerHTML = score ? [
       stat("Precision", score.precision),
       stat("Recall", score.recall),
@@ -3641,10 +3693,7 @@
       return;
     }
 
-    const statusByEdgeId = new Map(
-      (state.game.scoring?.phase2?.edgeAnalyses || [])
-        .map((analysis) => [analysis.edge.id, analysis.status]),
-    );
+    const statusByEdgeId = scoreStatusByEdgeId(graphScoreForPhase());
 
     // Cluster nodes by event (ids look like "event-3:agent"); each cluster
     // shows the action node with its argument nodes in a row beneath it, and
@@ -3899,13 +3948,12 @@
     const width = Math.max(canvas.scrollWidth, canvasRect.width);
     const height = Math.max(canvas.scrollHeight, canvasRect.height);
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    svg.innerHTML = `
-      <defs>
-        <marker id="mpArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#617189"></path>
-        </marker>
-      </defs>
-    `;
+    svg.innerHTML = "";
+    const defs = createSvgElement("defs");
+    appendSvgArrowMarker(defs, "mpArrow-neutral", "#617189");
+    appendSvgArrowMarker(defs, "mpArrow-correct", "#126d32");
+    appendSvgArrowMarker(defs, "mpArrow-incorrect", "#b42318");
+    svg.append(defs);
 
     edges.forEach((edge) => {
       const source = canvas.querySelector(`[data-node-id="${cssEscape(edge.source)}"]`);
@@ -3936,9 +3984,11 @@
       };
       const curveOffset = Math.min(44, Math.abs(dx) * 0.14);
       const status = statusByEdgeId.get(edge.id) || "";
+      const statusClass = scoreStatusClass(status);
+      const markerKey = statusClass || "neutral";
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("class", `mp-edge-line ${status}`);
-      path.setAttribute("marker-end", "url(#mpArrow)");
+      path.setAttribute("class", `mp-edge-line ${status} ${statusClass}`);
+      path.setAttribute("marker-end", `url(#mpArrow-${markerKey})`);
       path.setAttribute(
         "d",
         `M ${lineStart.x} ${lineStart.y} C ${lineStart.x + dx * 0.35} ${lineStart.y - curveOffset}, ${lineEnd.x - dx * 0.35} ${lineEnd.y - curveOffset}, ${lineEnd.x} ${lineEnd.y}`,
@@ -3951,6 +4001,16 @@
       label.setAttribute("y", String(((lineStart.y + lineEnd.y) / 2) - curveOffset - 4));
       label.textContent = edge.label;
       svg.append(label);
+
+      const statusLabel = scoreStatusLabel(status);
+      if (statusLabel) {
+        const scoreLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        scoreLabel.setAttribute("class", `mp-edge-score-label ${statusClass}`);
+        scoreLabel.setAttribute("x", String((lineStart.x + lineEnd.x) / 2));
+        scoreLabel.setAttribute("y", String(((lineStart.y + lineEnd.y) / 2) - curveOffset + 12));
+        scoreLabel.textContent = statusLabel;
+        svg.append(scoreLabel);
+      }
     });
   }
 

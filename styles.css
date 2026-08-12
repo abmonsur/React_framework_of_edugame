@@ -9,6 +9,7 @@
   --accent-strong: #084d3f;
   --warn: #a6401b;
   --good: #126d32;
+  --bad: #b42318;
   --shadow: 0 18px 45px rgba(24, 32, 42, 0.1);
 }
 
@@ -847,18 +848,11 @@ h2 {
 }
 
 .mp-solution-graph-edge.reversed,
-.mp-solution-graph-edge.wrongly_labeled {
-  stroke: #b88720;
-}
-
+.mp-solution-graph-edge.wrongly_labeled,
 .mp-solution-graph-edge.incorrect,
 .mp-solution-graph-edge.missing {
-  stroke: #b54708;
+  stroke: var(--bad);
   stroke-dasharray: 8 6;
-}
-
-.mp-solution-review marker path {
-  fill: #315b7b;
 }
 
 .mp-solution-graph-node rect {
@@ -996,7 +990,7 @@ h2 {
 .mp-edge-line.incorrect,
 .mp-edge-line.reversed,
 .mp-edge-line.wrongly_labeled {
-  stroke: var(--warn);
+  stroke: var(--bad);
   stroke-dasharray: 7 5;
 }
 
@@ -1008,6 +1002,24 @@ h2 {
   font-size: 12px;
   font-weight: 900;
   text-anchor: middle;
+}
+
+.mp-edge-score-label {
+  fill: #334051;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 4px;
+  font-size: 11px;
+  font-weight: 900;
+  text-anchor: middle;
+}
+
+.mp-edge-score-label.correct {
+  fill: var(--good);
+}
+
+.mp-edge-score-label.incorrect {
+  fill: var(--bad);
 }
 
 .mp-node {
