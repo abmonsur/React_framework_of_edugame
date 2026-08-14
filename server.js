@@ -11,7 +11,7 @@ const { gameDataFromZip } = require("./zip_import");
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8000);
 const STORE_PATH = process.env.GAME_STORE_PATH || path.join(ROOT, "data", "game_store.json");
-const BUILD_ID = "proposal-solution-v38";
+const BUILD_ID = "proposal-solution-v39";
 
 let store = loadStore();
 engine.seedSampleStore(store);

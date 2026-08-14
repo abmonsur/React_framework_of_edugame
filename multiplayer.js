@@ -1,8 +1,16 @@
 "use strict";
 
 (() => {
-  const CLIENT_BUILD_ID = "proposal-solution-v38";
+  const CLIENT_BUILD_ID = "proposal-solution-v39";
   const LOCAL_STORE_KEY = "mpLocalStoreV1";
+  const SUBMISSION_BOARD_ZOOM_MIN = 0.5;
+  const SUBMISSION_BOARD_ZOOM_MAX = 2.4;
+  const SUBMISSION_BOARD_ZOOM_STEP = 0.1;
+  const SUBMISSION_BOARD_BASE_SIDE = 1920;
+  // Login/session keys live in sessionStorage so each browser tab is its own
+  // login (multi-player testable from one window). Everything else (the local
+  // fallback game store) stays in localStorage.
+  const SESSION_STORAGE_KEYS = new Set(["mpToken", "mpGameId"]);
 
   const PHASE_LABELS = {
     setup: "Setup",
@@ -28,6 +36,7 @@
     renderedPuzzleKey: "",
     puzzleSaveTimer: null,
     pendingPuzzleProgress: null,
+    submissionReviewZooms: {},
     pollId: null,
   };
 
@@ -110,6 +119,7 @@
 
   // The proposals panel moves below the board for students; remember its home.
   const proposalsHome = els.proposalsPanel?.parentElement || null;
+  let submissionBoardRenderCount = 0;
 
   function setStatus(message, isError = false) {
     els.status.textContent = message || "";
@@ -130,11 +140,6 @@
       || error?.code === 22
       || error?.code === 1014;
   }
-
-  // Login/session keys live in sessionStorage so each browser tab is its own
-  // login (multi-player testable from one window). Everything else (the local
-  // fallback game store) stays in localStorage.
-  const SESSION_STORAGE_KEYS = new Set(["mpToken", "mpGameId"]);
 
   function storageFor(key) {
     return SESSION_STORAGE_KEYS.has(key) ? window.sessionStorage : window.localStorage;
@@ -2451,8 +2456,10 @@
     if (!boardProposal.filledCount) {
       throw new Error("Place at least one puzzle piece on the board before submitting.");
     }
+    let puzzleProgressSnapshot = null;
     if (typeof window.exportPuzzleProgress === "function") {
-      await saveCurrentPuzzleProgress(window.exportPuzzleProgress());
+      puzzleProgressSnapshot = window.exportPuzzleProgress();
+      await saveCurrentPuzzleProgress(puzzleProgressSnapshot);
     }
 
     // Incomplete or imperfect boards are expected: placements that reference
@@ -2482,6 +2489,7 @@
           type: "puzzle-board",
           boardEdges: boardProposal.boardEdges,
           puzzle: boardProposal.puzzle,
+          puzzleProgress: puzzleProgressSnapshot,
           skipped: boardProposal.skipped,
           offGraphPlacements,
           filledCount: boardProposal.filledCount,
@@ -3025,7 +3033,7 @@
       card.tabIndex = 0;
       card.setAttribute("role", "button");
       card.addEventListener("click", (event) => {
-        if (event.target.closest("button")) return;
+        if (event.target.closest("button, input, select, textarea, a")) return;
         selectProposal(proposal.id, userName(proposal.playerId)).catch((error) => setStatus(error.message, true));
       });
       card.addEventListener("keydown", (event) => {
@@ -3060,11 +3068,11 @@
     if (!roleIsTeacher()) return;
     state.selectedProposalId = proposalId;
     const proposal = state.game.proposals.find((candidate) => candidate.id === proposalId);
+    renderProposals();
     if (proposal && !proposal.score) {
       await scoreProposal(proposalId, username, { silent: true });
       return;
     }
-    renderProposals();
   }
 
   function renderProposalReview(visibleProposals) {
@@ -3073,13 +3081,18 @@
     const proposal = (visibleProposals || []).find((candidate) => candidate.id === state.selectedProposalId);
     if (!roleIsTeacher() || !proposal) {
       state.selectedProposalId = proposal ? state.selectedProposalId : "";
-      layout?.classList.remove("with-review");
+      layout?.classList.remove("with-review", "puzzle-board-review");
+      els.proposalsPanel?.classList.remove("with-selected-proposal", "with-board-review");
       els.proposalReview.hidden = true;
       els.proposalReview.innerHTML = "";
       return;
     }
 
+    const isPuzzleBoardReview = Boolean(proposal.metadata?.type === "puzzle-board" && proposal.metadata?.puzzle?.events?.length);
     layout?.classList.add("with-review");
+    layout?.classList.toggle("puzzle-board-review", isPuzzleBoardReview);
+    els.proposalsPanel?.classList.add("with-selected-proposal");
+    els.proposalsPanel?.classList.toggle("with-board-review", isPuzzleBoardReview);
     els.proposalReview.hidden = false;
     els.proposalReview.innerHTML = "";
 
@@ -3102,9 +3115,9 @@
     heading.append(close);
 
     els.proposalReview.append(heading);
+    els.proposalReview.append(createSelectedSubmissionPreview(proposal));
     if (proposal.score) {
       els.proposalReview.append(createProposalScore(proposal.score));
-      els.proposalReview.append(createSolutionGraphReview(proposal));
     } else {
       const empty = document.createElement("p");
       empty.textContent = "Scoring this submission...";
@@ -3136,126 +3149,6 @@
     return wrapper;
   }
 
-  function createSolutionGraphReview(proposal) {
-    const wrapper = document.createElement("div");
-    wrapper.className = "mp-solution-review";
-    const edges = state.game.goldEdges || [];
-    if (!edges.length) {
-      wrapper.textContent = "No gold solution graph is available.";
-      return wrapper;
-    }
-
-    const title = document.createElement("div");
-    title.className = "mp-solution-review-title";
-    title.innerHTML = `
-      <strong>Gold solution graph</strong>
-      <span>Node scores are based on this student's submitted edges.</span>
-    `;
-    wrapper.append(title);
-
-    const sourceIds = [...new Set(edges.map((edge) => edge.source))];
-    const targetIds = [...new Set(edges.map((edge) => edge.target))];
-    const rowCount = Math.max(sourceIds.length, targetIds.length, edges.length, 2);
-    const height = Math.min(900, Math.max(260, rowCount * 78 + 54));
-    const svg = createSvgElement("svg", {
-      viewBox: `0 0 720 ${height}`,
-      role: "img",
-      "aria-label": "Gold solution graph with node scores",
-    });
-
-    const defs = createSvgElement("defs");
-    const markerBaseId = `solution-arrow-${String(proposal.id || "proposal").replace(/[^a-zA-Z0-9_-]/g, "")}`;
-    appendSvgArrowMarker(defs, `${markerBaseId}-neutral`, "#315b7b", "auto-start-reverse");
-    appendSvgArrowMarker(defs, `${markerBaseId}-correct`, "#126d32", "auto-start-reverse");
-    appendSvgArrowMarker(defs, `${markerBaseId}-incorrect`, "#b42318", "auto-start-reverse");
-    svg.append(defs);
-
-    const sourcePoints = graphNodePoints(sourceIds, 122, height);
-    const targetPoints = graphNodePoints(targetIds, 598, height);
-    const edgeStatusByGoldId = solutionEdgeStatusByGoldId(proposal.score);
-    edges.forEach((edge) => {
-      const source = sourcePoints.get(edge.source);
-      const target = targetPoints.get(edge.target);
-      if (!source || !target) return;
-      const status = edgeStatusByGoldId.get(edge.id) || "missing";
-      const statusClass = scoreStatusClass(status);
-      const markerKey = statusClass || "neutral";
-      const midY = (source.y + target.y) / 2;
-      svg.append(createSvgElement("path", {
-        class: `mp-solution-graph-edge ${status} ${statusClass}`,
-        d: `M ${source.x + 82} ${source.y} C 306 ${source.y}, 414 ${target.y}, ${target.x - 82} ${target.y}`,
-        "marker-end": `url(#${markerBaseId}-${markerKey})`,
-      }));
-
-      const labelGroup = createSvgElement("g", { class: "mp-proposal-graph-label" });
-      labelGroup.append(createSvgElement("rect", { x: 290, y: midY - 25, width: 140, height: 46, rx: 6 }));
-      appendSvgLabel(labelGroup, edge.label, 360, midY - 8, { maxChars: 18, maxLines: 1 });
-      const statusText = createSvgElement("text", {
-        x: 360,
-        y: midY + 12,
-        class: `mp-edge-score-label ${statusClass}`,
-        "text-anchor": "middle",
-      });
-      statusText.textContent = scoreStatusLabel(status);
-      labelGroup.append(statusText);
-      svg.append(labelGroup);
-    });
-
-    const nodeScores = proposalNodeScoreMap(proposal.score);
-    sourceIds.forEach((nodeId) => appendSolutionGraphNode(svg, sourcePoints.get(nodeId), nodeId, nodeScores.get(nodeId), "source"));
-    targetIds.forEach((nodeId) => appendSolutionGraphNode(svg, targetPoints.get(nodeId), nodeId, nodeScores.get(nodeId), "target"));
-    wrapper.append(svg);
-
-    const list = document.createElement("div");
-    list.className = "mp-node-score-list";
-    [...nodeScores.values()].forEach((nodeScore) => {
-      const item = document.createElement("span");
-      item.textContent = `${nodeScore.label}: ${Math.round(Number(nodeScore.score || 0) * 100)}%`;
-      list.append(item);
-    });
-    wrapper.append(list);
-    return wrapper;
-  }
-
-  function solutionEdgeStatusByGoldId(score) {
-    const statuses = new Map();
-    (score?.edgeAnalyses || []).forEach((item) => {
-      if (!item.goldEdgeId) return;
-      const current = statuses.get(item.goldEdgeId);
-      if (current === "correct") return;
-      statuses.set(item.goldEdgeId, item.status || "incorrect");
-    });
-    return statuses;
-  }
-
-  function proposalNodeScoreMap(score) {
-    if (score?.nodeScores?.length) {
-      return new Map(score.nodeScores.map((nodeScore) => [nodeScore.nodeId, nodeScore]));
-    }
-    return new Map();
-  }
-
-  function appendSolutionGraphNode(svg, point, nodeId, nodeScore, kind) {
-    if (!point) return;
-    const score = Number(nodeScore?.score || 0);
-    const scoreClass = score >= 1 ? "correct" : score > 0 ? "partial" : "incorrect";
-    const group = createSvgElement("g", {
-      class: `mp-solution-graph-node ${kind} ${scoreClass}`,
-      transform: `translate(${point.x - 82} ${point.y - 34})`,
-    });
-    group.append(createSvgElement("rect", { width: 164, height: 68, rx: 8 }));
-    appendSvgLabel(group, nodeScore?.label || nodeLabel(nodeId), 82, 20, { maxChars: 18, maxLines: 2 });
-    const badge = createSvgElement("text", {
-      x: 82,
-      y: 52,
-      class: "mp-solution-node-score",
-      "text-anchor": "middle",
-    });
-    badge.textContent = `${Math.round(score * 100)}%`;
-    group.append(badge);
-    svg.append(group);
-  }
-
   function changeTitle(change) {
     return {
       add: "Add edge",
@@ -3268,47 +3161,548 @@
   function createPuzzleSubmissionPreview(proposal) {
     const puzzle = proposal.metadata?.puzzle;
     if (!puzzle?.events?.length) return createProposalGraphPreview(proposal);
+    const board = createSubmittedPuzzleGraph(proposal);
+    board.classList.add("mp-submission-board-card");
+    return board;
+  }
 
+  function createSelectedSubmissionPreview(proposal) {
+    const puzzle = proposal.metadata?.puzzle;
+    if (puzzle?.events?.length) return createSubmittedPuzzleGraph(proposal);
+    return createProposalGraphPreview(proposal);
+  }
+
+  function createSubmittedPuzzleGraph(proposal) {
+    const puzzle = proposal.metadata?.puzzle;
+    const proposalId = proposal.id || "submission";
+    const renderId = `${proposalId}-${submissionBoardRenderCount += 1}`;
+    const progress = submittedPuzzleProgress(proposal);
+    const exactLayout = Boolean(progress?.placedEvents?.length || progress?.loosePieces?.length);
     const wrapper = document.createElement("div");
-    wrapper.className = "mp-submitted-puzzle";
+    wrapper.className = `mp-submission-board-review ${exactLayout ? "exact-board" : ""}`;
+    wrapper.dataset.proposalId = proposalId;
+
+    const toolbar = document.createElement("div");
+    toolbar.className = "mp-submission-board-toolbar";
     const summary = document.createElement("div");
     summary.className = "mp-submitted-puzzle-summary";
     summary.textContent = `${Number(puzzle.filledCount || 0)}/${Number(puzzle.totalSlots || 0)} slots filled`;
-    wrapper.append(summary);
+    toolbar.append(summary, createSubmissionBoardZoomControls(wrapper, proposalId));
+    wrapper.append(toolbar);
 
-    [...puzzle.events]
-      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
-      .forEach((event) => {
-        const card = document.createElement("article");
-        card.className = "mp-submitted-puzzle-event";
-        card.innerHTML = `
-          <div class="mp-submitted-puzzle-action">
-            <span>${escapeHtml(event.sceneLabel || "Scene")}</span>
-            <strong>${escapeHtml(event.trigger || "Action")}</strong>
-          </div>
-          <div class="mp-submitted-puzzle-slots">
-            ${(event.slots || []).map((slot) => `
-              <div class="mp-submitted-puzzle-slot ${slot.filled ? "filled" : "empty"} ${slot.graphNode ? "" : "nongraph"}">
-                <span>${escapeHtml(slot.relation || slot.label || slot.role)}</span>
-                <strong>${escapeHtml(slot.placedValue || "Empty")}</strong>
-                <small>${escapeHtml(slot.placedRole || (slot.filled ? "Puzzle piece" : "No piece"))}</small>
-              </div>
-            `).join("")}
-          </div>
-        `;
-        wrapper.append(card);
+    const viewport = document.createElement("div");
+    viewport.className = "mp-submission-board-viewport";
+    viewport.addEventListener("wheel", (event) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const zoomFactor = event.deltaY < 0 ? 1.08 : 0.92;
+      setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
+        clientX: event.clientX,
+        clientY: event.clientY,
       });
+    });
+    const stage = document.createElement("div");
+    stage.className = "mp-submission-board-stage";
 
-    if (puzzle.unplacedPieces?.length) {
-      const bank = document.createElement("div");
-      bank.className = "mp-submitted-puzzle-bank";
-      bank.innerHTML = puzzle.unplacedPieces.map((piece) => (
-        `<span>${escapeHtml(piece.value || piece.argumentId || "Piece")}</span>`
-      )).join("");
-      wrapper.append(bank);
+    const graph = document.createElement("div");
+    graph.className = `argument-graph story-argument-graph mp-submission-argument-graph ${exactLayout ? "mp-submission-exact-board" : ""}`;
+    graph.dataset.proposalId = proposalId;
+    graph.style.setProperty("--submission-board-zoom", String(submissionReviewZoom(proposalId)));
+
+    const edgeSpecs = [];
+    const clusterGrid = document.createElement("div");
+    clusterGrid.className = "story-event-grid";
+    const pieceLayer = document.createElement("div");
+    pieceLayer.className = "argument-piece-layer";
+
+    if (exactLayout) {
+      submittedPuzzleEventPlacements(puzzle, progress).forEach((entry, index) => {
+        const cluster = createSubmittedPuzzleCluster(entry.event, graph, edgeSpecs);
+        const fallback = fallbackSubmissionEventPosition(index);
+        cluster.classList.add("board-event-cluster", "mp-submission-board-cluster");
+        cluster.style.left = entry.left || fallback.left;
+        cluster.style.top = entry.top || fallback.top;
+        graph.append(cluster);
+      });
+      appendSubmittedLoosePieces(pieceLayer, puzzle, progress);
+      graph.append(pieceLayer);
+    } else {
+      [...puzzle.events]
+        .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+        .forEach((event) => {
+          clusterGrid.append(createSubmittedPuzzleCluster(event, graph, edgeSpecs));
+        });
+      graph.append(clusterGrid, pieceLayer);
     }
 
+    graph.insertBefore(createSubmittedPuzzleEdges(renderId, edgeSpecs), graph.firstChild);
+    stage.append(graph);
+    viewport.append(stage);
+    wrapper.append(viewport);
+    requestAnimationFrame(() => {
+      applySubmissionReviewZoom(wrapper, proposalId);
+      updateSubmittedPuzzleEdges(graph);
+    });
     return wrapper;
+  }
+
+  function createSubmissionBoardZoomControls(wrapper, proposalId) {
+    const controls = document.createElement("div");
+    controls.className = "board-zoom-controls mp-submission-board-zoom-controls";
+    controls.setAttribute("aria-label", "Submitted puzzle board zoom controls");
+
+    const zoomOut = document.createElement("button");
+    zoomOut.type = "button";
+    zoomOut.className = "secondary icon-button";
+    zoomOut.textContent = "-";
+    zoomOut.setAttribute("aria-label", "Zoom out submitted puzzle board");
+    zoomOut.addEventListener("click", () => {
+      setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) - SUBMISSION_BOARD_ZOOM_STEP);
+    });
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = String(Math.round(SUBMISSION_BOARD_ZOOM_MIN * 100));
+    slider.max = String(Math.round(SUBMISSION_BOARD_ZOOM_MAX * 100));
+    slider.step = "10";
+    slider.value = String(Math.round(submissionReviewZoom(proposalId) * 100));
+    slider.setAttribute("aria-label", "Submitted puzzle board zoom");
+    slider.addEventListener("input", () => {
+      setSubmissionReviewZoom(wrapper, proposalId, Number(slider.value) / 100);
+    });
+
+    const zoomIn = document.createElement("button");
+    zoomIn.type = "button";
+    zoomIn.className = "secondary icon-button";
+    zoomIn.textContent = "+";
+    zoomIn.setAttribute("aria-label", "Zoom in submitted puzzle board");
+    zoomIn.addEventListener("click", () => {
+      setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) + SUBMISSION_BOARD_ZOOM_STEP);
+    });
+
+    const value = document.createElement("span");
+    value.className = "zoom-value";
+    value.textContent = `${Math.round(submissionReviewZoom(proposalId) * 100)}%`;
+
+    controls.append(zoomOut, slider, zoomIn, value);
+    return controls;
+  }
+
+  function submissionReviewZoom(proposalId) {
+    return clampNumber(
+      Number(state.submissionReviewZooms[proposalId] || 1) || 1,
+      SUBMISSION_BOARD_ZOOM_MIN,
+      SUBMISSION_BOARD_ZOOM_MAX,
+    );
+  }
+
+  function setSubmissionReviewZoom(wrapper, proposalId, value, options = {}) {
+    const viewport = wrapper.querySelector(".mp-submission-board-viewport");
+    const focalPoint = submissionReviewFocalPoint(viewport, submissionReviewZoom(proposalId), options);
+    state.submissionReviewZooms[proposalId] = Math.round(clampNumber(
+      Number(value) || 1,
+      SUBMISSION_BOARD_ZOOM_MIN,
+      SUBMISSION_BOARD_ZOOM_MAX,
+    ) * 100) / 100;
+    applySubmissionReviewZoom(wrapper, proposalId, focalPoint);
+  }
+
+  function applySubmissionReviewZoom(wrapper, proposalId, focalPoint = null) {
+    const graph = wrapper.querySelector(".mp-submission-argument-graph");
+    if (!graph) return;
+    const zoom = submissionReviewZoom(proposalId);
+    graph.style.setProperty("--submission-board-zoom", String(zoom));
+    graph.dataset.submissionBoardZoom = String(zoom);
+    syncSubmittedPuzzleBoardStage(wrapper);
+    updateSubmissionBoardZoomControls(wrapper, proposalId);
+    if (focalPoint) restoreSubmissionReviewFocalPoint(wrapper.querySelector(".mp-submission-board-viewport"), zoom, focalPoint);
+    requestAnimationFrame(() => {
+      syncSubmittedPuzzleBoardStage(wrapper);
+      updateSubmittedPuzzleEdges(graph);
+      if (focalPoint) restoreSubmissionReviewFocalPoint(wrapper.querySelector(".mp-submission-board-viewport"), zoom, focalPoint);
+    });
+  }
+
+  function updateSubmissionBoardZoomControls(wrapper, proposalId) {
+    const zoom = submissionReviewZoom(proposalId);
+    const zoomPercent = Math.round(zoom * 100);
+    const controls = wrapper.querySelector(".mp-submission-board-zoom-controls");
+    const buttons = controls?.querySelectorAll("button") || [];
+    const slider = controls?.querySelector("input[type='range']");
+    const value = controls?.querySelector(".zoom-value");
+    if (buttons[0]) buttons[0].disabled = zoom <= SUBMISSION_BOARD_ZOOM_MIN;
+    if (buttons[1]) buttons[1].disabled = zoom >= SUBMISSION_BOARD_ZOOM_MAX;
+    if (slider) slider.value = String(zoomPercent);
+    if (value) value.textContent = `${zoomPercent}%`;
+  }
+
+  function syncSubmittedPuzzleBoardStage(wrapper) {
+    const viewport = wrapper.querySelector(".mp-submission-board-viewport");
+    const stage = wrapper.querySelector(".mp-submission-board-stage");
+    const graph = wrapper.querySelector(".mp-submission-argument-graph");
+    if (!viewport || !stage || !graph) return;
+
+    const proposalId = wrapper.dataset.proposalId || "submission";
+    const zoom = submissionReviewZoom(proposalId);
+    const exactLayout = graph.classList.contains("mp-submission-exact-board");
+    const minWidth = Math.max(exactLayout ? SUBMISSION_BOARD_BASE_SIDE : 1160, viewport.clientWidth / zoom);
+    const minHeight = Math.max(exactLayout ? SUBMISSION_BOARD_BASE_SIDE : 760, viewport.clientHeight / zoom);
+
+    graph.style.width = `${minWidth}px`;
+    graph.style.minWidth = `${minWidth}px`;
+    graph.style.height = `${minHeight}px`;
+    graph.style.minHeight = `${minHeight}px`;
+
+    const bounds = submittedPuzzleContentBounds(graph, minWidth, minHeight);
+    graph.style.width = `${bounds.width}px`;
+    graph.style.minWidth = `${bounds.width}px`;
+    graph.style.height = `${bounds.height}px`;
+    graph.style.minHeight = `${bounds.height}px`;
+    stage.style.width = `${Math.ceil(bounds.width * zoom)}px`;
+    stage.style.height = `${Math.ceil(bounds.height * zoom)}px`;
+  }
+
+  function submittedPuzzleContentBounds(graph, minWidth, minHeight) {
+    const bounds = {
+      width: Math.max(minWidth, graph.scrollWidth, graph.offsetWidth),
+      height: Math.max(minHeight, graph.scrollHeight, graph.offsetHeight),
+    };
+    graph.querySelectorAll(".mp-submission-board-cluster, .mp-submission-loose-piece").forEach((element) => {
+      bounds.width = Math.max(bounds.width, element.offsetLeft + element.offsetWidth + 48);
+      bounds.height = Math.max(bounds.height, element.offsetTop + element.offsetHeight + 48);
+    });
+    return bounds;
+  }
+
+  function submissionReviewFocalPoint(viewport, zoom, options = {}) {
+    if (!viewport) return null;
+    const rect = viewport.getBoundingClientRect();
+    const hasClientPoint = Number.isFinite(options.clientX)
+      && Number.isFinite(options.clientY)
+      && pointInDomRect(options.clientX, options.clientY, rect);
+    const offsetX = hasClientPoint ? options.clientX - rect.left : viewport.clientWidth / 2;
+    const offsetY = hasClientPoint ? options.clientY - rect.top : viewport.clientHeight / 2;
+    return {
+      boardX: (viewport.scrollLeft + offsetX) / zoom,
+      boardY: (viewport.scrollTop + offsetY) / zoom,
+      offsetX,
+      offsetY,
+    };
+  }
+
+  function restoreSubmissionReviewFocalPoint(viewport, zoom, focalPoint) {
+    if (!viewport || !focalPoint) return;
+    viewport.scrollLeft = Math.max(0, (focalPoint.boardX * zoom) - focalPoint.offsetX);
+    viewport.scrollTop = Math.max(0, (focalPoint.boardY * zoom) - focalPoint.offsetY);
+  }
+
+  function submittedPuzzleProgress(proposal) {
+    if (proposal.metadata?.puzzleProgress && typeof proposal.metadata.puzzleProgress === "object") {
+      return proposal.metadata.puzzleProgress;
+    }
+    return state.game?.puzzleProgressByUser?.[proposal.playerId] || null;
+  }
+
+  function submittedPuzzleEventPlacements(puzzle, progress) {
+    const eventsById = new Map((puzzle.events || []).map((event) => [event.id, event]));
+    const placements = Array.isArray(progress?.placedEvents) ? progress.placedEvents : [];
+    const placedIds = new Set();
+    const placedEvents = placements
+      .map((entry) => {
+        const event = eventsById.get(entry.eventId);
+        if (!event) return null;
+        placedIds.add(event.id);
+        return {
+          event,
+          left: String(entry.left || "").trim(),
+          top: String(entry.top || "").trim(),
+        };
+      })
+      .filter(Boolean);
+
+    (puzzle.events || [])
+      .filter((event) => !placedIds.has(event.id) && (event.slots || []).some((slot) => slot.filled))
+      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+      .forEach((event, index) => {
+        const fallback = fallbackSubmissionEventPosition(placedEvents.length + index);
+        placedEvents.push({ event, ...fallback });
+      });
+
+    return placedEvents;
+  }
+
+  function fallbackSubmissionEventPosition(index) {
+    const column = index % 2;
+    const row = Math.floor(index / 2);
+    return {
+      left: `${8 + column * 940}px`,
+      top: `${8 + row * 390}px`,
+    };
+  }
+
+  function appendSubmittedLoosePieces(pieceLayer, puzzle, progress) {
+    const unplacedById = new Map((puzzle.unplacedPieces || []).map((piece) => [piece.argumentId, piece]));
+    (progress?.loosePieces || []).forEach((entry) => {
+      const pieceData = unplacedById.get(entry.pieceId) || {
+        argumentId: entry.pieceId || "",
+        role: "Piece",
+        value: entry.pieceId || "Piece",
+      };
+      const piece = document.createElement("div");
+      piece.className = "argument-piece argument-node mp-submitted-piece board-piece mp-submission-loose-piece";
+      piece.style.left = String(entry.left || "8px");
+      piece.style.top = String(entry.top || "8px");
+      piece.innerHTML = `
+        <span class="argument-node-role">${escapeHtml(pieceData.role || "Piece")}</span>
+        <strong>${escapeHtml(pieceData.value || pieceData.argumentId || "Piece")}</strong>
+      `;
+      pieceLayer.append(piece);
+    });
+  }
+
+  function clampNumber(value, min, max) {
+    return Math.min(Math.max(value, min), max);
+  }
+
+  function pointInDomRect(x, y, rect) {
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }
+
+  function createSubmittedPuzzleCluster(event, graph, edgeSpecs) {
+    const cluster = document.createElement("div");
+    cluster.className = "event-graph-cluster";
+    cluster.dataset.eventId = event.id || "";
+
+    const scene = sceneForSubmittedEvent(event);
+    const sceneArt = document.createElement("div");
+    sceneArt.className = "event-action-art";
+    const imageSrc = scene?.image_data_url || scene?.image_url || "";
+    if (imageSrc) {
+      const img = document.createElement("img");
+      img.alt = scene.title || event.sceneLabel || "Scene";
+      img.src = imageSrc;
+      img.addEventListener("load", () => {
+        const wrapper = graph.closest(".mp-submission-board-review");
+        if (wrapper) syncSubmittedPuzzleBoardStage(wrapper);
+        updateSubmittedPuzzleEdges(graph);
+      }, { once: true });
+      sceneArt.append(img);
+    } else {
+      const placeholder = document.createElement("span");
+      placeholder.textContent = event.sceneLabel || scene?.title || "Scene";
+      sceneArt.append(placeholder);
+    }
+
+    const actionNode = document.createElement("div");
+    actionNode.className = "argument-node action-node event-action-node";
+    actionNode.innerHTML = `
+      <span class="piece-number">${escapeHtml(event.sceneLabel || "Scene")} / Event ${Number(event.order || 0) + 1}</span>
+      <span class="argument-node-role">Action</span>
+      <strong>${escapeHtml(event.trigger || "Action")}</strong>
+    `;
+    actionNode.prepend(sceneArt);
+    cluster.append(actionNode);
+
+    sortedSubmissionSlots(event.slots || []).forEach((slot, index) => {
+      const edgeId = submittedSlotEdgeId(event, slot, index);
+      edgeSpecs.push({
+        id: edgeId,
+        role: slot.role || "",
+      });
+
+      const branch = document.createElement("div");
+      branch.className = `argument-branch ${slot.role || "argument"}-branch`;
+
+      const edgeLabel = document.createElement("span");
+      edgeLabel.className = `argument-edge-label ${slot.role || "argument"}-edge-label`;
+      edgeLabel.dataset.edgeId = edgeId;
+      edgeLabel.dataset.eventId = event.id || "";
+      edgeLabel.textContent = slot.relation || slot.label || slot.role || "relates to";
+
+      const node = document.createElement("div");
+      node.className = `argument-node argument-target-node ${slot.role || "argument"}-node`;
+      node.dataset.submissionSlotId = edgeId;
+      node.dataset.argumentId = edgeId;
+      node.append(createSubmittedPuzzleSlot(slot));
+
+      branch.append(node);
+      cluster.append(branch);
+      graph.append(edgeLabel);
+    });
+
+    return cluster;
+  }
+
+  function createSubmittedPuzzleSlot(slot) {
+    const dropzone = document.createElement("div");
+    dropzone.className = `dropzone argument-dropzone ${slot.filled ? "filled" : "empty"} ${slot.graphNode ? "" : "nongraph"}`;
+    if (!slot.filled) {
+      const empty = document.createElement("span");
+      empty.className = "mp-submission-empty-label";
+      empty.textContent = "Empty";
+      dropzone.append(empty);
+      return dropzone;
+    }
+
+    const piece = document.createElement("div");
+    piece.className = `argument-piece argument-node mp-submitted-piece ${slot.graphNode ? "" : "nongraph"}`;
+    piece.innerHTML = `
+      <span class="argument-node-role">${escapeHtml(slot.placedRole || slot.role || "Piece")}</span>
+      <strong>${escapeHtml(slot.placedValue || "Piece")}</strong>
+    `;
+    dropzone.append(piece);
+    return dropzone;
+  }
+
+  function createSubmittedPuzzleEdges(renderId, edgeSpecs) {
+    const svg = createSvgElement("svg", {
+      class: "argument-edges",
+      "aria-hidden": "true",
+    });
+    const defs = createSvgElement("defs");
+    const markerId = `submitted-arrow-${String(renderId || "proposal").replace(/[^a-zA-Z0-9_-]/g, "")}`;
+    appendSvgArrowMarker(defs, markerId, "#617189");
+    svg.append(defs);
+
+    edgeSpecs.forEach((edge) => {
+      svg.append(createSvgElement("path", {
+        class: `argument-edge-line ${edge.role}-edge-line`,
+        "data-edge-id": edge.id,
+        "data-edge-role": edge.role,
+        "marker-end": `url(#${markerId})`,
+      }));
+    });
+    return svg;
+  }
+
+  function sortedSubmissionSlots(slots) {
+    const order = new Map(["agent", "location", "patient", "time"].map((role, index) => [role, index]));
+    return slots.slice().sort((left, right) => (
+      (order.get(left.role) ?? 99) - (order.get(right.role) ?? 99)
+    ));
+  }
+
+  function submittedSlotEdgeId(event, slot, index) {
+    return `${event.id || "event"}:${slot.slotId || slot.role || "slot"}:${index}`;
+  }
+
+  function sceneForSubmittedEvent(event) {
+    const sourceEvent = (state.game.puzzleData?.events || []).find((candidate) => candidate.id === event.id);
+    const sceneIndex = Number(sourceEvent?.scene_index ?? sourceEvent?.image_index ?? sourceEvent?.order ?? event.order ?? 0);
+    return (state.game.puzzleData?.scenes || []).find((scene) => Number(scene.order) === sceneIndex)
+      || (state.game.puzzleData?.scenes || [])[sceneIndex]
+      || null;
+  }
+
+  function updateSubmittedPuzzleEdges(graph) {
+    const svg = graph.querySelector(".argument-edges");
+    if (!svg) return;
+
+    const graphRect = graph.getBoundingClientRect();
+    const zoom = submissionGraphZoom(graph);
+    const bounds = submittedPuzzleContentBounds(
+      graph,
+      Math.max(graph.scrollWidth, graph.offsetWidth, graphRect.width / zoom),
+      Math.max(graph.scrollHeight, graph.offsetHeight, graphRect.height / zoom),
+    );
+    const width = Math.ceil(bounds.width);
+    const height = Math.ceil(bounds.height);
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.style.width = `${width}px`;
+    svg.style.height = `${height}px`;
+
+    graph.querySelectorAll(".event-graph-cluster .argument-branch > .argument-node[data-submission-slot-id]").forEach((target) => {
+      const cluster = target.closest(".event-graph-cluster");
+      const action = cluster?.querySelector(".action-node");
+      const edgeId = target.dataset.submissionSlotId;
+      const path = svg.querySelector(`[data-edge-id="${cssEscape(edgeId)}"]`);
+      const label = graph.querySelector(`.argument-edge-label[data-edge-id="${cssEscape(edgeId)}"]`);
+      if (!action || !path || !label) return;
+
+      const role = path.getAttribute("data-edge-role") || "";
+      const sourceRect = relativeSubmissionRect(action, graphRect, zoom);
+      const targetRect = relativeSubmissionRect(target.querySelector(".argument-piece") || target, graphRect, zoom);
+      const sourceCenter = submissionRectCenter(sourceRect);
+      const targetCenter = submissionRectCenter(targetRect);
+      const start = submissionRectAnchor(sourceRect, targetCenter, 8);
+      const end = submissionRectAnchor(targetRect, sourceCenter, 8);
+      const curve = submissionEdgeCurve(start, end, role);
+      const labelPoint = submissionPointOnCubic(start, curve.controlOne, curve.controlTwo, end, 0.5);
+
+      path.setAttribute(
+        "d",
+        `M ${start.x} ${start.y} C ${curve.controlOne.x} ${curve.controlOne.y}, ${curve.controlTwo.x} ${curve.controlTwo.y}, ${end.x} ${end.y}`,
+      );
+      label.style.left = `${labelPoint.x}px`;
+      label.style.top = `${labelPoint.y}px`;
+    });
+  }
+
+  function submissionGraphZoom(graph) {
+    return Number(graph.dataset.submissionBoardZoom || graph.style.getPropertyValue("--submission-board-zoom")) || 1;
+  }
+
+  function relativeSubmissionRect(element, parentRect, zoom = 1) {
+    const rect = element.getBoundingClientRect();
+    return {
+      left: (rect.left - parentRect.left) / zoom,
+      top: (rect.top - parentRect.top) / zoom,
+      width: rect.width / zoom,
+      height: rect.height / zoom,
+    };
+  }
+
+  function submissionRectCenter(rect) {
+    return {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    };
+  }
+
+  function submissionRectAnchor(rect, toward, gap) {
+    const center = submissionRectCenter(rect);
+    const dx = toward.x - center.x;
+    const dy = toward.y - center.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const scale = Math.min(
+      rect.width / 2 / Math.max(Math.abs(dx), 0.001),
+      rect.height / 2 / Math.max(Math.abs(dy), 0.001),
+    );
+    return {
+      x: center.x + (dx * scale) + (dx / length) * gap,
+      y: center.y + (dy * scale) + (dy / length) * gap,
+    };
+  }
+
+  function submissionEdgeCurve(start, end, role) {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const vertical = role === "agent" || role === "time";
+    const bend = vertical ? 0 : Math.min(34, Math.abs(dx) * 0.16);
+    if (vertical) {
+      return {
+        controlOne: { x: start.x, y: start.y + dy * 0.45 },
+        controlTwo: { x: end.x, y: end.y - dy * 0.45 },
+      };
+    }
+    return {
+      controlOne: { x: start.x + dx * 0.48, y: start.y - bend },
+      controlTwo: { x: end.x - dx * 0.48, y: end.y - bend },
+    };
+  }
+
+  function submissionPointOnCubic(start, controlOne, controlTwo, end, t) {
+    const oneMinusT = 1 - t;
+    return {
+      x: oneMinusT ** 3 * start.x
+        + 3 * oneMinusT ** 2 * t * controlOne.x
+        + 3 * oneMinusT * t ** 2 * controlTwo.x
+        + t ** 3 * end.x,
+      y: oneMinusT ** 3 * start.y
+        + 3 * oneMinusT ** 2 * t * controlOne.y
+        + 3 * oneMinusT * t ** 2 * controlTwo.y
+        + t ** 3 * end.y,
+    };
   }
 
   function graphEdgesFromChange(change) {
@@ -4013,6 +4407,14 @@
       }
     });
   }
+
+  window.addEventListener("resize", () => {
+    document.querySelectorAll(".mp-submission-board-review").forEach((wrapper) => {
+      syncSubmittedPuzzleBoardStage(wrapper);
+      const graph = wrapper.querySelector(".mp-submission-argument-graph");
+      if (graph) updateSubmittedPuzzleEdges(graph);
+    });
+  });
 
   boot();
 })();

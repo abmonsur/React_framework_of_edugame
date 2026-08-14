@@ -563,7 +563,25 @@ h2 {
 }
 
 .mp-proposal-layout.with-review {
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.85fr);
+  grid-template-columns: minmax(280px, 0.72fr) minmax(520px, 1.28fr);
+}
+
+.mp-proposal-layout.puzzle-board-review {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mp-proposal-layout.puzzle-board-review #mpProposalList {
+  display: none;
+}
+
+.mp-proposal-layout.puzzle-board-review .mp-proposal-review {
+  position: static;
+  max-height: none;
+  overflow: visible;
+}
+
+#mpProposalsPanel.with-selected-proposal {
+  grid-column: 1 / -1;
 }
 
 .mp-proposal-review[hidden] {
@@ -577,28 +595,24 @@ h2 {
   gap: 10px;
   max-height: min(780px, calc(100vh - 24px));
   overflow: auto;
-  padding: 10px;
-  border: 1px solid #cfd6e2;
-  border-radius: 8px;
-  background: #fff;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
-.mp-proposal-review-heading,
-.mp-solution-review-title {
+.mp-proposal-review-heading {
   display: flex;
   justify-content: space-between;
   gap: 10px;
   align-items: flex-start;
 }
 
-.mp-proposal-review-heading div,
-.mp-solution-review-title {
+.mp-proposal-review-heading div {
   display: grid;
   gap: 3px;
 }
 
-.mp-proposal-review-heading span,
-.mp-solution-review-title span {
+.mp-proposal-review-heading span {
   color: var(--muted);
   font-size: 0.74rem;
   font-weight: 900;
@@ -728,6 +742,137 @@ h2 {
   font-weight: 900;
 }
 
+.mp-submission-board-review {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  min-width: 0;
+}
+
+.mp-submission-board-card .mp-submission-board-viewport {
+  height: min(760px, 72vh);
+  min-height: min(520px, 68vh);
+  max-height: 760px;
+}
+
+.mp-submission-board-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mp-submission-board-zoom-controls input[type="range"] {
+  width: 160px;
+}
+
+.mp-submission-board-viewport {
+  height: min(1040px, 82vh);
+  min-height: min(720px, 78vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background:
+    linear-gradient(#eef2f7 1px, transparent 1px),
+    linear-gradient(90deg, #eef2f7 1px, transparent 1px),
+    #fbfcfe;
+  background-size: 24px 24px;
+}
+
+.mp-submission-board-stage {
+  position: relative;
+  width: 1160px;
+  height: 760px;
+}
+
+.mp-submission-argument-graph {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1160px;
+  min-width: 1160px;
+  min-height: 760px;
+  overflow: visible;
+  transform: scale(var(--submission-board-zoom, 1));
+  transform-origin: top left;
+}
+
+.mp-submission-argument-graph .story-event-grid {
+  width: min(100%, 1180px);
+  padding: 28px;
+  gap: 30px;
+}
+
+.mp-submission-argument-graph .event-graph-cluster {
+  width: min(100%, 1080px);
+  min-height: 350px;
+  padding: 28px 22px 22px;
+}
+
+.mp-submission-exact-board {
+  width: 1920px;
+  min-width: 1920px;
+  height: 1920px;
+  min-height: 1920px;
+}
+
+.mp-submission-exact-board .event-graph-cluster {
+  width: min(920px, calc(100% - 16px));
+  min-height: 330px;
+  padding: 28px 20px 20px;
+}
+
+.mp-submission-argument-graph .argument-edges,
+.mp-submission-argument-graph .argument-edge-line {
+  pointer-events: none;
+}
+
+.mp-submission-argument-graph .argument-edge-label {
+  cursor: default;
+  pointer-events: none;
+}
+
+.mp-submission-argument-graph .dropzone {
+  min-height: 78px;
+}
+
+.mp-submission-argument-graph .dropzone.empty {
+  border: 1px dashed #aeb8c6;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.mp-submission-argument-graph .dropzone.filled {
+  background: rgba(11, 107, 87, 0.08);
+}
+
+.mp-submission-argument-graph .dropzone.nongraph.filled {
+  background: #fff8e9;
+}
+
+.mp-submitted-piece {
+  cursor: default;
+  pointer-events: none;
+}
+
+.mp-submission-loose-piece {
+  pointer-events: none;
+}
+
+.mp-submitted-piece.nongraph {
+  border-color: #caa46a;
+  background: #fff8e9;
+}
+
+.mp-submission-empty-label {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
 .mp-proposal-graph-preview {
   width: 100%;
   min-height: 180px;
@@ -817,88 +962,6 @@ h2 {
 
 .mp-proposal-card[role="button"] {
   cursor: pointer;
-}
-
-.mp-solution-review {
-  display: grid;
-  gap: 10px;
-}
-
-.mp-solution-review svg {
-  display: block;
-  width: 100%;
-  min-width: 520px;
-  height: auto;
-  border: 1px solid #dfe5ee;
-  border-radius: 8px;
-  background:
-    linear-gradient(#edf1f6 1px, transparent 1px),
-    linear-gradient(90deg, #edf1f6 1px, transparent 1px),
-    #fbfcfe;
-  background-size: 22px 22px;
-}
-
-.mp-solution-graph-edge {
-  fill: none;
-  stroke-width: 3;
-}
-
-.mp-solution-graph-edge.correct {
-  stroke: #257a4a;
-}
-
-.mp-solution-graph-edge.reversed,
-.mp-solution-graph-edge.wrongly_labeled,
-.mp-solution-graph-edge.incorrect,
-.mp-solution-graph-edge.missing {
-  stroke: var(--bad);
-  stroke-dasharray: 8 6;
-}
-
-.mp-solution-graph-node rect {
-  stroke-width: 2;
-}
-
-.mp-solution-graph-node.correct rect {
-  fill: #f0faf3;
-  stroke: #2e8a69;
-}
-
-.mp-solution-graph-node.partial rect {
-  fill: #fff8e9;
-  stroke: #caa46a;
-}
-
-.mp-solution-graph-node.incorrect rect {
-  fill: #fff5ef;
-  stroke: #d58a68;
-}
-
-.mp-solution-graph-node text {
-  fill: #263241;
-  font-size: 13px;
-  font-weight: 900;
-}
-
-.mp-solution-graph-node .mp-solution-node-score {
-  fill: #334051;
-  font-size: 12px;
-}
-
-.mp-node-score-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.mp-node-score-list span {
-  padding: 5px 8px;
-  border: 1px solid #cfd6e2;
-  border-radius: 999px;
-  background: #fff;
-  color: #334051;
-  font-size: 0.76rem;
-  font-weight: 900;
 }
 
 .mp-edge-details {
@@ -2008,6 +2071,10 @@ h2 {
     max-height: none;
   }
 
+  .mp-submission-argument-graph {
+    max-height: none;
+  }
+
   .multiplayer-heading,
   .mp-phase-bar {
     align-items: flex-start;
@@ -2202,6 +2269,19 @@ body.mp-teacher #mpSubmitPuzzleHeaderButton,
 body.mp-teacher #mpSubmitPuzzleButton,
 body.mp-teacher .scoreboard {
   display: none !important;
+}
+
+body.mp-teacher .puzzle-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.mp-teacher .puzzle-side-column {
+  display: none;
+}
+
+body.mp-teacher .puzzle-board-viewport {
+  height: min(920px, 78vh);
+  min-height: min(680px, 76vh);
 }
 
 /* During live play the Review tab is an answer key and Check/New Puzzle leak or
