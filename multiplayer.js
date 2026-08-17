@@ -3166,10 +3166,8 @@
     const puzzle = proposal.metadata?.puzzle;
     const proposalId = proposal.id || "submission";
     const renderId = `${proposalId}-${submissionBoardRenderCount += 1}`;
-    const progress = submittedPuzzleProgress(proposal);
-    const exactLayout = Boolean(progress?.placedEvents?.length || progress?.loosePieces?.length);
     const wrapper = document.createElement("div");
-    wrapper.className = `mp-submission-board-review ${exactLayout ? "exact-board" : ""}`;
+    wrapper.className = "mp-submission-board-review solution-like-board";
     wrapper.dataset.proposalId = proposalId;
 
     const toolbar = document.createElement("div");
@@ -3185,19 +3183,19 @@
     viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
     viewport.addEventListener("click", suppressSubmissionBoardClick, true);
     viewport.addEventListener("wheel", (event) => {
-      if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      const zoomFactor = event.deltaY < 0 ? 1.08 : 0.92;
+      const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+      const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
       setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
         clientX: event.clientX,
         clientY: event.clientY,
       });
-    });
+    }, { passive: false });
     const stage = document.createElement("div");
     stage.className = "mp-submission-board-stage";
 
     const graph = document.createElement("div");
-    graph.className = `argument-graph story-argument-graph mp-submission-argument-graph ${exactLayout ? "mp-submission-exact-board" : ""}`;
+    graph.className = "argument-graph story-argument-graph solution-argument-graph mp-submission-argument-graph";
     graph.dataset.proposalId = proposalId;
     graph.style.setProperty("--submission-board-zoom", String(submissionReviewZoom(proposalId)));
 
@@ -3207,25 +3205,12 @@
     const pieceLayer = document.createElement("div");
     pieceLayer.className = "argument-piece-layer";
 
-    if (exactLayout) {
-      submittedPuzzleEventPlacements(puzzle, progress).forEach((entry, index) => {
-        const cluster = createSubmittedPuzzleCluster(entry.event, graph, edgeSpecs);
-        const fallback = fallbackSubmissionEventPosition(index);
-        cluster.classList.add("board-event-cluster", "mp-submission-board-cluster");
-        cluster.style.left = entry.left || fallback.left;
-        cluster.style.top = entry.top || fallback.top;
-        graph.append(cluster);
+    [...puzzle.events]
+      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+      .forEach((event) => {
+        clusterGrid.append(createSubmittedPuzzleCluster(event, graph, edgeSpecs));
       });
-      appendSubmittedLoosePieces(pieceLayer, puzzle, progress);
-      graph.append(pieceLayer);
-    } else {
-      [...puzzle.events]
-        .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
-        .forEach((event) => {
-          clusterGrid.append(createSubmittedPuzzleCluster(event, graph, edgeSpecs));
-        });
-      graph.append(clusterGrid, pieceLayer);
-    }
+    graph.append(clusterGrid, pieceLayer);
 
     graph.insertBefore(createSubmittedPuzzleEdges(renderId, edgeSpecs), graph.firstChild);
     stage.append(graph);
@@ -3336,9 +3321,8 @@
 
     const proposalId = wrapper.dataset.proposalId || "submission";
     const zoom = submissionReviewZoom(proposalId);
-    const exactLayout = graph.classList.contains("mp-submission-exact-board");
-    const minWidth = Math.max(exactLayout ? SUBMISSION_BOARD_BASE_SIDE : 1160, viewport.clientWidth / zoom);
-    const minHeight = Math.max(exactLayout ? SUBMISSION_BOARD_BASE_SIDE : 760, viewport.clientHeight / zoom);
+    const minWidth = Math.max(SUBMISSION_BOARD_BASE_SIDE, viewport.clientWidth / zoom);
+    const minHeight = Math.max(SUBMISSION_BOARD_BASE_SIDE, viewport.clientHeight / zoom);
 
     graph.style.width = `${minWidth}px`;
     graph.style.minWidth = `${minWidth}px`;
@@ -3467,70 +3451,6 @@
     return !target.closest("a, button, input, select, textarea");
   }
 
-  function submittedPuzzleProgress(proposal) {
-    if (proposal.metadata?.puzzleProgress && typeof proposal.metadata.puzzleProgress === "object") {
-      return proposal.metadata.puzzleProgress;
-    }
-    return state.game?.puzzleProgressByUser?.[proposal.playerId] || null;
-  }
-
-  function submittedPuzzleEventPlacements(puzzle, progress) {
-    const eventsById = new Map((puzzle.events || []).map((event) => [event.id, event]));
-    const placements = Array.isArray(progress?.placedEvents) ? progress.placedEvents : [];
-    const placedIds = new Set();
-    const placedEvents = placements
-      .map((entry) => {
-        const event = eventsById.get(entry.eventId);
-        if (!event) return null;
-        placedIds.add(event.id);
-        return {
-          event,
-          left: String(entry.left || "").trim(),
-          top: String(entry.top || "").trim(),
-        };
-      })
-      .filter(Boolean);
-
-    (puzzle.events || [])
-      .filter((event) => !placedIds.has(event.id) && (event.slots || []).some((slot) => slot.filled))
-      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
-      .forEach((event, index) => {
-        const fallback = fallbackSubmissionEventPosition(placedEvents.length + index);
-        placedEvents.push({ event, ...fallback });
-      });
-
-    return placedEvents;
-  }
-
-  function fallbackSubmissionEventPosition(index) {
-    const column = index % 2;
-    const row = Math.floor(index / 2);
-    return {
-      left: `${8 + column * 940}px`,
-      top: `${8 + row * 390}px`,
-    };
-  }
-
-  function appendSubmittedLoosePieces(pieceLayer, puzzle, progress) {
-    const unplacedById = new Map((puzzle.unplacedPieces || []).map((piece) => [piece.argumentId, piece]));
-    (progress?.loosePieces || []).forEach((entry) => {
-      const pieceData = unplacedById.get(entry.pieceId) || {
-        argumentId: entry.pieceId || "",
-        role: "Piece",
-        value: entry.pieceId || "Piece",
-      };
-      const piece = document.createElement("div");
-      piece.className = "argument-piece argument-node mp-submitted-piece board-piece mp-submission-loose-piece";
-      piece.style.left = String(entry.left || "8px");
-      piece.style.top = String(entry.top || "8px");
-      piece.innerHTML = `
-        <span class="argument-node-role">${escapeHtml(pieceData.role || "Piece")}</span>
-        <strong>${escapeHtml(pieceData.value || pieceData.argumentId || "Piece")}</strong>
-      `;
-      pieceLayer.append(piece);
-    });
-  }
-
   function clampNumber(value, min, max) {
     return Math.min(Math.max(value, min), max);
   }
@@ -3591,7 +3511,9 @@
       edgeLabel.textContent = slot.relation || slot.label || slot.role || "relates to";
 
       const node = document.createElement("div");
-      node.className = `argument-node argument-target-node ${slot.role || "argument"}-node`;
+      node.className = slot.filled
+        ? `argument-node solution-argument-node ${slot.role || "argument"}-node ${slot.graphNode ? "" : "nongraph-filled"}`
+        : `argument-node argument-target-node ${slot.role || "argument"}-node`;
       node.dataset.submissionSlotId = edgeId;
       node.dataset.argumentId = edgeId;
       node.append(createSubmittedPuzzleSlot(slot));
@@ -3605,9 +3527,9 @@
   }
 
   function createSubmittedPuzzleSlot(slot) {
-    const dropzone = document.createElement("div");
-    dropzone.className = `dropzone argument-dropzone ${slot.filled ? "filled" : "empty"} ${slot.graphNode ? "" : "nongraph"}`;
     if (!slot.filled) {
+      const dropzone = document.createElement("div");
+      dropzone.className = "dropzone argument-dropzone empty";
       const empty = document.createElement("span");
       empty.className = "mp-submission-empty-label";
       empty.textContent = "Empty";
@@ -3615,14 +3537,14 @@
       return dropzone;
     }
 
-    const piece = document.createElement("div");
-    piece.className = `argument-piece argument-node mp-submitted-piece ${slot.graphNode ? "" : "nongraph"}`;
-    piece.innerHTML = `
-      <span class="argument-node-role">${escapeHtml(slot.placedRole || slot.role || "Piece")}</span>
-      <strong>${escapeHtml(slot.placedValue || "Piece")}</strong>
-    `;
-    dropzone.append(piece);
-    return dropzone;
+    const fragment = document.createDocumentFragment();
+    const role = document.createElement("span");
+    role.className = "argument-node-role";
+    role.textContent = slot.placedRole || slot.role || "Piece";
+    const value = document.createElement("strong");
+    value.textContent = slot.placedValue || "Piece";
+    fragment.append(role, value);
+    return fragment;
   }
 
   function createSubmittedPuzzleEdges(renderId, edgeSpecs) {

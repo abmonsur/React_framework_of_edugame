@@ -790,43 +790,30 @@ h2 {
 
 .mp-submission-board-stage {
   position: relative;
-  width: 1160px;
-  height: 760px;
+  width: 1920px;
+  height: 1920px;
 }
 
 .mp-submission-argument-graph {
   position: absolute;
   top: 0;
   left: 0;
-  width: 1160px;
-  min-width: 1160px;
-  min-height: 760px;
+  width: 1920px;
+  min-width: 1920px;
+  min-height: 1920px;
   overflow: visible;
   transform: scale(var(--submission-board-zoom, 1));
   transform-origin: top left;
 }
 
 .mp-submission-argument-graph .story-event-grid {
-  width: min(100%, 1180px);
+  width: min(100%, 980px);
   padding: 28px;
-  gap: 30px;
+  gap: 28px;
 }
 
 .mp-submission-argument-graph .event-graph-cluster {
-  width: min(100%, 1080px);
-  min-height: 350px;
-  padding: 28px 22px 22px;
-}
-
-.mp-submission-exact-board {
-  width: 1920px;
-  min-width: 1920px;
-  height: 1920px;
-  min-height: 1920px;
-}
-
-.mp-submission-exact-board .event-graph-cluster {
-  width: min(920px, calc(100% - 16px));
+  width: min(100%, 920px);
   min-height: 330px;
   padding: 28px 20px 20px;
 }
@@ -850,11 +837,8 @@ h2 {
   background: rgba(255, 255, 255, 0.72);
 }
 
-.mp-submission-argument-graph .dropzone.filled {
-  background: rgba(11, 107, 87, 0.08);
-}
-
-.mp-submission-argument-graph .dropzone.nongraph.filled {
+.mp-submission-argument-graph .nongraph-filled {
+  border-color: #caa46a;
   background: #fff8e9;
 }
 
