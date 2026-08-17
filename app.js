@@ -698,19 +698,24 @@ function cleanupBoardPan(pointerId) {
 function isBoardPanStartTarget(target) {
   if (!(target instanceof Element)) return false;
   if (!target.closest("#puzzleBoardViewport")) return false;
-  return !target.closest([
+  if (target.closest([
     "a",
     "button",
     "input",
     "select",
     "textarea",
+    ".disconnect-connection-button",
+  ].join(", "))) return false;
+
+  if (state.puzzleRenderOptions.solutionMode) return true;
+
+  return !target.closest([
     ".puzzle-event-card",
     ".argument-piece",
     ".argument-node",
     ".dropzone",
     ".argument-edge-label",
     ".argument-edge-line",
-    ".disconnect-connection-button",
   ].join(", "));
 }
 

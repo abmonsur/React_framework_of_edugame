@@ -773,6 +773,8 @@ h2 {
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable both-edges;
+  touch-action: none;
+  cursor: grab;
   border: 1px solid #dfe5ee;
   border-radius: 8px;
   background:
@@ -780,6 +782,10 @@ h2 {
     linear-gradient(90deg, #eef2f7 1px, transparent 1px),
     #fbfcfe;
   background-size: 24px 24px;
+}
+
+.mp-submission-board-viewport.panning {
+  cursor: grabbing;
 }
 
 .mp-submission-board-stage {

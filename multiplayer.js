@@ -120,6 +120,7 @@
   // The proposals panel moves below the board for students; remember its home.
   const proposalsHome = els.proposalsPanel?.parentElement || null;
   let submissionBoardRenderCount = 0;
+  let activeSubmissionBoardPan = null;
 
   function setStatus(message, isError = false) {
     els.status.textContent = message || "";
@@ -2290,9 +2291,8 @@
           await submitPuzzleProposal();
           reportInline(els.status.textContent, false);
           showToast(
-            "Your initial proposal is in! Review it in the “Your submitted proposal” "
-            + "section under the board, and resubmit if you want to update it while the other "
-            + "students finish and the teacher moves to the next phase.",
+            "Your initial proposal is in. You can keep editing the board and resubmit "
+            + "if you want to update it while the teacher keeps proposals open.",
           );
         } catch (error) {
           setStatus(error.message, true);
@@ -2770,32 +2770,22 @@
       els.sharedGraphPanel.hidden = ["setup", "initial_proposals"].includes(state.game.phase);
     }
     if (els.proposalsPanel) {
-      // Setup has nothing to propose; from Corrections on, students work from
-      // the corrections/results panels while the teacher keeps proposal review.
-      els.proposalsPanel.hidden = state.game.phase === "setup"
-        || (!roleIsTeacher() && ["corrections", "final_results"].includes(state.game.phase));
+      // Teacher-only proposal review/scoring. Students submit from the board
+      // controls and execute later from node detail in the shared graph.
+      els.proposalsPanel.hidden = state.game.phase === "setup" || !roleIsTeacher();
     }
     // Students read the story on their board, so the duplicated source text is
     // teacher-only (kept for students in graph-only games where it is the only
     // copy of their assigned texts).
     els.assignedTexts.hidden = !roleIsTeacher() && boardVisible;
-    // During Initial Proposals the submitted proposal reads best after the board
-    // it came from; in later phases it must stay in the workspace where the
-    // action is (e.g. the Execute button during Collaborative Construction).
     if (els.proposalsPanel && els.belowBoard && proposalsHome) {
-      const moveBelowBoard = !roleIsTeacher()
-        && boardVisible
-        && !els.proposalsPanel.hidden
-        && state.game.phase === "initial_proposals";
-      if (moveBelowBoard && els.proposalsPanel.parentElement !== els.belowBoard) {
-        els.belowBoard.append(els.proposalsPanel);
-      } else if (!moveBelowBoard && els.proposalsPanel.parentElement === els.belowBoard) {
+      if (els.proposalsPanel.parentElement === els.belowBoard) {
         proposalsHome.insertBefore(els.proposalsPanel, els.scoringPanel);
       }
-      els.belowBoard.hidden = !moveBelowBoard || els.proposalsPanel.hidden;
+      els.belowBoard.hidden = true;
     }
     if (els.proposalsTitle) {
-      els.proposalsTitle.textContent = roleIsTeacher() ? "Proposals" : "Your submitted proposal";
+      els.proposalsTitle.textContent = "Proposals";
     }
     const turnPhase = ["collaborative_construction", "corrections"].includes(state.game.phase);
     els.turnSummary.hidden = !turnPhase;
@@ -3192,6 +3182,8 @@
 
     const viewport = document.createElement("div");
     viewport.className = "mp-submission-board-viewport";
+    viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
+    viewport.addEventListener("click", suppressSubmissionBoardClick, true);
     viewport.addEventListener("wheel", (event) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
@@ -3394,6 +3386,85 @@
     if (!viewport || !focalPoint) return;
     viewport.scrollLeft = Math.max(0, (focalPoint.boardX * zoom) - focalPoint.offsetX);
     viewport.scrollTop = Math.max(0, (focalPoint.boardY * zoom) - focalPoint.offsetY);
+  }
+
+  function startSubmissionBoardPan(event, viewport) {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (!isSubmissionBoardPanStartTarget(event.target, viewport)) return;
+
+    event.preventDefault();
+    viewport.setPointerCapture?.(event.pointerId);
+    activeSubmissionBoardPan = {
+      viewport,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: viewport.scrollLeft,
+      startScrollTop: viewport.scrollTop,
+      moved: false,
+    };
+
+    document.body.classList.add("board-panning");
+    viewport.classList.add("panning");
+    viewport.addEventListener("pointermove", moveSubmissionBoardPan);
+    viewport.addEventListener("pointerup", finishSubmissionBoardPan, { once: true });
+    viewport.addEventListener("pointercancel", cancelSubmissionBoardPan, { once: true });
+  }
+
+  function moveSubmissionBoardPan(event) {
+    const pan = activeSubmissionBoardPan;
+    if (!pan || event.pointerId !== pan.pointerId) return;
+
+    const deltaX = event.clientX - pan.startX;
+    const deltaY = event.clientY - pan.startY;
+    if (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2) pan.moved = true;
+    pan.viewport.scrollLeft = pan.startScrollLeft - deltaX;
+    pan.viewport.scrollTop = pan.startScrollTop - deltaY;
+  }
+
+  function finishSubmissionBoardPan(event) {
+    if (!activeSubmissionBoardPan || event.pointerId !== activeSubmissionBoardPan.pointerId) return;
+    cleanupSubmissionBoardPan(event.pointerId);
+  }
+
+  function cancelSubmissionBoardPan(event) {
+    if (!activeSubmissionBoardPan || event.pointerId !== activeSubmissionBoardPan.pointerId) return;
+    cleanupSubmissionBoardPan(event.pointerId);
+  }
+
+  function cleanupSubmissionBoardPan(pointerId) {
+    const pan = activeSubmissionBoardPan;
+    if (!pan) return;
+    pan.viewport.removeEventListener("pointermove", moveSubmissionBoardPan);
+    pan.viewport.removeEventListener("pointerup", finishSubmissionBoardPan);
+    pan.viewport.removeEventListener("pointercancel", cancelSubmissionBoardPan);
+    try {
+      pan.viewport.releasePointerCapture?.(pointerId);
+    } catch {
+      // Pointer capture can already be released by browser cancellation.
+    }
+    if (pan.moved) {
+      pan.viewport.dataset.suppressClick = "true";
+      window.setTimeout(() => {
+        if (pan.viewport.dataset.suppressClick === "true") delete pan.viewport.dataset.suppressClick;
+      }, 100);
+    }
+    pan.viewport.classList.remove("panning");
+    document.body.classList.remove("board-panning");
+    activeSubmissionBoardPan = null;
+  }
+
+  function suppressSubmissionBoardClick(event) {
+    const viewport = event.currentTarget;
+    if (!(viewport instanceof HTMLElement) || viewport.dataset.suppressClick !== "true") return;
+    delete viewport.dataset.suppressClick;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function isSubmissionBoardPanStartTarget(target, viewport) {
+    if (!(target instanceof Element) || !viewport.contains(target)) return false;
+    return !target.closest("a, button, input, select, textarea");
   }
 
   function submittedPuzzleProgress(proposal) {
