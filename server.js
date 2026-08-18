@@ -11,7 +11,7 @@ const { gameDataFromZip } = require("./zip_import");
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8000);
 const STORE_PATH = process.env.GAME_STORE_PATH || path.join(ROOT, "data", "game_store.json");
-const BUILD_ID = "proposal-solution-v39";
+const BUILD_ID = "comparison-lenses-v42";
 
 let store = loadStore();
 engine.seedSampleStore(store);
@@ -365,6 +365,13 @@ async function handleApi(req, res, url) {
       const chat = engine.addChatMessage(store, gameId, user.id, body);
       saveStore();
       sendJson(res, 201, { chat, game: engine.getGameView(store, gameId, user.id) });
+      return;
+    }
+
+    if (method === "POST" && parts[3] === "discussion") {
+      const game = engine.updateDiscussionFocus(store, gameId, user.id, body);
+      saveStore();
+      sendJson(res, 200, { game });
       return;
     }
 

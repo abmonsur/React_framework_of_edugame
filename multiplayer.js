@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const CLIENT_BUILD_ID = "proposal-solution-v39";
+  const CLIENT_BUILD_ID = "comparison-lenses-v42";
   const LOCAL_STORE_KEY = "mpLocalStoreV1";
   const SUBMISSION_BOARD_ZOOM_MIN = 0.5;
   const SUBMISSION_BOARD_ZOOM_MAX = 2.4;
@@ -21,6 +21,13 @@
     final_results: "Final Results",
   };
   const PHASE_ORDER = Object.keys(PHASE_LABELS);
+  const COMPARISON_LENSES = [
+    { id: "graphical", label: "Graphical Lens" },
+    { id: "evidence", label: "Evidence Lens" },
+    { id: "prediction", label: "Prediction Lens" },
+    { id: "context", label: "Context Lens" },
+  ];
+  const PREDICTION_MAX_DEPTH = 3;
 
   const state = {
     token: safeStorageGet("mpToken"),
@@ -33,10 +40,16 @@
     localMode: false,
     selectedGameId: safeStorageGet("mpGameId"),
     selectedProposalId: "",
+    comparisonLeftId: "",
+    comparisonRightId: "",
+    activeComparisonLens: "graphical",
+    comparisonScenarioNodeId: "",
+    comparisonOverlayOpen: false,
     renderedPuzzleKey: "",
     puzzleSaveTimer: null,
     pendingPuzzleProgress: null,
     submissionReviewZooms: {},
+    lastDiscussionFocusEventId: "",
     pollId: null,
   };
 
@@ -82,9 +95,11 @@
     proposalsTitle: document.querySelector("#mpProposalsTitle"),
     belowBoard: document.querySelector("#mpBelowBoard"),
     graph: document.querySelector("#mpGraph"),
+    comparisonToggleButton: document.querySelector("#mpComparisonToggleButton"),
     puzzleProposalTools: document.querySelector("#mpPuzzleProposalTools"),
     submitPuzzleProposalButton: document.querySelector("#mpSubmitPuzzleProposalButton"),
     proposalForm: document.querySelector("#mpProposalForm"),
+    comparisonPanel: document.querySelector("#mpComparisonPanel"),
     proposalList: document.querySelector("#mpProposalList"),
     proposalReview: document.querySelector("#mpProposalReview"),
     scoringPanel: document.querySelector("#mpScoringPanel"),
@@ -272,7 +287,8 @@
     if (!response.ok) {
       const previousApiBase = state.apiBase || "";
       const authEndpoint = ["/api/login", "/api/register"].includes(path);
-      const shouldTryAnotherApiBase = [404, 405, 501].includes(response.status)
+      const hasApiErrorPayload = Object.prototype.hasOwnProperty.call(payload, "error");
+      const shouldTryAnotherApiBase = (!hasApiErrorPayload && [404, 405, 501].includes(response.status))
         || (authEndpoint && Boolean(previousApiBase) && [401, 409].includes(response.status));
       if (shouldTryAnotherApiBase) {
         state.apiReady = false;
@@ -673,6 +689,7 @@
         corrections: [],
         turn: { phase: null, order: [], index: 0, updatedAt: nowIso() },
         scoring: { phase2: null, final: null },
+        discussion: { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" },
         finalResults: null,
         puzzleData: null,
         puzzleProgress: {},
@@ -772,6 +789,14 @@
         corrections: Array.isArray(game.corrections) ? game.corrections : [],
         turn: game.turn || { phase: null, order: [], index: 0, updatedAt: nowIso() },
         scoring: game.scoring || { phase2: null, final: null },
+        discussion: game.discussion && typeof game.discussion === "object"
+          ? {
+            focusEventId: String(game.discussion.focusEventId || ""),
+            leaderUserId: (Array.isArray(game.players) ? game.players : []).includes(game.discussion.leaderUserId) ? game.discussion.leaderUserId : "",
+            updatedBy: String(game.discussion.updatedBy || ""),
+            updatedAt: String(game.discussion.updatedAt || ""),
+          }
+          : { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" },
         finalResults: game.finalResults || null,
         puzzleData: game.puzzleData || null,
         participation: game.participation || {},
@@ -853,6 +878,11 @@
     if (!Array.isArray(game.correctionChoices)) game.correctionChoices = [];
     if (!game.turn) game.turn = { phase: null, order: [], index: 0, updatedAt: nowIso() };
     if (!game.scoring) game.scoring = { phase2: null, final: null };
+    if (!game.discussion || typeof game.discussion !== "object") game.discussion = { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" };
+    game.discussion.focusEventId = String(game.discussion.focusEventId || "");
+    game.discussion.leaderUserId = game.players.includes(game.discussion.leaderUserId) ? game.discussion.leaderUserId : "";
+    game.discussion.updatedBy = String(game.discussion.updatedBy || "");
+    game.discussion.updatedAt = String(game.discussion.updatedAt || "");
     localCollapseSubmittedPuzzleProposals(game);
     return game;
   }
@@ -978,6 +1008,7 @@
       correctionChoices: game.correctionChoices,
       corrections: game.corrections,
       scoring: game.scoring,
+      discussion: game.discussion,
       finalResults: game.finalResults,
       puzzleData: game.puzzleData,
       puzzleProgress: game.puzzleProgress?.[user.id] || null,
@@ -1337,6 +1368,7 @@
     game.corrections = [];
     game.turn = { phase: null, order: [], index: 0, updatedAt: nowIso() };
     game.scoring = { phase2: null, final: null };
+    game.discussion = { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" };
     game.finalResults = null;
     game.puzzleProgress = {};
     game.puzzleData = {
@@ -1492,6 +1524,94 @@
     };
   }
 
+  function localDiscussionEventIdForNode(nodeId) {
+    const id = String(nodeId || "").trim();
+    return id.includes(":") ? id.split(":")[0] : id;
+  }
+
+  function localDiscussionEventIdsForIssue(issue) {
+    const edge = issue.edge || {};
+    const expected = issue.expected || {};
+    return [...new Set([edge.source, edge.target, expected.source, expected.target].map(localDiscussionEventIdForNode).filter(Boolean))];
+  }
+
+  function localDiscussionEventCounts(score) {
+    const counts = new Map();
+    const addIssue = (issue) => {
+      localDiscussionEventIdsForIssue(issue).forEach((eventId) => {
+        counts.set(eventId, (counts.get(eventId) || 0) + 1);
+      });
+    };
+    (score?.edgeAnalyses || []).filter((analysis) => analysis.status !== "correct").forEach(addIssue);
+    (score?.missingEdges || []).forEach(addIssue);
+    return counts;
+  }
+
+  function localDefaultDiscussionEventId(score) {
+    return [...localDiscussionEventCounts(score).entries()]
+      .sort((left, right) => (right[1] - left[1]) || left[0].localeCompare(right[0]))[0]?.[0] || "";
+  }
+
+  function localDiscussionLeaderForEvent(game, eventId, preferredUserId = "") {
+    if (preferredUserId && game.players.includes(preferredUserId)) {
+      const ownsFocusedNode = game.nodes.some((node) => (
+        localDiscussionEventIdForNode(node.id) === eventId
+        && (node.ownerIds || []).includes(preferredUserId)
+      ));
+      if (ownsFocusedNode) return preferredUserId;
+    }
+    const ownerCounts = new Map();
+    game.nodes
+      .filter((node) => localDiscussionEventIdForNode(node.id) === eventId)
+      .forEach((node) => {
+        (node.ownerIds || []).forEach((ownerId) => {
+          if (game.players.includes(ownerId)) ownerCounts.set(ownerId, (ownerCounts.get(ownerId) || 0) + 1);
+        });
+      });
+    return [...ownerCounts.entries()]
+      .sort((left, right) => (right[1] - left[1]) || game.players.indexOf(left[0]) - game.players.indexOf(right[0]))[0]?.[0]
+      || game.players[0]
+      || "";
+  }
+
+  function localInitializeDiscussion(game, score, updatedBy = "") {
+    const focusEventId = localDefaultDiscussionEventId(score);
+    game.discussion = {
+      focusEventId,
+      leaderUserId: localDiscussionLeaderForEvent(game, focusEventId),
+      updatedBy,
+      updatedAt: nowIso(),
+    };
+  }
+
+  function localUpdateDiscussionFocus(store, game, user, input = {}) {
+    if (game.phase !== "scoring_discussion") localError(409, "Discussion focus is only editable during Scoring and Discussion.");
+    const discussion = game.discussion || { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" };
+    const isTeacher = game.teacherId === user.id;
+    const isLeader = discussion.leaderUserId && discussion.leaderUserId === user.id;
+    if (!isTeacher && !isLeader) localError(403, "Only the teacher or current discussion leader can change focus.");
+
+    const score = game.scoring.phase2 || localScoreGraph(game.sharedEdges, game.goldEdges);
+    const allowedFocusIds = localDiscussionEventCounts(score);
+    const requestedFocus = String(input.focusEventId ?? discussion.focusEventId ?? "").trim();
+    if (requestedFocus && !allowedFocusIds.has(requestedFocus)) localError(400, "Unknown discussion item.");
+
+    const wantsLeaderChange = Object.prototype.hasOwnProperty.call(input, "leaderUserId");
+    if (wantsLeaderChange && !isTeacher) localError(403, "Only the teacher can assign the discussion leader.");
+    const requestedLeader = String(input.leaderUserId || "").trim();
+    if (requestedLeader && !game.players.includes(requestedLeader)) localError(400, "Discussion leader must be a student in this game.");
+
+    const focusEventId = requestedFocus || localDefaultDiscussionEventId(score);
+    game.discussion = {
+      focusEventId,
+      leaderUserId: wantsLeaderChange
+        ? requestedLeader
+        : localDiscussionLeaderForEvent(game, focusEventId, discussion.leaderUserId),
+      updatedBy: user.id,
+      updatedAt: nowIso(),
+    };
+  }
+
   function localBuildFinalResults(store, game) {
     const phase2 = game.scoring.phase2 || localScoreGraph(game.startingEdges, game.goldEdges);
     const final = game.scoring.final || localScoreGraph(game.sharedEdges, game.goldEdges);
@@ -1519,7 +1639,10 @@
       if (!game.players.length) localError(409, "Add at least one student before collaborative construction.");
       localInitRoundRobin(game, phase);
     }
-    if (phase === "scoring_discussion") game.scoring.phase2 = localScoreGraph(game.sharedEdges, game.goldEdges);
+    if (phase === "scoring_discussion") {
+      game.scoring.phase2 = localScoreGraph(game.sharedEdges, game.goldEdges);
+      localInitializeDiscussion(game, game.scoring.phase2, userId);
+    }
     if (phase === "corrections") {
       if (!game.scoring.phase2) game.scoring.phase2 = localScoreGraph(game.sharedEdges, game.goldEdges);
       if (!game.players.length) localError(409, "Add at least one student before corrections.");
@@ -1846,6 +1969,7 @@
         corrections: [],
         turn: { phase: null, order: [], index: 0, updatedAt: nowIso() },
         scoring: { phase2: null, final: null },
+        discussion: { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" },
         finalResults: null,
         puzzleData: null,
         puzzleProgress: {},
@@ -2034,6 +2158,13 @@
         return { game: localGetGameView(store, game.id, user.id) };
       }
 
+      if (method === "POST" && parts[3] === "discussion") {
+        localEnsureGameAccess(store, game, user.id);
+        localUpdateDiscussionFocus(store, game, user, body);
+        saveLocalStore(store);
+        return { game: localGetGameView(store, game.id, user.id) };
+      }
+
       if (method === "POST" && parts[3] === "corrections" && parts.length === 4) {
         localEnsureGameAccess(store, game, user.id);
         if (user.role !== "student") localError(403, "Only students submit corrections.");
@@ -2127,10 +2258,51 @@
     });
 
     function setFormPending(form, pending) {
+      if (!form) return;
       form.classList.toggle("pending", pending);
       form.querySelectorAll("button").forEach((button) => {
         button.disabled = pending;
       });
+    }
+
+    function resetJoinFormForRetry() {
+      setFormPending(els.joinGameForm, false);
+      const joinInput = els.joinGameForm?.elements?.joinCode;
+      if (joinInput) {
+        joinInput.value = "";
+        if (!els.joinGameForm.hidden) joinInput.focus();
+      }
+    }
+
+    async function refreshSession() {
+      joinSubmitSeq += 1;
+      gameLoadSeq += 1;
+      setFormPending(els.createGameForm, false);
+      resetJoinFormForRetry();
+
+      if (!state.user) {
+        renderAuthState();
+        setStatus("");
+        return;
+      }
+
+      const openGameId = state.game?.id || "";
+      setStatus("Refreshing...");
+      try {
+        await loadGames();
+        if (openGameId) {
+          await loadGame(openGameId);
+          setStatus("Game refreshed.");
+          return;
+        }
+        state.selectedGameId = "";
+        safeStorageRemove("mpGameId");
+        renderGame();
+        renderGameList();
+        setStatus("Ready. Enter a game code.");
+      } catch (error) {
+        setStatus(error.message, true);
+      }
     }
 
     // Enter in any dialog field submits its form (explicitly, so exactly once).
@@ -2175,6 +2347,10 @@
       state.game = null;
       state.games = [];
       state.selectedGameId = "";
+      state.selectedProposalId = "";
+      state.comparisonLeftId = "";
+      state.comparisonRightId = "";
+      state.comparisonOverlayOpen = false;
       state.renderedPuzzleKey = "";
       state.pendingPuzzleProgress = null;
       if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
@@ -2192,9 +2368,13 @@
       loadGames().catch((error) => setStatus(error.message, true));
     });
 
-    els.refreshButton.addEventListener("click", () => loadGames().catch((error) => setStatus(error.message, true)));
+    els.refreshButton.addEventListener("click", () => refreshSession());
     els.showPuzzleButton.addEventListener("click", () => {
       document.querySelector(".game-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    els.comparisonToggleButton?.addEventListener("click", () => {
+      state.comparisonOverlayOpen = !state.comparisonOverlayOpen;
+      renderComparisonView(state.game?.proposals || []);
     });
 
     els.createGameForm.addEventListener("submit", async (event) => {
@@ -2228,17 +2408,20 @@
 
     els.joinGameForm.addEventListener("submit", async (event) => {
       event.preventDefault();
+      const joinSeq = ++joinSubmitSeq;
       setFormPending(els.joinGameForm, true);
       try {
         const data = formData(els.joinGameForm);
         const { game } = await api("/api/games/join", { method: "POST", body: { joinCode: data.joinCode } });
+        if (joinSeq !== joinSubmitSeq) return;
         resetForm(els.joinGameForm);
         await loadGame(game.id);
+        if (joinSeq !== joinSubmitSeq) return;
         setStatus("Joined game.");
       } catch (error) {
-        setStatus(error.message, true);
+        if (joinSeq === joinSubmitSeq) setStatus(error.message, true);
       } finally {
-        setFormPending(els.joinGameForm, false);
+        if (joinSeq === joinSubmitSeq) setFormPending(els.joinGameForm, false);
       }
     });
 
@@ -2534,6 +2717,18 @@
     if (!options.silent) setStatus(`Scored ${username}'s submission.`);
   }
 
+  async function updateDiscussionFocus(focusEventId, leaderUserId = undefined) {
+    const body = { focusEventId };
+    if (leaderUserId !== undefined) body.leaderUserId = leaderUserId;
+    const { game } = await api(`/api/games/${state.game.id}/discussion`, {
+      method: "POST",
+      body,
+    });
+    state.game = game;
+    renderGame();
+    setStatus("Discussion focus updated.");
+  }
+
   async function removePlayer(playerId, username) {
     if (!roleIsTeacher()) throw new Error("Only teachers can remove players.");
     const confirmed = window.confirm(`Remove ${username} from this game?`);
@@ -2587,6 +2782,9 @@
   // Generation counter: leaving a game (or losing the session) invalidates any
   // game fetch still in flight, so a slow response can't reopen the game view.
   let gameLoadSeq = 0;
+  // Generation counter for join attempts: Refresh can abandon a slow join
+  // request so its late response does not reopen the loading state.
+  let joinSubmitSeq = 0;
   // Last-seen etag per game: unchanged games poll as cheap 304s.
   const gameEtags = new Map();
 
@@ -2601,6 +2799,12 @@
     if (payload.notModified) return;
     gameEtags.set(gameId, api.lastEtag);
     const { game } = payload;
+    if (state.game?.id && state.game.id !== game.id) {
+      state.selectedProposalId = "";
+      state.comparisonLeftId = "";
+      state.comparisonRightId = "";
+      state.comparisonOverlayOpen = false;
+    }
     state.game = game;
     state.selectedGameId = game.id;
     safeStorageSet("mpGameId", game.id);
@@ -2615,6 +2819,10 @@
     state.game = null;
     state.games = [];
     state.selectedGameId = "";
+    state.selectedProposalId = "";
+    state.comparisonLeftId = "";
+    state.comparisonRightId = "";
+    state.comparisonOverlayOpen = false;
     state.renderedPuzzleKey = "";
     state.pendingPuzzleProgress = null;
     if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
@@ -2630,6 +2838,10 @@
     gameLoadSeq += 1;
     state.game = null;
     state.selectedGameId = "";
+    state.selectedProposalId = "";
+    state.comparisonLeftId = "";
+    state.comparisonRightId = "";
+    state.comparisonOverlayOpen = false;
     state.renderedPuzzleKey = "";
     safeStorageRemove("mpGameId");
     stopPolling();
@@ -2959,6 +3171,7 @@
     els.proposalList.innerHTML = "";
 
     const visibleProposals = state.game.proposals || [];
+    renderComparisonView(visibleProposals);
     if (!visibleProposals.length && !roleIsTeacher()) {
       const boardPointer = document.body.classList.contains("mp-has-puzzle")
         ? " Build it on the proposal board above and click “Submit initial proposal”."
@@ -3057,6 +3270,7 @@
   async function selectProposal(proposalId, username) {
     if (!roleIsTeacher()) return;
     state.selectedProposalId = proposalId;
+    state.comparisonRightId = `proposal:${proposalId}`;
     const proposal = state.game.proposals.find((candidate) => candidate.id === proposalId);
     renderProposals();
     if (proposal && !proposal.score) {
@@ -3113,6 +3327,1028 @@
       empty.textContent = "Scoring this submission...";
       els.proposalReview.append(empty);
     }
+  }
+
+  function renderComparisonView(visibleProposals = state.game?.proposals || []) {
+    if (!els.comparisonPanel) return;
+    const alternatives = comparisonAlternatives(visibleProposals);
+    const sharedGraphVisible = Boolean(state.game && !["setup", "initial_proposals"].includes(state.game.phase));
+    const show = Boolean(sharedGraphVisible && alternatives.length >= 2);
+    if (els.comparisonToggleButton) {
+      els.comparisonToggleButton.hidden = !show;
+      els.comparisonToggleButton.textContent = state.comparisonOverlayOpen ? "Close comparison" : "Compare";
+      els.comparisonToggleButton.setAttribute("aria-expanded", String(Boolean(show && state.comparisonOverlayOpen)));
+    }
+    els.sharedGraphPanel?.classList.toggle("with-comparison-overlay", show && state.comparisonOverlayOpen);
+    els.comparisonPanel.innerHTML = "";
+    if (!show) {
+      state.comparisonOverlayOpen = false;
+      els.comparisonPanel.hidden = true;
+      return;
+    }
+    if (!state.comparisonOverlayOpen) {
+      els.comparisonPanel.hidden = true;
+      return;
+    }
+    els.comparisonPanel.hidden = false;
+
+    syncComparisonSelection(alternatives);
+    const { left, right } = selectedComparisonAlternatives(alternatives);
+    state.comparisonLeftId = left.id;
+    state.comparisonRightId = right.id;
+
+    const heading = document.createElement("div");
+    heading.className = "mp-comparison-heading";
+    heading.innerHTML = `
+      <div>
+        <span>Comparison Lenses</span>
+        <h4 id="mpComparisonTitle">Compare Alternatives</h4>
+      </div>
+    `;
+    const headingActions = document.createElement("div");
+    headingActions.className = "mp-comparison-heading-actions";
+
+    const lensTabs = document.createElement("div");
+    lensTabs.className = "mp-lens-tabs";
+    if (!COMPARISON_LENSES.some((lens) => lens.id === state.activeComparisonLens)) {
+      state.activeComparisonLens = "graphical";
+    }
+    COMPARISON_LENSES.forEach((lens) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = state.activeComparisonLens === lens.id ? "active" : "";
+      tab.textContent = lens.label;
+      tab.setAttribute("aria-pressed", String(state.activeComparisonLens === lens.id));
+      tab.addEventListener("click", () => {
+        state.activeComparisonLens = lens.id;
+        renderComparisonView(visibleProposals);
+      });
+      lensTabs.append(tab);
+    });
+
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "secondary mp-comparison-close";
+    closeButton.textContent = "Close";
+    closeButton.addEventListener("click", () => {
+      state.comparisonOverlayOpen = false;
+      renderComparisonView(visibleProposals);
+    });
+    headingActions.append(lensTabs, closeButton);
+    heading.append(headingActions);
+
+    const base = document.createElement("div");
+    base.className = "mp-comparison-base-row";
+    base.append(createComparisonBaseSelect(alternatives, left.id));
+
+    const body = document.createElement("div");
+    body.className = "mp-comparison-body";
+    body.append(
+      createComparisonAlternativeList(alternatives, left.id, right.id),
+      createComparisonPreview(left, right),
+    );
+
+    els.comparisonPanel.append(heading, base, body);
+  }
+
+  function comparisonAlternatives(visibleProposals = []) {
+    const alternatives = [];
+    const sharedEdges = comparisonEdges(state.game?.sharedEdges || [], "shared");
+    alternatives.push({
+      id: "shared",
+      type: "shared",
+      label: state.game?.phase === "initial_proposals" ? "Starting graph" : "Shared graph",
+      meta: edgeCountText(sharedEdges.length),
+      edges: sharedEdges,
+    });
+
+    visibleProposals
+      .slice()
+      .sort((left, right) => userName(left.playerId).localeCompare(userName(right.playerId)))
+      .forEach((proposal) => {
+        const edges = comparisonEdges(graphEdgesFromChange(proposal.change), proposal.id);
+        const scoreText = proposal.score ? ` · F1 ${Math.round(Number(proposal.score.f1 || 0) * 100)}%` : "";
+        const filled = Number(proposal.metadata?.puzzle?.filledCount || proposal.metadata?.filledCount || 0);
+        const total = Number(proposal.metadata?.puzzle?.totalSlots || proposal.metadata?.totalSlots || 0);
+        const slotText = total ? ` · ${filled}/${total} slots` : "";
+        alternatives.push({
+          id: `proposal:${proposal.id}`,
+          type: "proposal",
+          proposalId: proposal.id,
+          label: `${userName(proposal.playerId)} submission`,
+          meta: `${edgeCountText(edges.length)}${slotText}${scoreText}`,
+          edges,
+        });
+      });
+
+    if ((state.game?.goldEdges || []).length) {
+      const goldEdges = comparisonEdges(state.game.goldEdges, "gold");
+      alternatives.push({
+        id: "gold",
+        type: "gold",
+        label: "Solution graph",
+        meta: edgeCountText(goldEdges.length),
+        edges: goldEdges,
+      });
+    }
+
+    return alternatives;
+  }
+
+  function selectedComparisonAlternatives(alternatives) {
+    const left = alternatives.find((alternative) => alternative.id === state.comparisonLeftId) || alternatives[0];
+    const right = alternatives.find((alternative) => alternative.id === state.comparisonRightId && alternative.id !== left.id)
+      || alternatives.find((alternative) => alternative.id !== left.id)
+      || alternatives[1];
+    return { left, right };
+  }
+
+  function comparisonEdges(edges = [], sourceId = "graph") {
+    return edges
+      .filter((edge) => edge?.source && edge?.target && edge?.label)
+      .map((edge, index) => ({
+        ...edge,
+        id: edge.id || `${sourceId}-edge-${index + 1}`,
+      }));
+  }
+
+  function edgeCountText(count) {
+    return `${count} edge${count === 1 ? "" : "s"}`;
+  }
+
+  function syncComparisonSelection(alternatives) {
+    const ids = new Set(alternatives.map((alternative) => alternative.id));
+    const selectedProposalAlternativeId = state.selectedProposalId ? `proposal:${state.selectedProposalId}` : "";
+
+    if (!ids.has(state.comparisonLeftId) || !ids.has(state.comparisonRightId)) {
+      if (selectedProposalAlternativeId && ids.has(selectedProposalAlternativeId)) {
+        state.comparisonRightId = selectedProposalAlternativeId;
+        state.comparisonLeftId = firstComparisonAlternativeId(alternatives, selectedProposalAlternativeId, ["shared", "proposal", "gold"]);
+      } else {
+        const proposalIds = alternatives.filter((alternative) => alternative.type === "proposal").map((alternative) => alternative.id);
+        if (proposalIds.length >= 2) {
+          state.comparisonLeftId = proposalIds[0];
+          state.comparisonRightId = proposalIds[1];
+        } else {
+          state.comparisonLeftId = alternatives.find((alternative) => alternative.type === "shared")?.id || alternatives[0]?.id || "";
+          state.comparisonRightId = firstComparisonAlternativeId(alternatives, state.comparisonLeftId, ["proposal", "gold", "shared"]);
+        }
+      }
+    }
+
+    if (state.comparisonLeftId === state.comparisonRightId) {
+      state.comparisonRightId = firstComparisonAlternativeId(alternatives, state.comparisonLeftId, ["proposal", "gold", "shared"]);
+    }
+  }
+
+  function firstComparisonAlternativeId(alternatives, exceptId, preferredTypes = []) {
+    for (const type of preferredTypes) {
+      const match = alternatives.find((alternative) => alternative.type === type && alternative.id !== exceptId);
+      if (match) return match.id;
+    }
+    return alternatives.find((alternative) => alternative.id !== exceptId)?.id || "";
+  }
+
+  function createComparisonBaseSelect(alternatives, selectedId) {
+    const label = document.createElement("label");
+    label.className = "mp-comparison-base-select";
+    const span = document.createElement("span");
+    span.textContent = "Compare from";
+
+    const select = document.createElement("select");
+    select.value = selectedId;
+    select.innerHTML = alternatives.map((alternative) => `
+      <option value="${escapeHtml(alternative.id)}" ${alternative.id === selectedId ? "selected" : ""}>
+        ${escapeHtml(alternative.label)}
+      </option>
+    `).join("");
+    select.addEventListener("change", () => {
+      state.comparisonLeftId = select.value;
+      if (state.comparisonLeftId === state.comparisonRightId) {
+        state.comparisonRightId = firstComparisonAlternativeId(alternatives, state.comparisonLeftId, ["proposal", "gold", "shared"]);
+      }
+      renderComparisonView(state.game?.proposals || []);
+    });
+
+    label.append(span, select);
+    return label;
+  }
+
+  function createComparisonAlternativeList(alternatives, baseId, selectedId) {
+    const list = document.createElement("div");
+    list.className = "mp-comparison-choice-list";
+    const title = document.createElement("div");
+    title.className = "mp-comparison-choice-heading";
+    title.innerHTML = "<span>Alternatives</span><strong>Hover or focus to preview</strong>";
+    list.append(title);
+
+    alternatives
+      .filter((alternative) => alternative.id !== baseId)
+      .forEach((alternative) => {
+        const base = alternatives.find((candidate) => candidate.id === baseId) || alternatives[0];
+        const analysis = analyzeGraphAlternatives(base, alternative);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `mp-comparison-choice ${alternative.id === selectedId ? "selected" : ""}`;
+        button.dataset.comparisonAlternativeId = alternative.id;
+        button.setAttribute("aria-pressed", String(alternative.id === selectedId));
+        button.innerHTML = `
+          <span>${escapeHtml(alternative.label)}</span>
+          <small>${escapeHtml(alternative.meta)}</small>
+          <em>${escapeHtml(analysis.rightDifferentEdgeCount)} differing edge${analysis.rightDifferentEdgeCount === 1 ? "" : "s"}</em>
+        `;
+        const preview = () => previewComparisonAlternative(alternatives, alternative.id);
+        button.addEventListener("mouseenter", preview);
+        button.addEventListener("focus", preview);
+        button.addEventListener("click", () => {
+          state.comparisonRightId = alternative.id;
+          if (alternative.type === "proposal") state.selectedProposalId = alternative.proposalId;
+          renderComparisonView(state.game?.proposals || []);
+        });
+        list.append(button);
+      });
+
+    return list;
+  }
+
+  function previewComparisonAlternative(alternatives, alternativeId) {
+    if (state.comparisonRightId === alternativeId) return;
+    state.comparisonRightId = alternativeId;
+    const { left, right } = selectedComparisonAlternatives(alternatives);
+    const preview = els.comparisonPanel?.querySelector(".mp-comparison-preview");
+    if (preview) preview.replaceWith(createComparisonPreview(left, right));
+    els.comparisonPanel?.querySelectorAll(".mp-comparison-choice").forEach((button) => {
+      const selected = button.dataset.comparisonAlternativeId === alternativeId;
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+  }
+
+  function createComparisonPreview(left, right) {
+    const analysis = analyzeGraphAlternatives(left, right);
+    const preview = document.createElement("div");
+    preview.className = "mp-comparison-preview";
+
+    const summary = document.createElement("div");
+    summary.className = "mp-comparison-summary";
+    summary.innerHTML = [
+      comparisonStat("Exact matches", analysis.sameEdgeCount),
+      comparisonStat("Base differs", analysis.leftDifferentEdgeCount),
+      comparisonStat("Alternative differs", analysis.rightDifferentEdgeCount),
+      comparisonStat("Changed nodes", analysis.differentNodeCount),
+    ].join("");
+
+    preview.append(summary);
+    if (state.activeComparisonLens === "context") {
+      preview.append(createComparisonLegend({ includeContext: true }), createContextLens(left, right));
+    } else if (state.activeComparisonLens === "evidence") {
+      preview.append(createEvidenceLens(left, right, analysis));
+    } else if (state.activeComparisonLens === "prediction") {
+      preview.append(createPredictionLens(left, right, analysis));
+    } else {
+      preview.append(createComparisonLegend(), createGraphicalLens(left, right, analysis));
+    }
+    return preview;
+  }
+
+  function createComparisonLegend(options = {}) {
+    const legend = document.createElement("div");
+    legend.className = "mp-comparison-legend";
+    legend.innerHTML = `
+      <span><i class="same"></i> Exact match</span>
+      <span><i class="unique"></i> Only here</span>
+      <span><i class="changed"></i> Changed</span>
+      <span><i class="ghost"></i> Absent here</span>
+      ${options.includeContext ? `<span><i class="context"></i> Shared context</span>` : ""}
+    `;
+    return legend;
+  }
+
+  function createGraphicalLens(left, right, analysis) {
+    const lens = document.createElement("div");
+    lens.className = "mp-graphical-lens";
+    lens.append(
+      createComparisonSide("left", left, analysis.left, analysis.layout),
+      createComparisonSide("right", right, analysis.right, analysis.layout),
+    );
+    return lens;
+  }
+
+  function createEvidenceLens(left, right, analysis) {
+    const lens = document.createElement("div");
+    lens.className = "mp-evidence-lens";
+    lens.append(
+      createEvidenceSide("left", left, analysis.left),
+      createEvidenceSide("right", right, analysis.right),
+    );
+    return lens;
+  }
+
+  function createEvidenceSide(side, alternative, sideAnalysis) {
+    const article = document.createElement("article");
+    article.className = `mp-lens-side mp-evidence-side ${side}`;
+    const differentEdges = sideAnalysis.edges.filter((analysis) => analysis.status !== "same");
+    const edgesToShow = differentEdges.length ? differentEdges : sideAnalysis.edges;
+    article.innerHTML = `
+      <div class="mp-comparison-side-heading">
+        <div>
+          <strong>${escapeHtml(alternative.label)}</strong>
+          <span>${escapeHtml(differentEdges.length ? "Disputed evidence" : "Fragment evidence")}</span>
+        </div>
+      </div>
+    `;
+
+    const list = document.createElement("div");
+    list.className = "mp-evidence-list";
+    if (!edgesToShow.length) {
+      list.append(createLensEmptyState("No graph edges to check for evidence."));
+    } else {
+      edgesToShow.slice(0, 8).forEach((edgeAnalysis) => {
+        list.append(createEvidenceItem(edgeAnalysis));
+      });
+      if (edgesToShow.length > 8) {
+        list.append(createLensEmptyState(`${edgesToShow.length - 8} more edge${edgesToShow.length - 8 === 1 ? "" : "s"} not shown.`));
+      }
+    }
+    article.append(list);
+    return article;
+  }
+
+  function createEvidenceItem(edgeAnalysis) {
+    const visualClass = comparisonVisualClass(edgeAnalysis.status);
+    const item = document.createElement("section");
+    item.className = `mp-evidence-item ${visualClass}`;
+    const heading = document.createElement("div");
+    heading.className = "mp-evidence-item-heading";
+    heading.innerHTML = `
+      <strong>${escapeHtml(edgeLabel(edgeAnalysis.edge))}</strong>
+      <small>${escapeHtml(comparisonStatusLabel(edgeAnalysis.status))}</small>
+    `;
+    item.append(heading);
+
+    const snippets = evidenceForEdge(edgeAnalysis.edge).slice(0, 3);
+    if (!snippets.length) {
+      item.append(createLensEmptyState("No matching evidence text found."));
+      return item;
+    }
+
+    snippets.forEach((snippet) => {
+      const block = document.createElement("blockquote");
+      block.className = "mp-evidence-snippet";
+      block.innerHTML = `
+        <span>${escapeHtml(snippet.title)}</span>
+        <p>${escapeHtml(snippet.text)}</p>
+      `;
+      item.append(block);
+    });
+    return item;
+  }
+
+  function evidenceForEdge(edge) {
+    const keywords = comparisonEvidenceKeywords(edge);
+    const eventIds = new Set([edge?.source, edge?.target].map(discussionEventIdForNode).filter(Boolean));
+    return comparisonEvidenceSources()
+      .map((source) => {
+        const score = comparisonEvidenceScore(source, keywords, eventIds);
+        return {
+          ...source,
+          score,
+          text: comparisonSnippet(source.text, keywords),
+        };
+      })
+      .filter((source) => source.score > 0 && source.text)
+      .sort((left, right) => right.score - left.score || left.title.localeCompare(right.title));
+  }
+
+  function comparisonEvidenceKeywords(edge) {
+    const values = [
+      nodeLabel(edge?.source),
+      nodeLabel(edge?.target),
+      edge?.label,
+    ];
+    return [...new Set(values
+      .flatMap((value) => String(value || "").split(/\s*,\s*|\s+and\s+/i))
+      .map((value) => normalizeComparisonText(value))
+      .filter((value) => value && value.length > 1))];
+  }
+
+  function comparisonEvidenceSources() {
+    const sources = [];
+    (state.game?.puzzleData?.events || []).forEach((event) => {
+      const text = [
+        event.source_text,
+        event.paragraph,
+        event.sentence,
+        event.description,
+        event.text,
+        event.scene_text,
+      ].filter(Boolean).join(" ");
+      if (!text) return;
+      sources.push({
+        id: `event:${event.id || sources.length}`,
+        eventId: event.id || "",
+        title: event.id ? discussionEventLabel(event.id) : event.trigger || "Event evidence",
+        text,
+      });
+    });
+    (state.game?.sourceTexts || []).forEach((sourceText) => {
+      sources.push({
+        id: `source:${sourceText.id}`,
+        eventId: "",
+        title: sourceText.title || "Source text",
+        text: sourceText.body || "",
+      });
+    });
+    if (state.game?.puzzleData?.story) {
+      sources.push({
+        id: "story",
+        eventId: "",
+        title: state.game.puzzleData.title || "Source story",
+        text: state.game.puzzleData.story,
+      });
+    }
+    return sources;
+  }
+
+  function comparisonEvidenceScore(source, keywords, eventIds) {
+    const text = normalizeComparisonText(`${source.title || ""} ${source.text || ""}`);
+    let score = source.eventId && eventIds.has(source.eventId) ? 5 : 0;
+    keywords.forEach((keyword) => {
+      if (!keyword) return;
+      if (text.includes(keyword)) score += keyword.includes(" ") ? 2 : 1;
+    });
+    return score;
+  }
+
+  function comparisonSnippet(value, keywords, maxLength = 220) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    if (text.length <= maxLength) return text;
+    const lower = text.toLowerCase();
+    const matchIndexes = keywords
+      .map((keyword) => lower.indexOf(keyword))
+      .filter((index) => index >= 0);
+    const matchIndex = matchIndexes.length ? Math.min(...matchIndexes) : 0;
+    const start = Math.max(0, matchIndex - 70);
+    const end = Math.min(text.length, start + maxLength);
+    return `${start > 0 ? "... " : ""}${text.slice(start, end).trim()}${end < text.length ? " ..." : ""}`;
+  }
+
+  function createPredictionLens(left, right, analysis) {
+    const candidates = comparisonScenarioNodeIds(analysis);
+    syncComparisonScenarioNode(candidates);
+    const scenarioNodeId = state.comparisonScenarioNodeId || candidates[0]?.id || "";
+    const predictions = compareAlternativePredictions(left, right, scenarioNodeId);
+
+    const lens = document.createElement("div");
+    lens.className = "mp-prediction-lens";
+    lens.append(
+      createPredictionControls(candidates, scenarioNodeId),
+      createPredictionSide("left", left, predictions.left),
+      createPredictionSide("right", right, predictions.right),
+    );
+    return lens;
+  }
+
+  function comparisonScenarioNodeIds(analysis) {
+    const changed = [];
+    [analysis.left.nodeStatuses, analysis.right.nodeStatuses].forEach((statuses) => {
+      statuses.forEach((status, nodeId) => {
+        if (status !== "same" && !changed.includes(nodeId)) changed.push(nodeId);
+      });
+    });
+    const all = analysis.layout.nodeIds.length
+      ? analysis.layout.nodeIds
+      : (state.game?.nodes || []).map((node) => node.id);
+    return [...new Set([...changed, ...all])]
+      .map((id) => ({ id, label: nodeLabel(id) }))
+      .filter((node) => node.id);
+  }
+
+  function syncComparisonScenarioNode(candidates) {
+    if (candidates.some((candidate) => candidate.id === state.comparisonScenarioNodeId)) return;
+    state.comparisonScenarioNodeId = candidates[0]?.id || "";
+  }
+
+  function createPredictionControls(candidates, selectedId) {
+    const controls = document.createElement("div");
+    controls.className = "mp-prediction-controls";
+    const label = document.createElement("label");
+    label.className = "mp-comparison-base-select";
+    const span = document.createElement("span");
+    span.textContent = "Scenario";
+    const select = document.createElement("select");
+    select.value = selectedId;
+    select.innerHTML = candidates.map((node) => `
+      <option value="${escapeHtml(node.id)}" ${node.id === selectedId ? "selected" : ""}>
+        If ${escapeHtml(node.label)} changes
+      </option>
+    `).join("");
+    select.addEventListener("change", () => {
+      state.comparisonScenarioNodeId = select.value;
+      renderComparisonView(state.game?.proposals || []);
+    });
+    label.append(span, select);
+    controls.append(label);
+    return controls;
+  }
+
+  function compareAlternativePredictions(leftAlternative, rightAlternative, scenarioNodeId) {
+    const leftItems = predictionItemsForAlternative(leftAlternative, scenarioNodeId);
+    const rightItems = predictionItemsForAlternative(rightAlternative, scenarioNodeId);
+    const leftKeys = new Set(leftItems.map((item) => item.key));
+    const rightKeys = new Set(rightItems.map((item) => item.key));
+    return {
+      left: leftItems.map((item) => ({ ...item, status: rightKeys.has(item.key) ? "same" : "unique" })),
+      right: rightItems.map((item) => ({ ...item, status: leftKeys.has(item.key) ? "same" : "unique" })),
+    };
+  }
+
+  function predictionItemsForAlternative(alternative, scenarioNodeId) {
+    if (!scenarioNodeId) return [];
+    const edges = comparisonEdges(alternative.edges, alternative.id)
+      .slice()
+      .sort((left, right) => edgeLabel(left).localeCompare(edgeLabel(right)));
+    const outgoing = new Map();
+    edges.forEach((edge) => {
+      if (!outgoing.has(edge.source)) outgoing.set(edge.source, []);
+      outgoing.get(edge.source).push(edge);
+    });
+
+    const queue = [{ nodeId: scenarioNodeId, path: [] }];
+    const expanded = new Set([scenarioNodeId]);
+    const seenKeys = new Set();
+    const items = [];
+    while (queue.length && items.length < 16) {
+      const current = queue.shift();
+      (outgoing.get(current.nodeId) || []).forEach((edge) => {
+        const path = [...current.path, edge];
+        const key = path.map(comparisonEdgeKey).join(">");
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        items.push({
+          key,
+          depth: path.length,
+          target: edge.target,
+          text: predictionText(scenarioNodeId, path),
+        });
+        if (path.length < PREDICTION_MAX_DEPTH && !expanded.has(edge.target)) {
+          expanded.add(edge.target);
+          queue.push({ nodeId: edge.target, path });
+        }
+      });
+    }
+    return items;
+  }
+
+  function predictionText(startNodeId, path) {
+    const last = path[path.length - 1];
+    if (path.length === 1) {
+      return `${nodeLabel(startNodeId)} may ${last.label} ${nodeLabel(last.target)}.`;
+    }
+    const route = path.map((edge) => `${nodeLabel(edge.source)} ${edge.label} ${nodeLabel(edge.target)}`).join(" -> ");
+    return `${nodeLabel(startNodeId)} may reach ${nodeLabel(last.target)} through ${route}.`;
+  }
+
+  function createPredictionSide(side, alternative, predictions) {
+    const article = document.createElement("article");
+    article.className = `mp-lens-side mp-prediction-side ${side}`;
+    article.innerHTML = `
+      <div class="mp-comparison-side-heading">
+        <div>
+          <strong>${escapeHtml(alternative.label)}</strong>
+          <span>${escapeHtml(`${predictions.length} prediction${predictions.length === 1 ? "" : "s"}`)}</span>
+        </div>
+      </div>
+    `;
+    const list = document.createElement("div");
+    list.className = "mp-prediction-list";
+    if (!predictions.length) {
+      list.append(createLensEmptyState("No directed predictions start from this node."));
+    } else {
+      predictions.forEach((prediction) => {
+        const row = document.createElement("div");
+        row.className = `mp-prediction-row ${comparisonVisualClass(prediction.status)}`;
+        row.innerHTML = `
+          <span>${escapeHtml(prediction.text)}</span>
+          <small>${escapeHtml(prediction.status === "same" ? "Shared prediction" : "Only here")}</small>
+        `;
+        list.append(row);
+      });
+    }
+    article.append(list);
+    return article;
+  }
+
+  function createContextLens(left, right) {
+    const analysis = analyzeContextAlternatives(left, right);
+    const lens = document.createElement("div");
+    lens.className = "mp-context-lens";
+    const graphLens = document.createElement("div");
+    graphLens.className = "mp-graphical-lens";
+    graphLens.append(
+      createComparisonSide("left", { ...left, meta: `${left.meta} · with context` }, analysis.left, analysis.layout),
+      createComparisonSide("right", { ...right, meta: `${right.meta} · with context` }, analysis.right, analysis.layout),
+    );
+    lens.append(graphLens);
+    return lens;
+  }
+
+  function analyzeContextAlternatives(leftAlternative, rightAlternative) {
+    const fragmentAnalysis = analyzeGraphAlternatives(leftAlternative, rightAlternative);
+    const contextEdges = comparisonEdges(state.game?.sharedEdges || [], "context");
+    const leftFragmentEdges = comparisonEdges(leftAlternative.edges, leftAlternative.id);
+    const rightFragmentEdges = comparisonEdges(rightAlternative.edges, rightAlternative.id);
+    const leftEdgeAnalyses = contextEdgeAnalyses(leftFragmentEdges, fragmentAnalysis.left.edges, contextEdges);
+    const rightEdgeAnalyses = contextEdgeAnalyses(rightFragmentEdges, fragmentAnalysis.right.edges, contextEdges);
+    const nodeIds = comparisonNodeIds(
+      leftEdgeAnalyses.map((analysis) => analysis.edge),
+      rightEdgeAnalyses.map((analysis) => analysis.edge),
+    );
+    return {
+      layout: comparisonGraphLayout(nodeIds),
+      left: {
+        edges: leftEdgeAnalyses,
+        nodeStatuses: comparisonContextNodeStatuses(nodeIds, leftEdgeAnalyses, fragmentAnalysis.left.nodeStatuses),
+      },
+      right: {
+        edges: rightEdgeAnalyses,
+        nodeStatuses: comparisonContextNodeStatuses(nodeIds, rightEdgeAnalyses, fragmentAnalysis.right.nodeStatuses),
+      },
+    };
+  }
+
+  function contextEdgeAnalyses(fragmentEdges, fragmentAnalyses, contextEdges) {
+    const fragmentKeys = new Set(fragmentEdges.map(comparisonEdgeKey));
+    const fragmentStatusByKey = new Map(fragmentAnalyses.map((analysis) => [comparisonEdgeKey(analysis.edge), analysis.status]));
+    const seenContextKeys = new Set();
+    const contextual = contextEdges
+      .filter((edge) => {
+        const key = comparisonEdgeKey(edge);
+        if (fragmentKeys.has(key) || seenContextKeys.has(key)) return false;
+        seenContextKeys.add(key);
+        return true;
+      })
+      .map((edge) => ({ edge, status: "context" }));
+    return [
+      ...contextual,
+      ...fragmentEdges.map((edge) => ({
+        edge,
+        status: fragmentStatusByKey.get(comparisonEdgeKey(edge)) || "unique",
+      })),
+    ];
+  }
+
+  function comparisonContextNodeStatuses(nodeIds, edgeAnalyses, fragmentNodeStatuses) {
+    const displayNodeIds = new Set(comparisonNodeIds(edgeAnalyses.map((analysis) => analysis.edge), []));
+    const statuses = new Map();
+    nodeIds.forEach((nodeId) => {
+      if (!displayNodeIds.has(nodeId)) {
+        statuses.set(nodeId, "ghost");
+        return;
+      }
+      const fragmentStatus = fragmentNodeStatuses.get(nodeId);
+      statuses.set(nodeId, fragmentStatus && fragmentStatus !== "ghost" ? fragmentStatus : "context");
+    });
+    return statuses;
+  }
+
+  function createLensEmptyState(text) {
+    const empty = document.createElement("p");
+    empty.className = "mp-lens-empty";
+    empty.textContent = text;
+    return empty;
+  }
+
+  function comparisonStat(label, value) {
+    return `<span class="mp-comparison-stat"><strong>${escapeHtml(value)}</strong>${escapeHtml(label)}</span>`;
+  }
+
+  function analyzeGraphAlternatives(leftAlternative, rightAlternative) {
+    const leftEdges = comparisonEdges(leftAlternative.edges, leftAlternative.id);
+    const rightEdges = comparisonEdges(rightAlternative.edges, rightAlternative.id);
+    const leftEdgeAnalyses = leftEdges.map((edge) => ({
+      edge,
+      status: comparisonEdgeStatus(edge, rightEdges),
+    }));
+    const rightEdgeAnalyses = rightEdges.map((edge) => ({
+      edge,
+      status: comparisonEdgeStatus(edge, leftEdges),
+    }));
+    const nodeIds = comparisonNodeIds(leftEdges, rightEdges);
+    const changedNodeIds = new Set();
+    [...leftEdgeAnalyses, ...rightEdgeAnalyses]
+      .filter((analysis) => analysis.status !== "same")
+      .forEach((analysis) => {
+        changedNodeIds.add(analysis.edge.source);
+        changedNodeIds.add(analysis.edge.target);
+      });
+
+    return {
+      sameEdgeCount: leftEdgeAnalyses.filter((analysis) => analysis.status === "same").length,
+      leftDifferentEdgeCount: leftEdgeAnalyses.filter((analysis) => analysis.status !== "same").length,
+      rightDifferentEdgeCount: rightEdgeAnalyses.filter((analysis) => analysis.status !== "same").length,
+      differentNodeCount: [...changedNodeIds].length,
+      layout: comparisonGraphLayout(nodeIds),
+      left: {
+        edges: leftEdgeAnalyses,
+        nodeStatuses: comparisonNodeStatuses(nodeIds, leftEdges, rightEdges, changedNodeIds),
+      },
+      right: {
+        edges: rightEdgeAnalyses,
+        nodeStatuses: comparisonNodeStatuses(nodeIds, rightEdges, leftEdges, changedNodeIds),
+      },
+    };
+  }
+
+  function comparisonEdgeStatus(edge, otherEdges = []) {
+    if (otherEdges.some((candidate) => comparisonEdgeKey(candidate) === comparisonEdgeKey(edge))) return "same";
+    if (otherEdges.some((candidate) => comparisonDirectionKey(candidate) === comparisonDirectionKey(edge))) return "label-different";
+    if (otherEdges.some((candidate) => comparisonReverseDirectionKey(candidate) === comparisonDirectionKey(edge))) {
+      const sameLabel = otherEdges.some((candidate) => (
+        comparisonReverseDirectionKey(candidate) === comparisonDirectionKey(edge)
+        && normalizeComparisonText(candidate.label) === normalizeComparisonText(edge.label)
+      ));
+      return sameLabel ? "direction-different" : "structure-different";
+    }
+    return "unique";
+  }
+
+  function normalizeComparisonText(value) {
+    return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function comparisonEdgeKey(edge) {
+    return [edge.source, edge.target, edge.label].map(normalizeComparisonText).join("|");
+  }
+
+  function comparisonDirectionKey(edge) {
+    return [edge.source, edge.target].map(normalizeComparisonText).join("|");
+  }
+
+  function comparisonReverseDirectionKey(edge) {
+    return [edge.target, edge.source].map(normalizeComparisonText).join("|");
+  }
+
+  function comparisonNodeIds(leftEdges = [], rightEdges = []) {
+    const ids = new Set();
+    [...leftEdges, ...rightEdges].forEach((edge) => {
+      ids.add(edge.source);
+      ids.add(edge.target);
+    });
+    return [...ids].sort(compareComparisonNodes);
+  }
+
+  function compareComparisonNodes(leftId, rightId) {
+    const left = comparisonNodeSortKey(leftId);
+    const right = comparisonNodeSortKey(rightId);
+    for (let index = 0; index < left.length; index += 1) {
+      if (left[index] < right[index]) return -1;
+      if (left[index] > right[index]) return 1;
+    }
+    return 0;
+  }
+
+  function comparisonNodeSortKey(nodeId) {
+    const node = (state.game?.nodes || []).find((candidate) => candidate.id === nodeId);
+    const eventId = discussionEventIdForNode(nodeId);
+    const event = (state.game?.puzzleData?.events || []).find((candidate) => candidate.id === eventId);
+    const roleOrder = {
+      action: 0,
+      agent: 1,
+      location: 2,
+      patient: 3,
+      time: 4,
+    };
+    return [
+      Number.isFinite(Number(event?.order)) ? Number(event.order) : 9999,
+      eventId,
+      roleOrder[node?.type] ?? roleOrder[String(nodeId).split(":").pop()] ?? 50,
+      normalizeComparisonText(node?.label || nodeId),
+    ];
+  }
+
+  function comparisonNodeStatuses(nodeIds, ownEdges, otherEdges, changedNodeIds) {
+    const ownNodeIds = new Set(comparisonNodeIds(ownEdges, []));
+    const otherNodeIds = new Set(comparisonNodeIds(otherEdges, []));
+    const statuses = new Map();
+    nodeIds.forEach((nodeId) => {
+      if (!ownNodeIds.has(nodeId)) {
+        statuses.set(nodeId, "ghost");
+      } else if (!otherNodeIds.has(nodeId)) {
+        statuses.set(nodeId, "unique");
+      } else if (changedNodeIds.has(nodeId)) {
+        statuses.set(nodeId, "changed");
+      } else {
+        statuses.set(nodeId, "same");
+      }
+    });
+    return statuses;
+  }
+
+  function comparisonGraphLayout(nodeIds) {
+    const width = 640;
+    const nodeWidth = 126;
+    const nodeHeight = 54;
+    const columns = nodeIds.length <= 1 ? 1 : Math.min(3, nodeIds.length);
+    const leftPad = columns === 1 ? width / 2 : 76;
+    const colGap = columns === 1 ? 0 : (width - leftPad * 2) / (columns - 1);
+    const rowHeight = 92;
+    const top = 44;
+    const positions = new Map();
+    nodeIds.forEach((nodeId, index) => {
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      positions.set(nodeId, {
+        x: leftPad + column * colGap,
+        y: top + row * rowHeight,
+      });
+    });
+    const rows = Math.ceil(nodeIds.length / columns);
+    return {
+      width,
+      height: Math.max(260, top + rows * rowHeight + 34),
+      nodeIds,
+      positions,
+      nodeWidth,
+      nodeHeight,
+    };
+  }
+
+  function createComparisonSide(side, alternative, sideAnalysis, layout) {
+    const article = document.createElement("article");
+    article.className = `mp-comparison-side ${side}`;
+
+    const heading = document.createElement("div");
+    heading.className = "mp-comparison-side-heading";
+    heading.innerHTML = `
+      <div>
+        <strong>${escapeHtml(alternative.label)}</strong>
+        <span>${escapeHtml(alternative.meta)}</span>
+      </div>
+    `;
+
+    const graphWrapper = document.createElement("div");
+    graphWrapper.className = "mp-comparison-graph";
+    graphWrapper.append(createComparisonSvg(alternative, sideAnalysis, layout, side));
+
+    const changedEdges = sideAnalysis.edges.filter((analysis) => !["same", "context"].includes(analysis.status));
+    const diffList = document.createElement("div");
+    diffList.className = "mp-comparison-edge-list";
+    if (changedEdges.length) {
+      changedEdges.slice(0, 6).forEach((analysis) => {
+        const row = document.createElement("div");
+        const visualClass = comparisonVisualClass(analysis.status);
+        row.className = `mp-comparison-edge-row ${visualClass}`;
+        row.innerHTML = `
+          <i></i>
+          <span>${escapeHtml(edgeLabel(analysis.edge))}</span>
+          <small>${escapeHtml(comparisonStatusLabel(analysis.status))}</small>
+        `;
+        diffList.append(row);
+      });
+      if (changedEdges.length > 6) {
+        const more = document.createElement("p");
+        more.textContent = `${changedEdges.length - 6} more edge difference${changedEdges.length - 6 === 1 ? "" : "s"}.`;
+        diffList.append(more);
+      }
+    } else {
+      const empty = document.createElement("p");
+      empty.textContent = "No edge differences on this side.";
+      diffList.append(empty);
+    }
+
+    article.append(heading, graphWrapper, diffList);
+    return article;
+  }
+
+  function createComparisonSvg(alternative, sideAnalysis, layout, side) {
+    const svg = createSvgElement("svg", {
+      viewBox: `0 0 ${layout.width} ${layout.height}`,
+      role: "img",
+      "aria-label": `${alternative.label} graph fragment`,
+    });
+    const markerBase = `comparison-${side}-${String(alternative.id).replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    const defs = createSvgElement("defs");
+    [
+      ["same", "#617189"],
+      ["unique", "#b7791f"],
+      ["changed", "#b42318"],
+      ["context", "#9aa7b5"],
+    ].forEach(([status, color]) => appendSvgArrowMarker(defs, `${markerBase}-${status}`, color));
+    svg.append(defs);
+
+    if (!layout.nodeIds.length) {
+      const empty = createSvgElement("text", {
+        class: "mp-comparison-empty-text",
+        x: layout.width / 2,
+        y: layout.height / 2,
+        "text-anchor": "middle",
+      });
+      empty.textContent = "No graph edges";
+      svg.append(empty);
+      return svg;
+    }
+
+    const edgeLayer = createSvgElement("g", { class: "mp-comparison-edge-layer" });
+    sideAnalysis.edges.forEach((analysis) => {
+      const source = layout.positions.get(analysis.edge.source);
+      const target = layout.positions.get(analysis.edge.target);
+      if (!source || !target) return;
+      const visualClass = comparisonVisualClass(analysis.status);
+      const edgeGeometry = comparisonEdgeGeometry(source, target, layout);
+      const path = createSvgElement("path", {
+        class: `mp-comparison-edge ${visualClass} ${analysis.status}`,
+        d: edgeGeometry.path,
+        "marker-end": `url(#${markerBase}-${visualClass})`,
+      });
+      edgeLayer.append(path);
+
+      const label = createSvgElement("text", {
+        class: `mp-comparison-edge-label ${visualClass}`,
+        x: edgeGeometry.label.x,
+        y: edgeGeometry.label.y,
+      });
+      label.textContent = analysis.edge.label;
+      edgeLayer.append(label);
+    });
+    svg.append(edgeLayer);
+
+    const nodeLayer = createSvgElement("g", { class: "mp-comparison-node-layer" });
+    layout.nodeIds.forEach((nodeId) => {
+      const position = layout.positions.get(nodeId);
+      if (!position) return;
+      const status = sideAnalysis.nodeStatuses.get(nodeId) || "ghost";
+      const node = (state.game?.nodes || []).find((candidate) => candidate.id === nodeId);
+      const group = createSvgElement("g", {
+        class: `mp-comparison-node ${status}`,
+        transform: `translate(${position.x} ${position.y})`,
+      });
+      group.append(createSvgElement("rect", {
+        x: -layout.nodeWidth / 2,
+        y: -layout.nodeHeight / 2,
+        width: layout.nodeWidth,
+        height: layout.nodeHeight,
+        rx: 8,
+      }));
+      appendSvgLabel(group, nodeLabel(nodeId), 0, -5, {
+        className: "mp-comparison-node-label",
+        maxChars: 14,
+        maxLines: 2,
+      });
+      const type = createSvgElement("text", {
+        class: "mp-comparison-node-type",
+        x: 0,
+        y: 20,
+        "text-anchor": "middle",
+      });
+      type.textContent = status === "ghost" ? "absent" : node?.type || "node";
+      group.append(type);
+      nodeLayer.append(group);
+    });
+    svg.append(nodeLayer);
+    return svg;
+  }
+
+  function comparisonEdgeGeometry(source, target, layout) {
+    const dx = target.x - source.x;
+    const dy = target.y - source.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const sourceGap = layout.nodeWidth / 2 + 8;
+    const targetGap = layout.nodeWidth / 2 + 10;
+    const start = {
+      x: source.x + (dx / length) * sourceGap,
+      y: source.y + (dy / length) * (layout.nodeHeight / 2 + 6),
+    };
+    const end = {
+      x: target.x - (dx / length) * targetGap,
+      y: target.y - (dy / length) * (layout.nodeHeight / 2 + 8),
+    };
+    const curveOffset = Math.min(50, Math.abs(dx) * 0.12 + (Math.abs(dy) < 20 ? 30 : 12));
+    return {
+      path: `M ${start.x} ${start.y} C ${start.x + dx * 0.34} ${start.y - curveOffset}, ${end.x - dx * 0.34} ${end.y - curveOffset}, ${end.x} ${end.y}`,
+      label: {
+        x: (start.x + end.x) / 2,
+        y: (start.y + end.y) / 2 - curveOffset * 0.5 - 5,
+      },
+    };
+  }
+
+  function comparisonVisualClass(status) {
+    if (status === "same") return "same";
+    if (status === "unique") return "unique";
+    if (status === "context") return "context";
+    return "changed";
+  }
+
+  function comparisonStatusLabel(status) {
+    return {
+      same: "Exact match",
+      unique: "Only here",
+      "label-different": "Changed label",
+      "direction-different": "Reversed",
+      "structure-different": "Changed direction and label",
+      context: "Shared context",
+    }[status] || "Changed";
   }
 
   function createProposalScore(score) {
@@ -3764,7 +5000,101 @@
       if (!analysis.edge?.id) return;
       statuses.set(analysis.edge.id, analysis.status || "incorrect");
     });
+    (score?.missingEdges || []).forEach((item, index) => {
+      const id = missingDiscussionEdgeId(item.edge, index);
+      statuses.set(id, "missing");
+    });
     return statuses;
+  }
+
+  function discussionEventIdForNode(nodeId) {
+    const id = String(nodeId || "").trim();
+    return id.includes(":") ? id.split(":")[0] : id;
+  }
+
+  function discussionEventLabel(eventId) {
+    const event = (state.game?.puzzleData?.events || []).find((candidate) => candidate.id === eventId);
+    if (event) {
+      const order = Number(event.order ?? event.scene_index ?? event.image_index);
+      const prefix = Number.isFinite(order) ? `Event ${order + 1}` : "Event";
+      return `${prefix}: ${event.trigger || event.description || event.id}`;
+    }
+    return nodeLabel(eventId);
+  }
+
+  function discussionEventIdsForIssue(issue) {
+    const edge = issue.edge || {};
+    const expected = issue.expected || {};
+    return [...new Set([edge.source, edge.target, expected.source, expected.target].map(discussionEventIdForNode).filter(Boolean))];
+  }
+
+  function missingDiscussionEdgeId(edge, index = 0) {
+    return `missing:${edge?.id || `${edge?.source || "source"}:${edge?.label || "edge"}:${edge?.target || "target"}:${index}`}`;
+  }
+
+  function discussionItemsForScore(score) {
+    const itemsByEvent = new Map();
+    const ensureItem = (eventId) => {
+      if (!itemsByEvent.has(eventId)) {
+        itemsByEvent.set(eventId, {
+          eventId,
+          label: discussionEventLabel(eventId),
+          count: 0,
+          issues: [],
+          edgeIds: new Set(),
+        });
+      }
+      return itemsByEvent.get(eventId);
+    };
+    const addIssue = (issue) => {
+      discussionEventIdsForIssue(issue).forEach((eventId) => {
+        const item = ensureItem(eventId);
+        item.count += 1;
+        item.issues.push(issue);
+        if (issue.edge?.id) item.edgeIds.add(issue.edge.id);
+      });
+    };
+    (score?.edgeAnalyses || [])
+      .filter((analysis) => analysis.status !== "correct")
+      .forEach((analysis) => addIssue({ ...analysis, kind: "edge" }));
+    (score?.missingEdges || [])
+      .forEach((item, index) => addIssue({ ...item, kind: "missing", edgeId: missingDiscussionEdgeId(item.edge, index) }));
+    return [...itemsByEvent.values()]
+      .map((item) => ({
+        ...item,
+        issues: item.issues.slice(0, 5),
+        edgeIds: [...item.edgeIds],
+      }))
+      .sort((left, right) => (right.count - left.count) || left.label.localeCompare(right.label));
+  }
+
+  function discussionFocusEventId(score = graphScoreForPhase()) {
+    const stored = String(state.game?.discussion?.focusEventId || "").trim();
+    if (stored) return stored;
+    return discussionItemsForScore(score)[0]?.eventId || "";
+  }
+
+  function issueSummary(issue) {
+    const status = scoreStatusLabel(issue.status || issue.kind) || issue.status || "Issue";
+    const expected = issue.expected ? ` Expected: ${edgeLabel(issue.expected)}.` : "";
+    return `${status}: ${edgeLabel(issue.edge)}.${expected}`;
+  }
+
+  function discussionItemForEvent(eventId, score = graphScoreForPhase()) {
+    return discussionItemsForScore(score).find((item) => item.eventId === eventId) || null;
+  }
+
+  function discussionRenderEdges(sharedEdges, score) {
+    const edges = [...sharedEdges];
+    (score?.missingEdges || []).forEach((item, index) => {
+      if (!item.edge?.source || !item.edge?.target) return;
+      edges.push({
+        ...item.edge,
+        id: missingDiscussionEdgeId(item.edge, index),
+        discussionMissing: true,
+      });
+    });
+    return edges;
   }
 
   function wrappedLabel(value, maxChars = 18, maxLines = 2) {
@@ -3936,6 +5266,17 @@
       stat("Correct", `${score.correctEdgeCount}/${score.goldEdgeCount}`),
     ].join("") : "<p>No score yet.</p>";
 
+    if (phase === "scoring_discussion") {
+      renderDiscussionPriorities(score);
+      renderFinalResults();
+      return;
+    }
+
+    renderFlatScoreIssues(score);
+    renderFinalResults();
+  }
+
+  function renderFlatScoreIssues(score) {
     const issues = [];
     (score?.edgeAnalyses || [])
       .filter((item) => item.status !== "correct")
@@ -3957,7 +5298,72 @@
       `);
     });
     els.issueList.innerHTML = issues.join("") || "<p>No scoring issues.</p>";
-    renderFinalResults();
+  }
+
+  function renderDiscussionPriorities(score) {
+    const items = discussionItemsForScore(score);
+    if (!items.length) {
+      els.issueList.innerHTML = "<p>No scoring issues to discuss.</p>";
+      return;
+    }
+
+    const focusEventId = discussionFocusEventId(score);
+    const leaderId = state.game.discussion?.leaderUserId || "";
+    const leaderName = leaderId ? userName(leaderId) : "Unassigned";
+    const canChangeFocus = roleIsTeacher() || leaderId === state.user?.id;
+    const leaderOptions = [
+      `<option value="">Unassigned</option>`,
+      ...(state.game.players || [])
+        .filter((player) => player.role === "student")
+        .map((player) => `<option value="${escapeHtml(player.id)}" ${player.id === leaderId ? "selected" : ""}>${escapeHtml(player.username)}</option>`),
+    ].join("");
+
+    els.issueList.innerHTML = `
+      <section class="mp-discussion-focus">
+        <div class="mp-discussion-focus-heading">
+          <div>
+            <strong>${escapeHtml(discussionEventLabel(focusEventId))}</strong>
+            <span>Leader: ${escapeHtml(leaderName)}</span>
+          </div>
+          ${roleIsTeacher() ? `
+            <label class="mp-discussion-leader">
+              <span>Leader</span>
+              <select id="mpDiscussionLeaderSelect">${leaderOptions}</select>
+            </label>
+          ` : ""}
+        </div>
+      </section>
+      <div class="mp-discussion-priority-list">
+        ${items.map((item, index) => `
+          <article class="mp-issue-card mp-discussion-item ${item.eventId === focusEventId ? "focused" : ""}">
+            <div class="mp-discussion-item-heading">
+              <div>
+                <span class="mp-discussion-rank">#${index + 1}</span>
+                <strong>${escapeHtml(item.label)}</strong>
+              </div>
+              <span class="mp-badge">${item.count} issue${item.count === 1 ? "" : "s"}</span>
+            </div>
+            <div class="mp-discussion-issue-list">
+              ${item.issues.map((issue) => `<p>${escapeHtml(issueSummary(issue))}</p>`).join("")}
+            </div>
+            <button type="button" data-discussion-focus="${escapeHtml(item.eventId)}" ${canChangeFocus || item.eventId === focusEventId ? "" : "disabled"}>
+              ${item.eventId === focusEventId ? "Focused in graph" : "Focus graph"}
+            </button>
+          </article>
+        `).join("")}
+      </div>
+    `;
+
+    els.issueList.querySelectorAll("[data-discussion-focus]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.dataset.discussionFocus === focusEventId) return;
+        updateDiscussionFocus(button.dataset.discussionFocus).catch((error) => setStatus(error.message, true));
+      });
+    });
+    const leaderSelect = els.issueList.querySelector("#mpDiscussionLeaderSelect");
+    leaderSelect?.addEventListener("change", () => {
+      updateDiscussionFocus(focusEventId, leaderSelect.value).catch((error) => setStatus(error.message, true));
+    });
   }
 
   function stat(label, value) {
@@ -4047,7 +5453,7 @@
   function renderChat() {
     const show = phaseAllowsChat(state.game.phase);
     els.chatPanel.hidden = !show;
-    document.body.classList.toggle("mp-chat-docked", show);
+    document.body.classList.toggle("mp-chat-docked", show && state.game.phase !== "scoring_discussion");
     if (!show) return;
     let lastDividerPhase = null;
     const parts = [];
@@ -4074,13 +5480,16 @@
 
   function renderGraph() {
     const nodes = state.game.nodes || [];
-    const edges = state.game.sharedEdges || [];
+    const score = graphScoreForPhase();
+    const edges = discussionRenderEdges(state.game.sharedEdges || [], score);
     if (!nodes.length) {
       els.graph.innerHTML = "<p>No visible graph nodes.</p>";
       return;
     }
 
-    const statusByEdgeId = scoreStatusByEdgeId(graphScoreForPhase());
+    const statusByEdgeId = scoreStatusByEdgeId(score);
+    const focusEventId = state.game.phase === "scoring_discussion" ? discussionFocusEventId(score) : "";
+    const focusedDiscussionItem = focusEventId ? discussionItemForEvent(focusEventId, score) : null;
 
     // Cluster nodes by event (ids look like "event-3:agent"); each cluster
     // shows the action node with its argument nodes in a row beneath it, and
@@ -4140,18 +5549,20 @@
       actionableNodeIds.add(edge.target);
     });
     const actionableClusters = new Set([...actionableNodeIds].map(clusterKey));
-    const dimOthers = actionableClusters.size > 0;
+    const dimOthers = actionableClusters.size > 0 || Boolean(focusEventId);
 
     els.graph.innerHTML = `
-      <div class="mp-graph-canvas" style="width:${canvasWidth}px;height:${canvasHeight}px;min-width:${canvasWidth}px;min-height:${canvasHeight}px">
+      <div class="mp-graph-canvas ${focusEventId ? "discussion-focus-active" : ""}" data-focus-event-id="${escapeHtml(focusEventId)}" style="width:${canvasWidth}px;height:${canvasHeight}px;min-width:${canvasWidth}px;min-height:${canvasHeight}px">
         <svg class="mp-edge-svg" aria-hidden="true"></svg>
         ${nodes.map((node) => {
           const position = positions.get(node.id);
           const owned = node.ownerIds?.includes(state.user.id);
           const actionable = actionableNodeIds.has(node.id);
-          const dimmed = dimOthers && !actionableClusters.has(clusterKey(node.id));
+          const focused = focusEventId && clusterKey(node.id) === focusEventId;
+          const inActionableCluster = actionableClusters.has(clusterKey(node.id));
+          const dimmed = dimOthers && !inActionableCluster && !focused;
           return `
-            <div class="mp-node ${owned ? "owned" : ""} ${node.id === state.selectedNodeId ? "selected" : ""} ${actionable ? "actionable" : ""} ${dimmed ? "dimmed" : ""}" data-node-id="${escapeHtml(node.id)}" style="left:${position.left}px;top:${position.top}px">
+            <div class="mp-node ${owned ? "owned" : ""} ${node.id === state.selectedNodeId ? "selected" : ""} ${actionable ? "actionable" : ""} ${focused ? "discussion-focused" : ""} ${dimmed ? "dimmed" : ""}" data-node-id="${escapeHtml(node.id)}" style="left:${position.left}px;top:${position.top}px">
               <strong>${escapeHtml(node.label)}</strong>
               <small>${escapeHtml((node.ownerNames || []).join(", ") || node.type)}</small>
             </div>
@@ -4160,7 +5571,10 @@
       </div>
     `;
 
-    requestAnimationFrame(() => drawGraphEdges(edges, statusByEdgeId));
+    requestAnimationFrame(() => {
+      drawGraphEdges(edges, statusByEdgeId, focusedDiscussionItem);
+      scrollDiscussionFocusIntoView(focusEventId);
+    });
   }
 
   function myExecutableEdges() {
@@ -4327,10 +5741,12 @@
     }
   }
 
-  function drawGraphEdges(edges, statusByEdgeId) {
+  function drawGraphEdges(edges, statusByEdgeId, focusedDiscussionItem = null) {
     const canvas = els.graph.querySelector(".mp-graph-canvas");
     const svg = els.graph.querySelector(".mp-edge-svg");
     if (!canvas || !svg) return;
+    const focusEventId = canvas.dataset.focusEventId || "";
+    const focusIssueEdgeIds = new Set((focusedDiscussionItem?.issues || []).map((issue) => issue.edgeId || issue.edge?.id).filter(Boolean));
     const canvasRect = canvas.getBoundingClientRect();
     const width = Math.max(canvas.scrollWidth, canvasRect.width);
     const height = Math.max(canvas.scrollHeight, canvasRect.height);
@@ -4372,9 +5788,16 @@
       const curveOffset = Math.min(44, Math.abs(dx) * 0.14);
       const status = statusByEdgeId.get(edge.id) || "";
       const statusClass = scoreStatusClass(status);
+      const edgeEventIds = new Set([
+        discussionEventIdForNode(edge.source),
+        discussionEventIdForNode(edge.target),
+      ]);
+      const inFocusedEvent = focusEventId && edgeEventIds.has(focusEventId);
+      const isFocusedIssue = focusIssueEdgeIds.has(edge.id);
+      const dimmed = focusEventId && !inFocusedEvent && !isFocusedIssue;
       const markerKey = statusClass || "neutral";
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("class", `mp-edge-line ${status} ${statusClass}`);
+      path.setAttribute("class", `mp-edge-line ${status} ${statusClass} ${edge.discussionMissing ? "missing-ghost" : ""} ${inFocusedEvent || isFocusedIssue ? "discussion-focused" : ""} ${dimmed ? "discussion-dimmed" : ""}`);
       path.setAttribute("marker-end", `url(#mpArrow-${markerKey})`);
       path.setAttribute(
         "d",
@@ -4383,7 +5806,7 @@
       svg.append(path);
 
       const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      label.setAttribute("class", "mp-edge-label");
+      label.setAttribute("class", `mp-edge-label ${dimmed ? "discussion-dimmed" : ""}`);
       label.setAttribute("x", String((lineStart.x + lineEnd.x) / 2));
       label.setAttribute("y", String(((lineStart.y + lineEnd.y) / 2) - curveOffset - 4));
       label.textContent = edge.label;
@@ -4392,13 +5815,22 @@
       const statusLabel = scoreStatusLabel(status);
       if (statusLabel) {
         const scoreLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        scoreLabel.setAttribute("class", `mp-edge-score-label ${statusClass}`);
+        scoreLabel.setAttribute("class", `mp-edge-score-label ${statusClass} ${dimmed ? "discussion-dimmed" : ""}`);
         scoreLabel.setAttribute("x", String((lineStart.x + lineEnd.x) / 2));
         scoreLabel.setAttribute("y", String(((lineStart.y + lineEnd.y) / 2) - curveOffset + 12));
         scoreLabel.textContent = statusLabel;
         svg.append(scoreLabel);
       }
     });
+  }
+
+  function scrollDiscussionFocusIntoView(focusEventId) {
+    if (!focusEventId || state.lastDiscussionFocusEventId === focusEventId) return;
+    const focusNode = els.graph.querySelector(`.mp-node.discussion-focused[data-node-id^="${cssEscape(focusEventId)}"]`)
+      || els.graph.querySelector(".mp-node.discussion-focused");
+    if (!focusNode) return;
+    state.lastDiscussionFocusEventId = focusEventId;
+    focusNode.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
   }
 
   window.addEventListener("resize", () => {

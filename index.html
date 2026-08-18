@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css?v=72">
+  <link rel="stylesheet" href="./styles.css?v=75">
 </head>
 <body class="pre-auth">
   <div class="local-build-banner">
-    LOCAL BUILD proposal-solution-v39 - Zoomable submitted puzzle review
+    LOCAL BUILD comparison-lenses-v42 - Comparison lenses
   </div>
   <header class="app-header">
     <div>
@@ -187,9 +187,15 @@
         <section id="mpSharedGraphPanel" class="mp-panel">
           <div class="section-heading">
             <h3>Shared Graph</h3>
-            <span id="mpTurnSummary" class="mp-badge"></span>
+            <div class="mp-shared-graph-actions">
+              <button id="mpComparisonToggleButton" type="button" class="secondary" aria-controls="mpComparisonPanel" aria-expanded="false" hidden>Compare</button>
+              <span id="mpTurnSummary" class="mp-badge"></span>
+            </div>
           </div>
-          <div id="mpGraph" class="mp-graph" aria-live="polite"></div>
+          <div id="mpGraphSurface" class="mp-graph-surface">
+            <div id="mpGraph" class="mp-graph" aria-live="polite"></div>
+            <section id="mpComparisonPanel" class="mp-comparison-panel" aria-labelledby="mpComparisonTitle" hidden></section>
+          </div>
           <div id="mpNodeDetail" class="mp-node-detail" hidden></div>
         </section>
 
@@ -387,6 +393,6 @@
   </template>
 
   <script src="./app.js?v=72"></script>
-  <script src="./multiplayer.js?v=70"></script>
+  <script src="./multiplayer.js?v=72"></script>
 </body>
 </html>

@@ -240,6 +240,15 @@ function emptyParticipation() {
   };
 }
 
+function emptyDiscussion() {
+  return {
+    focusEventId: "",
+    leaderUserId: "",
+    updatedBy: "",
+    updatedAt: "",
+  };
+}
+
 function createGame(store, teacherId, input = {}) {
   const teacher = requireUser(store, teacherId);
   if (teacher.role !== "teacher") fail(403, "Only teachers can create games.");
@@ -271,6 +280,7 @@ function createGame(store, teacherId, input = {}) {
       phase2: null,
       final: null,
     },
+    discussion: emptyDiscussion(),
     puzzleData: null,
     puzzleProgress: {},
     finalResults: null,
@@ -295,6 +305,11 @@ function requireGame(store, gameId) {
   if (!Array.isArray(game.corrections)) game.corrections = [];
   if (!game.scoring) game.scoring = { phase2: null, final: null };
   if (!game.turn) game.turn = { phase: null, order: [], index: 0, updatedAt: nowIso() };
+  if (!game.discussion || typeof game.discussion !== "object") game.discussion = emptyDiscussion();
+  game.discussion.focusEventId = String(game.discussion.focusEventId || "");
+  game.discussion.leaderUserId = game.players.includes(game.discussion.leaderUserId) ? game.discussion.leaderUserId : "";
+  game.discussion.updatedBy = String(game.discussion.updatedBy || "");
+  game.discussion.updatedAt = String(game.discussion.updatedAt || "");
   collapseSubmittedPuzzleProposals(game);
   return game;
 }
@@ -588,6 +603,7 @@ function importGameData(store, gameId, teacherId, input = {}) {
   game.corrections = [];
   game.turn = { phase: null, order: [], index: 0, updatedAt: nowIso() };
   game.scoring = { phase2: null, final: null };
+  game.discussion = emptyDiscussion();
   game.finalResults = null;
   game.puzzleProgress = {};
   game.puzzleData = {
@@ -769,6 +785,7 @@ function getGameView(store, gameId, userId) {
     correctionChoices: game.correctionChoices,
     corrections: game.corrections,
     scoring: game.scoring,
+    discussion: game.discussion,
     finalResults: game.finalResults,
     puzzleData: game.puzzleData,
     puzzleProgress: game.puzzleProgress?.[user.id] || null,
@@ -1108,6 +1125,107 @@ function addChatMessage(store, gameId, userId, input = {}) {
   return deepClone(chat);
 }
 
+function discussionEventIdForNode(nodeId) {
+  const id = String(nodeId || "").trim();
+  return id.includes(":") ? id.split(":")[0] : id;
+}
+
+function discussionEventIdsForIssue(issue) {
+  const edge = issue.edge || {};
+  const expected = issue.expected || {};
+  return [...new Set([
+    edge.source,
+    edge.target,
+    expected.source,
+    expected.target,
+  ].map(discussionEventIdForNode).filter(Boolean))];
+}
+
+function discussionEventCountsForScore(score) {
+  const counts = new Map();
+  const addIssue = (issue) => {
+    discussionEventIdsForIssue(issue).forEach((eventId) => {
+      counts.set(eventId, (counts.get(eventId) || 0) + 1);
+    });
+  };
+  (score?.edgeAnalyses || [])
+    .filter((analysis) => analysis.status !== "correct")
+    .forEach(addIssue);
+  (score?.missingEdges || []).forEach(addIssue);
+  return counts;
+}
+
+function defaultDiscussionEventId(score) {
+  return [...discussionEventCountsForScore(score).entries()]
+    .sort((left, right) => (right[1] - left[1]) || left[0].localeCompare(right[0]))[0]?.[0] || "";
+}
+
+function discussionLeaderForEvent(game, eventId, preferredUserId = "") {
+  if (preferredUserId && game.players.includes(preferredUserId)) {
+    const ownsFocusedNode = game.nodes.some((node) => (
+      discussionEventIdForNode(node.id) === eventId
+      && (node.ownerIds || []).includes(preferredUserId)
+    ));
+    if (ownsFocusedNode) return preferredUserId;
+  }
+
+  const ownerCounts = new Map();
+  game.nodes
+    .filter((node) => discussionEventIdForNode(node.id) === eventId)
+    .forEach((node) => {
+      (node.ownerIds || []).forEach((ownerId) => {
+        if (game.players.includes(ownerId)) ownerCounts.set(ownerId, (ownerCounts.get(ownerId) || 0) + 1);
+      });
+    });
+
+  return [...ownerCounts.entries()]
+    .sort((left, right) => (right[1] - left[1]) || game.players.indexOf(left[0]) - game.players.indexOf(right[0]))[0]?.[0]
+    || game.players[0]
+    || "";
+}
+
+function initializeDiscussion(game, score, updatedBy = "") {
+  const focusEventId = defaultDiscussionEventId(score);
+  game.discussion = {
+    focusEventId,
+    leaderUserId: discussionLeaderForEvent(game, focusEventId),
+    updatedBy,
+    updatedAt: nowIso(),
+  };
+}
+
+function updateDiscussionFocus(store, gameId, userId, input = {}) {
+  const game = requireGame(store, gameId);
+  const user = ensureGameAccess(store, game, userId);
+  if (game.phase !== PHASES.SCORING) fail(409, "Discussion focus is only editable during Scoring and Discussion.");
+
+  const discussion = game.discussion || emptyDiscussion();
+  const isTeacher = game.teacherId === user.id;
+  const isLeader = discussion.leaderUserId && discussion.leaderUserId === user.id;
+  if (!isTeacher && !isLeader) fail(403, "Only the teacher or current discussion leader can change focus.");
+
+  const score = game.scoring.phase2 || scoreGraph(game.sharedEdges, game.goldEdges);
+  const allowedFocusIds = discussionEventCountsForScore(score);
+  const requestedFocus = String(input.focusEventId ?? discussion.focusEventId ?? "").trim();
+  if (requestedFocus && !allowedFocusIds.has(requestedFocus)) fail(400, "Unknown discussion item.");
+
+  const wantsLeaderChange = Object.prototype.hasOwnProperty.call(input, "leaderUserId");
+  if (wantsLeaderChange && !isTeacher) fail(403, "Only the teacher can assign the discussion leader.");
+  const requestedLeader = String(input.leaderUserId || "").trim();
+  if (requestedLeader && !game.players.includes(requestedLeader)) fail(400, "Discussion leader must be a student in this game.");
+
+  const focusEventId = requestedFocus || defaultDiscussionEventId(score);
+  game.discussion = {
+    focusEventId,
+    leaderUserId: wantsLeaderChange
+      ? requestedLeader
+      : discussionLeaderForEvent(game, focusEventId, discussion.leaderUserId),
+    updatedBy: userId,
+    updatedAt: nowIso(),
+  };
+  return getGameView(store, gameId, userId);
+}
+
 function normalizeComparable(value) {
   return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
@@ -1307,6 +1425,7 @@ function setGamePhase(store, gameId, teacherId, phase) {
 
   if (phase === PHASES.SCORING) {
     game.scoring.phase2 = scoreGraph(game.sharedEdges, game.goldEdges);
+    initializeDiscussion(game, game.scoring.phase2, teacherId);
   }
 
   if (phase === PHASES.CORRECTIONS) {
@@ -1694,5 +1813,6 @@ module.exports = {
   setGamePhase,
   submitCorrection,
   submitProposal,
+  updateDiscussionFocus,
   userForToken,
 };

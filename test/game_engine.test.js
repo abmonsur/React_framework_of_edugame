@@ -291,6 +291,32 @@ test("stage 6 graph scoring: precision, recall, F1, wrong labels, reversed edges
   assert.equal(Number(score.f1.toFixed(3)), 0.5);
 });
 
+test("stage 6 discussion focus: scoring initializes prioritized focus and leader assignment", () => {
+  const store = seededStore();
+  const game = sampleGame(store);
+  const teacher = userByName(store, "teacher");
+  const maya = userByName(store, "maya");
+  const liam = userByName(store, "liam");
+  const noah = userByName(store, "noah");
+
+  const scoringView = engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.SCORING);
+  assert.equal(scoringView.discussion.focusEventId, "n-river");
+  assert.equal(scoringView.discussion.leaderUserId, maya.id);
+
+  const leaderView = engine.updateDiscussionFocus(store, game.id, maya.id, { focusEventId: "n-fish" });
+  assert.equal(leaderView.discussion.focusEventId, "n-fish");
+  assert.equal(leaderView.discussion.leaderUserId, liam.id);
+
+  assert.throws(
+    () => engine.updateDiscussionFocus(store, game.id, noah.id, { focusEventId: "n-spill" }),
+    /Only the teacher or current discussion leader/,
+  );
+
+  const teacherView = engine.updateDiscussionFocus(store, game.id, teacher.id, { focusEventId: "n-spill", leaderUserId: noah.id });
+  assert.equal(teacherView.discussion.focusEventId, "n-spill");
+  assert.equal(teacherView.discussion.leaderUserId, noah.id);
+});
+
 test("stage 7 corrections and approvals: affected node owners must approve and hints reduce score", () => {
   const store = seededStore();
   const game = sampleGame(store);
