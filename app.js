@@ -16,6 +16,10 @@ const state = {
   puzzleRenderOptions: {
     solutionMode: false,
   },
+  puzzlePanels: {
+    eventsCollapsed: false,
+    argumentsCollapsed: false,
+  },
   boardZoom: 1,
   boardSide: 0,
   timerStartedAt: null,
@@ -41,11 +45,16 @@ const els = {
   setupPanel: document.querySelector("#setupPanel"),
   optionsPanel: document.querySelector("#optionsPanel"),
   optionsList: document.querySelector("#optionsList"),
+  puzzleLayout: document.querySelector("#puzzleLayout"),
+  puzzleEventPanel: document.querySelector("#puzzleEventPanel"),
+  puzzleArgumentPanel: document.querySelector("#puzzleArgumentPanel"),
   puzzleBoardViewport: document.querySelector("#puzzleBoardViewport"),
   puzzleBoardStage: document.querySelector("#puzzleBoardStage"),
   puzzleBoard: document.querySelector("#puzzleBoard"),
   puzzleEventColumn: document.querySelector("#puzzleEventColumn"),
   puzzleArgumentColumn: document.querySelector("#puzzleArgumentColumn"),
+  togglePuzzleEventsButton: document.querySelector("#togglePuzzleEventsButton"),
+  togglePuzzleArgumentsButton: document.querySelector("#togglePuzzleArgumentsButton"),
   puzzleZoomSlider: document.querySelector("#puzzleZoomSlider"),
   puzzleZoomValue: document.querySelector("#puzzleZoomValue"),
   zoomOutButton: document.querySelector("#zoomOutButton"),
@@ -59,10 +68,10 @@ const els = {
   template: document.querySelector("#argumentPieceTemplate"),
 };
 
-const BOARD_ZOOM_MIN = 0.5;
+const BOARD_ZOOM_FLOOR = 0.1;
 const BOARD_ZOOM_MAX = 2.4;
 const BOARD_ZOOM_STEP = 0.1;
-const BOARD_MIN_SIDE = 1920;
+const BOARD_MIN_SIDE = 2800;
 const DISTRACTOR_OPTION_RATE = 0.2;
 const DEFAULT_SENTENCE_TRANSFORMER_MODEL = "sentence-transformers/all-MiniLM-L6-v2";
 const BROWSER_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
@@ -540,9 +549,11 @@ function renderStoryboard() {
 
 function renderPuzzle() {
   els.puzzleBoard.innerHTML = "";
-  els.puzzleBoard.classList.toggle("solution-board", state.puzzleRenderOptions.solutionMode);
+  els.puzzleBoard.className = state.puzzleRenderOptions.solutionMode
+    ? "puzzle-board argument-graph story-argument-graph solution-argument-graph solution-board"
+    : "puzzle-board argument-graph story-argument-graph";
   renderOptions();
-  els.puzzleBoard.append(createStoryPuzzleCard());
+  renderStoryPuzzleBoard();
   applyPuzzleBoardZoom();
 
   state.activeDrag = null;
@@ -556,30 +567,67 @@ function renderPuzzle() {
 
 function setPuzzleBoardZoom(value, options = {}) {
   const focalPoint = puzzleViewportFocalPoint(options);
-  const nextZoom = clamp(Number(value) || 1, BOARD_ZOOM_MIN, BOARD_ZOOM_MAX);
-  state.boardZoom = Math.round(nextZoom * 100) / 100;
+  const nextZoom = clamp(Number(value) || 1, puzzleBoardMinZoom(), BOARD_ZOOM_MAX);
+  state.boardZoom = roundPuzzleZoom(nextZoom);
   applyPuzzleBoardZoom(focalPoint);
   requestAnimationFrame(updateAllArgumentGraphs);
 }
 
 function applyPuzzleBoardZoom(focalPoint = null) {
   if (!els.puzzleBoard) return;
-  const zoomPercent = Math.round(state.boardZoom * 100);
+  clampPuzzleBoardZoomToFit();
   els.puzzleBoard.style.setProperty("--board-zoom", String(state.boardZoom));
-  if (els.puzzleZoomSlider) {
-    els.puzzleZoomSlider.min = String(Math.round(BOARD_ZOOM_MIN * 100));
-    els.puzzleZoomSlider.max = String(Math.round(BOARD_ZOOM_MAX * 100));
-    els.puzzleZoomSlider.value = String(zoomPercent);
-  }
-  if (els.puzzleZoomValue) els.puzzleZoomValue.textContent = `${zoomPercent}%`;
-  if (els.zoomOutButton) els.zoomOutButton.disabled = state.boardZoom <= BOARD_ZOOM_MIN;
-  if (els.zoomInButton) els.zoomInButton.disabled = state.boardZoom >= BOARD_ZOOM_MAX;
   syncPuzzleBoardStage();
+  if (clampPuzzleBoardZoomToFit()) {
+    els.puzzleBoard.style.setProperty("--board-zoom", String(state.boardZoom));
+    syncPuzzleBoardStage();
+  }
+  refreshPuzzleZoomControls();
   if (focalPoint) restorePuzzleViewportFocalPoint(focalPoint);
   requestAnimationFrame(() => {
     syncPuzzleBoardStage();
+    refreshPuzzleZoomControls();
     if (focalPoint) restorePuzzleViewportFocalPoint(focalPoint);
   });
+}
+
+function roundPuzzleZoom(value) {
+  return Math.round(value * 10000) / 10000;
+}
+
+function zoomControlPercent(value, options = {}) {
+  const scaledPercent = value * 10000;
+  const percent = options.floor ? Math.floor(scaledPercent) / 100 : Math.round(scaledPercent) / 100;
+  return String(percent);
+}
+
+function puzzleBoardMinZoom() {
+  if (!els.puzzleBoardViewport) return BOARD_ZOOM_FLOOR;
+  const viewportWidth = els.puzzleBoardViewport.clientWidth;
+  const viewportHeight = els.puzzleBoardViewport.clientHeight;
+  if (!viewportWidth || !viewportHeight) return BOARD_ZOOM_FLOOR;
+  return clamp(Math.min(viewportWidth / BOARD_MIN_SIDE, viewportHeight / BOARD_MIN_SIDE), BOARD_ZOOM_FLOOR, 1);
+}
+
+function clampPuzzleBoardZoomToFit() {
+  const minZoom = puzzleBoardMinZoom();
+  if (state.boardZoom >= minZoom) return false;
+  state.boardZoom = minZoom;
+  return true;
+}
+
+function refreshPuzzleZoomControls() {
+  const minZoom = puzzleBoardMinZoom();
+  const zoomPercent = Math.round(state.boardZoom * 100);
+  if (els.puzzleZoomSlider) {
+    els.puzzleZoomSlider.min = zoomControlPercent(minZoom, { floor: true });
+    els.puzzleZoomSlider.max = String(Math.round(BOARD_ZOOM_MAX * 100));
+    els.puzzleZoomSlider.step = "any";
+    els.puzzleZoomSlider.value = zoomControlPercent(state.boardZoom);
+  }
+  if (els.puzzleZoomValue) els.puzzleZoomValue.textContent = `${zoomPercent}%`;
+  if (els.zoomOutButton) els.zoomOutButton.disabled = state.boardZoom <= minZoom + 0.001;
+  if (els.zoomInButton) els.zoomInButton.disabled = state.boardZoom >= BOARD_ZOOM_MAX - 0.001;
 }
 
 function syncPuzzleBoardStage() {
@@ -587,36 +635,48 @@ function syncPuzzleBoardStage() {
   const viewportWidth = els.puzzleBoardViewport.clientWidth;
   const viewportHeight = els.puzzleBoardViewport.clientHeight;
   const zoom = Number(state.boardZoom) || 1;
-  const baseSide = Math.max(BOARD_MIN_SIDE, viewportWidth / zoom, viewportHeight / zoom);
+  const baseWidth = Math.max(BOARD_MIN_SIDE, viewportWidth / zoom);
+  const baseHeight = Math.max(BOARD_MIN_SIDE, viewportHeight / zoom);
   const pieceBankHeight = 0;
 
   els.puzzleBoard.style.setProperty("--argument-bank-height", `${pieceBankHeight}px`);
-  els.puzzleBoard.style.setProperty("--board-size", `${baseSide}px`);
-  els.puzzleBoard.style.width = `${baseSide}px`;
-  els.puzzleBoard.style.minWidth = `${baseSide}px`;
-  els.puzzleBoard.style.height = "auto";
-  els.puzzleBoard.style.minHeight = `${baseSide}px`;
+  els.puzzleBoard.style.setProperty("--board-width", `${baseWidth}px`);
+  els.puzzleBoard.style.setProperty("--board-height", `${baseHeight}px`);
+  els.puzzleBoard.style.width = `${baseWidth}px`;
+  els.puzzleBoard.style.minWidth = `${baseWidth}px`;
+  els.puzzleBoard.style.height = `${baseHeight}px`;
+  els.puzzleBoard.style.minHeight = `${baseHeight}px`;
 
-  const contentSide = Math.max(
-    baseSide,
+  const contentWidth = Math.max(
+    baseWidth,
     els.puzzleBoard.scrollWidth,
-    els.puzzleBoard.scrollHeight,
     els.puzzleBoard.offsetWidth,
+  );
+  const contentHeight = Math.max(
+    baseHeight,
+    els.puzzleBoard.scrollHeight,
     els.puzzleBoard.offsetHeight,
   );
-  const boardSide = Math.ceil(contentSide);
-  state.boardSide = boardSide;
-  els.puzzleBoard.style.setProperty("--board-size", `${boardSide}px`);
-  els.puzzleBoard.style.width = `${boardSide}px`;
-  els.puzzleBoard.style.minWidth = `${boardSide}px`;
-  els.puzzleBoard.style.height = `${boardSide}px`;
-  els.puzzleBoard.style.minHeight = `${boardSide}px`;
-  els.puzzleBoardStage.style.width = `${boardSide * zoom}px`;
-  els.puzzleBoardStage.style.height = `${boardSide * zoom}px`;
+  const boardWidth = Math.ceil(contentWidth);
+  const boardHeight = Math.ceil(contentHeight);
+  state.boardSide = Math.max(boardWidth, boardHeight);
+  els.puzzleBoard.style.setProperty("--board-width", `${boardWidth}px`);
+  els.puzzleBoard.style.setProperty("--board-height", `${boardHeight}px`);
+  els.puzzleBoard.style.setProperty("--board-size", `${Math.max(boardWidth, boardHeight)}px`);
+  els.puzzleBoard.style.width = `${boardWidth}px`;
+  els.puzzleBoard.style.minWidth = `${boardWidth}px`;
+  els.puzzleBoard.style.height = `${boardHeight}px`;
+  els.puzzleBoard.style.minHeight = `${boardHeight}px`;
+  els.puzzleBoardStage.style.width = `${boardWidth * zoom}px`;
+  els.puzzleBoardStage.style.height = `${boardHeight * zoom}px`;
 }
 
 function syncPuzzleBoardLayout() {
+  if (clampPuzzleBoardZoomToFit() && els.puzzleBoard) {
+    els.puzzleBoard.style.setProperty("--board-zoom", String(state.boardZoom));
+  }
   syncPuzzleBoardStage();
+  refreshPuzzleZoomControls();
   updateAllArgumentGraphs();
 }
 
@@ -719,7 +779,7 @@ function isBoardPanStartTarget(target) {
   ].join(", "));
 }
 
-function createStoryPuzzleCard() {
+function renderStoryPuzzleBoard() {
   const events = sortedGameEvents();
   const args = events.flatMap((event) => (
     eventArguments(event).filter((arg) => arg.role !== "action")
@@ -730,10 +790,20 @@ function createStoryPuzzleCard() {
 
   renderPuzzleSideColumns(events, puzzleOptions);
 
-  const card = document.createElement("article");
-  card.className = "story-puzzle-card";
-  card.append(createStoryArgumentGraph(events, args));
-  return card;
+  els.puzzleBoard.append(createStoryGraphEdges(args));
+
+  const clusterGrid = document.createElement("div");
+  clusterGrid.className = "story-event-grid";
+  const pieceLayer = document.createElement("div");
+  pieceLayer.className = "argument-piece-layer";
+
+  if (state.puzzleRenderOptions.solutionMode) {
+    alphabetizedEvents(events).forEach((event) => {
+      clusterGrid.append(createStoryEventCluster(event, els.puzzleBoard));
+    });
+  }
+
+  els.puzzleBoard.append(clusterGrid, pieceLayer);
 }
 
 function renderOptions() {
@@ -842,28 +912,6 @@ function createEventPuzzleCard(event, hideMissing = true, showDescription = fals
 
   card.append(art, body);
   return card;
-}
-
-function createStoryArgumentGraph(events, args) {
-  const graph = document.createElement("div");
-  graph.className = state.puzzleRenderOptions.solutionMode
-    ? "argument-graph story-argument-graph solution-argument-graph"
-    : "argument-graph story-argument-graph";
-  graph.append(createStoryGraphEdges(args));
-
-  const clusterGrid = document.createElement("div");
-  clusterGrid.className = "story-event-grid";
-  const pieceLayer = document.createElement("div");
-  pieceLayer.className = "argument-piece-layer";
-
-  if (state.puzzleRenderOptions.solutionMode) {
-    alphabetizedEvents(events).forEach((event) => {
-      clusterGrid.append(createStoryEventCluster(event, graph));
-    });
-  }
-
-  graph.append(clusterGrid, pieceLayer);
-  return graph;
 }
 
 function createStoryEventCluster(event, graph) {
@@ -2171,8 +2219,13 @@ function dropzoneFromPoint(x, y) {
     .find(Boolean) || null;
 }
 
+function storyBoardGraph() {
+  if (els.puzzleBoard?.classList.contains("story-argument-graph")) return els.puzzleBoard;
+  return els.puzzleBoard?.querySelector(".story-argument-graph") || null;
+}
+
 function storyBoardGraphFromPoint(x, y) {
-  const graph = els.puzzleBoard.querySelector(".story-argument-graph");
+  const graph = storyBoardGraph();
   if (!graph) return null;
 
   const graphRect = graph.getBoundingClientRect();
@@ -2474,7 +2527,7 @@ function applyPuzzleProgress(progress) {
     allPuzzlePieces()
       .map((piece) => [piece.dataset.argumentId, piece]),
   );
-  const graph = els.puzzleBoard.querySelector(".story-argument-graph");
+  const graph = storyBoardGraph();
   const layer = graph?.querySelector(".argument-piece-layer");
 
   state.applyingProgress = true;
@@ -2924,6 +2977,51 @@ function setOptionsCollapsed(collapsed) {
   requestAnimationFrame(syncPuzzleBoardLayout);
 }
 
+function setPuzzleSidePanelCollapsed(panelName, collapsed) {
+  const panels = {
+    events: {
+      stateKey: "eventsCollapsed",
+      layoutClass: "puzzle-events-collapsed",
+      panel: els.puzzleEventPanel,
+      content: els.puzzleEventColumn,
+      button: els.togglePuzzleEventsButton,
+      label: "events",
+      expandedIcon: "\u2190",
+      collapsedIcon: "\u2192",
+    },
+    arguments: {
+      stateKey: "argumentsCollapsed",
+      layoutClass: "puzzle-arguments-collapsed",
+      panel: els.puzzleArgumentPanel,
+      content: els.puzzleArgumentColumn,
+      button: els.togglePuzzleArgumentsButton,
+      label: "arguments",
+      expandedIcon: "\u2192",
+      collapsedIcon: "\u2190",
+    },
+  };
+  const config = panels[panelName];
+  if (!config) return;
+
+  state.puzzlePanels[config.stateKey] = collapsed;
+  els.puzzleLayout?.classList.toggle(config.layoutClass, collapsed);
+  config.panel?.classList.toggle("is-collapsed", collapsed);
+  if (config.content) {
+    config.content.hidden = collapsed;
+    config.content.setAttribute("aria-hidden", String(collapsed));
+  }
+
+  const action = collapsed ? "Show" : "Hide";
+  config.button?.setAttribute("aria-expanded", String(!collapsed));
+  config.button?.setAttribute("aria-label", `${action} ${config.label} panel`);
+  if (config.button) config.button.title = `${action} ${config.label} panel`;
+
+  const icon = config.button?.querySelector(".puzzle-panel-toggle-icon");
+  if (icon) icon.textContent = collapsed ? config.collapsedIcon : config.expandedIcon;
+
+  requestAnimationFrame(syncPuzzleBoardLayout);
+}
+
 els.toggleSetupButton.addEventListener("click", () => {
   setSetupCollapsed(!document.body.classList.contains("setup-collapsed"));
 });
@@ -2932,6 +3030,12 @@ els.toggleOptionsButton.addEventListener("click", () => {
   setOptionsCollapsed(!document.body.classList.contains("options-collapsed"));
 });
 els.hideOptionsPanelButton.addEventListener("click", () => setOptionsCollapsed(true));
+els.togglePuzzleEventsButton.addEventListener("click", () => {
+  setPuzzleSidePanelCollapsed("events", !state.puzzlePanels.eventsCollapsed);
+});
+els.togglePuzzleArgumentsButton.addEventListener("click", () => {
+  setPuzzleSidePanelCollapsed("arguments", !state.puzzlePanels.argumentsCollapsed);
+});
 els.checkPuzzleButton.addEventListener("click", checkPuzzle);
 els.newPuzzleButton.addEventListener("click", resetPuzzleBoard);
 els.zoomOutButton.addEventListener("click", () => {

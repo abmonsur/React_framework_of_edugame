@@ -1,154 +1,163 @@
 # SIM Story Puzzle
 
-Local multiplayer graph-puzzle game for SIM event extraction output. A teacher
-imports a SIM ZIP, students solve a missing-piece event graph puzzle, and the
-class collaboratively builds a shared graph that is scored against the ZIP gold
-graph.
+SIM Story Puzzle is a classroom multiplayer graph game. A teacher imports a SIM
+story ZIP, students turn the story into event-argument graph proposals, and the
+class collaborates to build, score, discuss, and correct a shared graph.
 
-## Run Locally
+## Quick Start
 
-Start the backend from this directory:
+Start the local server from this directory:
 
 ```bash
 npm start
 ```
 
-Then open the printed URL, usually:
+Open the URL printed by the server, usually:
 
 ```text
 http://localhost:8000/
 ```
 
-`python3 -m http.server <port>` is intercepted in this repo and starts the same
-backend. Multiplayer needs the Node backend for login, persistence, join codes,
-saved puzzle progress, proposals, scoring, and corrections.
-
-Seeded sample credentials:
+Seeded sample login info:
 
 - Teacher: `teacher` / `teacher123`
 - Students: `maya`, `liam`, `noah` / `student123`
 - Sample join code: `RIVER7`
 
+## How to Play
+
+The game is designed for one teacher and multiple students.
+
+1. The teacher creates or opens a game and shares the join code.
+2. Students log in, join the game, and wait for the teacher to start the first
+   phase.
+3. Students use the puzzle board to submit private initial graph proposals.
+4. The class takes turns adding proposal edges to the shared graph.
+5. The app scores the shared graph against the teacher's gold graph.
+6. Students discuss mistakes, submit corrections, approve corrections, and view
+   final results.
+
+## Teacher Flow
+
+1. Log in with a teacher account.
+2. Create a game by uploading a SIM ZIP, or select the sample game.
+3. Share the game join code with students.
+4. In Setup, wait for students to join. Remove any player who joined the wrong
+   game.
+5. Click Next phase to move to Initial Proposals.
+6. During Initial Proposals, students solve their own puzzle boards and submit
+   proposals. You can review and score submissions in the Proposals section.
+7. Move to Collaborative Construction when the class is ready to build the
+   shared graph.
+8. During Scoring and Discussion, review precision, recall, F1, and edge issue
+   labels with the class.
+9. During Corrections, students choose fixes and required node owners approve
+   them.
+10. Move to Final Results to see the final team score and individual
+    participation.
+
+## Student Flow
+
+1. Log in with a student account.
+2. Enter the teacher's join code and open the game.
+3. During Initial Proposals, read your assigned story text and solve the puzzle
+   board.
+4. Drag event cards onto the board, place argument pieces into empty slots, and
+   connect relation labels to the matching argument pieces.
+5. Click Submit initial proposal. You can keep editing and resubmit while the
+   phase is still open; only your latest submission counts.
+6. During Collaborative Construction, wait for your turn. On your turn, execute
+   one of your own proposal edges or a valid edge from your board.
+7. During Scoring and Discussion, use the issue list and chat to understand what
+   is correct, missing, reversed, wrongly labeled, or incorrect.
+8. During Corrections, choose a correction when it is your turn. If a correction
+   touches a node you own, approve it when prompted.
+9. Review your contribution and the class score in Final Results.
+
+## Puzzle Board Controls
+
+- Drag event cards from the Events column onto the board.
+- Drag argument pieces from the Arguments column into matching empty slots.
+- Drag a relation label or line from an action node to an argument piece to make
+  the connection count.
+- Use Check Puzzle in standalone puzzle mode to score your current board.
+- Use Submit initial proposal in multiplayer Initial Proposals to send your
+  board to the teacher.
+- Use New Puzzle or Reset Puzzle to reshuffle the board.
+- Use the zoom slider, plus/minus buttons, mouse wheel, and board panning to
+  navigate large graphs.
+- Use Show images when the imported ZIP includes scene images.
+
+## Game Phases
+
+**Setup**: The teacher prepares the game and shares the join code. Students can
+join, but gameplay has not started.
+
+**Initial Proposals**: Students privately build puzzle-board proposals. Chat is
+off, and students cannot see each other's proposals.
+
+**Collaborative Construction**: Students take turns executing proposal edges.
+Executed edges are added to the shared graph. Chat is available.
+
+**Scoring and Discussion**: The app scores the shared graph against the gold
+graph. Editing stops, but discussion stays open.
+
+**Corrections**: Students choose correction options. Corrections that affect
+owned nodes require approval from the affected node owners. Hints are available
+but apply a penalty.
+
+**Final Results**: The app shows final graph accuracy, team score, hint
+penalties, correction points, and individual participation.
+
+## Scoring
+
+An edge is correct only when its source node, target node, label, and direction
+match the gold graph.
+
+The app reports:
+
+- Precision: correct shared edges divided by all shared edges.
+- Recall: correct shared edges divided by all gold edges.
+- F1: the combined precision and recall score.
+- Correct, missing, reversed, wrongly labeled, and incorrect edge counts.
+
+Correction scoring:
+
+- Correct correction option: 10 points.
+- Hint used: 3 point penalty.
+- Incorrect correction option: 0 points.
+
 ## SIM ZIP Format
 
-Teacher import expects:
+Teacher import expects a ZIP with:
 
-- `story.txt`: full source story text.
+- `story.txt`: the full source story as plain text.
 - `events.json`: event extraction data, either an array or `{ "events": [...] }`.
 - `images/`: optional scene images.
 
-Each event should include a trigger/action plus event arguments such as `agent`,
-`patient`, `location`, and `time`. Import creates:
+Each event should include a trigger or action plus event arguments such as
+`agent`, `patient`, `location`, and `time`.
 
-- source text for students
-- graph nodes
-- `goldEdges`, the ground-truth solution graph
-- puzzle data used by the student board and teacher solution board
-
-The shared graph starts empty by default.
-
-## How The Game Works
-
-Each imported event becomes an action node. Event arguments become connected
-graph nodes:
+Imported relationships become graph edges:
 
 - `agent` -> `does`
 - `patient` -> `acts on`
 - `location` -> `happens at`
 - `time` -> `happens when`
 
-The teacher sees the ZIP ground-truth solution in the Puzzle section. Students
-see the missing-piece puzzle board and submit their latest board as their
-proposal. A student can resubmit; only their latest puzzle submission counts as
-their current proposal.
+## Development
 
-The shared graph is built only during Collaborative Construction, when students
-execute proposals on their turns. Executed proposal edges are added to
-`sharedEdges`.
-
-## Teacher Workflow
-
-1. Log in as a teacher.
-2. Create a game or select the sample game.
-3. Import the SIM ZIP from the teacher-only upload in the game controls.
-4. Share the join code with students.
-5. Remove players from the roster if someone joined the wrong game.
-6. Move the class through the phases.
-7. In Proposals, score or rescore each student's submission.
-8. Click a proposal to open the side review: it shows the solution graph and
-   per-node scores for that student's submission.
-9. Review final scoring and participation in Final Results.
-
-## Student Workflow
-
-1. Log in as a student.
-2. Join with the teacher's code.
-3. During Initial Proposals, solve the puzzle and click Submit puzzle.
-4. During Collaborative Construction, execute one of your own proposals on your
-   turn.
-5. During Corrections, choose or approve corrections for nodes you own.
-6. Review final score and participation in Final Results.
-
-## Game Phases
-
-**Setup**: Teacher imports the ZIP and shares the join code. Students can join,
-but do not build the shared graph yet.
-
-**Initial Proposals**: Students work individually and submit puzzle proposals.
-Submissions are private and do not modify the shared graph.
-
-**Collaborative Construction**: Students take turns executing their own
-proposals. Executed edges are added to the shared graph.
-
-**Scoring and Discussion**: The shared graph is scored against the ZIP gold
-graph. The app reports correct, missing, reversed, wrongly labeled, and
-incorrect edges.
-
-**Corrections**: Students choose correction options. Required node owners must
-approve corrections before they update the shared graph.
-
-**Final Results**: The graph is scored again and the app reports final accuracy,
-team score, hint penalties, and individual participation.
-
-## Scoring
-
-The app uses the shared server scoring logic in `game_engine.js`.
-
-Proposal scoring:
-
-- Teacher clicks Score submission or a proposal card in the Proposals tab.
-- The proposal's submitted edges are scored against `goldEdges`.
-- The score is stored on the proposal and shown with precision, recall, F1,
-  correct/gold count, issue counts, and per-node scores.
-- Clicking a proposal opens a side panel with the gold solution graph. Each node
-  shows `correct incident gold edges / total incident gold edges`.
-
-Shared graph scoring:
-
-- In Scoring and Discussion, the server scores `sharedEdges` against `goldEdges`.
-- In Final Results, the final `sharedEdges` are scored again.
-
-Edge statuses:
-
-- `correct`: source, target, and label match the gold edge.
-- `missing`: a gold edge is absent from the submitted/shared graph.
-- `reversed`: source and target are swapped but the label matches.
-- `wrongly_labeled`: source and target match but the label differs.
-- `incorrect`: no matching gold pattern is found.
-
-Corrections can add points; using hints applies a penalty.
-
-## Files
-
-- `index.html`, `styles.css`, `app.js`: browser UI and standalone puzzle board.
-- `multiplayer.js`: multiplayer client and local fallback.
-- `server.js`: local backend and JSON API.
-- `game_engine.js`: game rules, phases, proposals, scoring, corrections.
-- `data/game_store.json`: local persisted users, sessions, games, progress.
-- `test/game_engine.test.js`: Node test coverage.
-
-## Tests
+Run tests with:
 
 ```bash
 npm test
 ```
+
+Important files:
+
+- `index.html`, `styles.css`, `app.js`: browser UI and puzzle board.
+- `multiplayer.js`: multiplayer client behavior and local fallback.
+- `server.js`: local backend and JSON API.
+- `game_engine.js`: game phases, proposals, scoring, corrections, and seeded
+  sample data.
+- `test/game_engine.test.js`: Node test coverage.

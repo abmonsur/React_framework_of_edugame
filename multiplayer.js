@@ -6,7 +6,7 @@
   const SUBMISSION_BOARD_ZOOM_MIN = 0.5;
   const SUBMISSION_BOARD_ZOOM_MAX = 2.4;
   const SUBMISSION_BOARD_ZOOM_STEP = 0.1;
-  const SUBMISSION_BOARD_BASE_SIDE = 1920;
+  const SUBMISSION_BOARD_BASE_SIDE = 2800;
   // Login/session keys live in sessionStorage so each browser tab is its own
   // login (multi-player testable from one window). Everything else (the local
   // fallback game store) stays in localStorage.

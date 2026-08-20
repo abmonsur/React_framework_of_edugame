@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css?v=75">
+  <link rel="stylesheet" href="./styles.css?v=82">
 </head>
 <body class="pre-auth">
   <div class="local-build-banner">
@@ -341,9 +341,14 @@
           </div>
         </div>
 
-        <div class="puzzle-layout">
-          <aside class="puzzle-side-column puzzle-event-column" aria-labelledby="puzzleEventColumnTitle">
-            <h3 id="puzzleEventColumnTitle" class="subhead">Events</h3>
+        <div id="puzzleLayout" class="puzzle-layout">
+          <aside id="puzzleEventPanel" class="puzzle-side-column puzzle-event-column" aria-labelledby="puzzleEventColumnTitle">
+            <div class="puzzle-side-heading">
+              <h3 id="puzzleEventColumnTitle" class="subhead">Events</h3>
+              <button id="togglePuzzleEventsButton" class="secondary icon-button puzzle-panel-toggle" type="button" aria-controls="puzzleEventColumn" aria-expanded="true" aria-label="Hide events panel" title="Hide events panel">
+                <span class="puzzle-panel-toggle-icon" aria-hidden="true">&larr;</span>
+              </button>
+            </div>
             <div id="puzzleEventColumn" class="puzzle-column-list"></div>
           </aside>
 
@@ -352,7 +357,7 @@
               <h3 id="puzzleBoardTitle" class="subhead">Whole Story Puzzle Board</h3>
               <div class="board-zoom-controls" aria-label="Puzzle board zoom controls">
                 <button id="zoomOutButton" class="secondary icon-button" type="button" aria-label="Zoom out">-</button>
-                <input id="puzzleZoomSlider" type="range" min="50" max="240" step="10" value="100" aria-label="Puzzle board zoom">
+                <input id="puzzleZoomSlider" type="range" min="50" max="240" step="any" value="100" aria-label="Puzzle board zoom">
                 <span id="puzzleZoomValue" class="zoom-value">100%</span>
                 <button id="zoomInButton" class="secondary icon-button" type="button" aria-label="Zoom in">+</button>
                 <button id="resetZoomButton" class="secondary" type="button">Reset</button>
@@ -365,8 +370,13 @@
             </div>
           </div>
 
-          <aside class="puzzle-side-column puzzle-argument-column" aria-labelledby="puzzleArgumentColumnTitle">
-            <h3 id="puzzleArgumentColumnTitle" class="subhead">Arguments</h3>
+          <aside id="puzzleArgumentPanel" class="puzzle-side-column puzzle-argument-column" aria-labelledby="puzzleArgumentColumnTitle">
+            <div class="puzzle-side-heading">
+              <h3 id="puzzleArgumentColumnTitle" class="subhead">Arguments</h3>
+              <button id="togglePuzzleArgumentsButton" class="secondary icon-button puzzle-panel-toggle" type="button" aria-controls="puzzleArgumentColumn" aria-expanded="true" aria-label="Hide arguments panel" title="Hide arguments panel">
+                <span class="puzzle-panel-toggle-icon" aria-hidden="true">&rarr;</span>
+              </button>
+            </div>
             <div id="puzzleArgumentColumn" class="puzzle-column-list"></div>
           </aside>
         </div>
@@ -392,7 +402,7 @@
     <button class="argument-piece" type="button"></button>
   </template>
 
-  <script src="./app.js?v=72"></script>
-  <script src="./multiplayer.js?v=72"></script>
+  <script src="./app.js?v=78"></script>
+  <script src="./multiplayer.js?v=73"></script>
 </body>
 </html>
