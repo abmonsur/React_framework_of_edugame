@@ -7,6 +7,10 @@
   const SUBMISSION_BOARD_ZOOM_MAX = 2.4;
   const SUBMISSION_BOARD_ZOOM_STEP = 0.1;
   const SUBMISSION_BOARD_BASE_SIDE = 2800;
+  const SHARED_PUZZLE_BOARD_SIDE = 2800;
+  const SHARED_GRAPH_ZOOM_FLOOR = 0.1;
+  const SHARED_GRAPH_ZOOM_MAX = 2.4;
+  const SHARED_GRAPH_ZOOM_STEP = 0.1;
   // Login/session keys live in sessionStorage so each browser tab is its own
   // login (multi-player testable from one window). Everything else (the local
   // fallback game store) stays in localStorage.
@@ -45,10 +49,13 @@
     activeComparisonLens: "graphical",
     comparisonScenarioNodeId: "",
     comparisonOverlayOpen: false,
+    highlightGuideOpen: false,
     renderedPuzzleKey: "",
     puzzleSaveTimer: null,
     pendingPuzzleProgress: null,
     submissionReviewZooms: {},
+    sharedGraphZoom: 1,
+    chatCollapsed: false,
     lastDiscussionFocusEventId: "",
     pollId: null,
   };
@@ -95,7 +102,17 @@
     proposalsTitle: document.querySelector("#mpProposalsTitle"),
     belowBoard: document.querySelector("#mpBelowBoard"),
     graph: document.querySelector("#mpGraph"),
+    sharedGraphZoomControls: document.querySelector("#mpSharedGraphZoomControls"),
+    sharedGraphZoomOutButton: document.querySelector("#mpSharedGraphZoomOutButton"),
+    sharedGraphZoomInButton: document.querySelector("#mpSharedGraphZoomInButton"),
+    sharedGraphResetZoomButton: document.querySelector("#mpSharedGraphResetZoomButton"),
+    sharedGraphZoomSlider: document.querySelector("#mpSharedGraphZoomSlider"),
+    sharedGraphZoomValue: document.querySelector("#mpSharedGraphZoomValue"),
+    resetConstructionButton: document.querySelector("#mpResetConstructionButton"),
     comparisonToggleButton: document.querySelector("#mpComparisonToggleButton"),
+    highlightGuideButton: document.querySelector("#mpHighlightGuideButton"),
+    highlightGuidePanel: document.querySelector("#mpHighlightGuidePanel"),
+    highlightGuideCloseButton: document.querySelector("#mpHighlightGuideCloseButton"),
     puzzleProposalTools: document.querySelector("#mpPuzzleProposalTools"),
     submitPuzzleProposalButton: document.querySelector("#mpSubmitPuzzleProposalButton"),
     proposalForm: document.querySelector("#mpProposalForm"),
@@ -110,6 +127,8 @@
     correctionList: document.querySelector("#mpCorrectionList"),
     hintToggle: document.querySelector("#mpHintToggle"),
     chatPanel: document.querySelector("#mpChatPanel"),
+    chatToggleButton: document.querySelector("#mpChatToggleButton"),
+    chatBody: document.querySelector("#mpChatBody"),
     chatLog: document.querySelector("#mpChatLog"),
     chatForm: document.querySelector("#mpChatForm"),
     boardBanner: document.querySelector("#boardBanner"),
@@ -136,6 +155,7 @@
   const proposalsHome = els.proposalsPanel?.parentElement || null;
   let submissionBoardRenderCount = 0;
   let activeSubmissionBoardPan = null;
+  let activeSharedGraphPan = null;
 
   function setStatus(message, isError = false) {
     els.status.textContent = message || "";
@@ -1654,6 +1674,27 @@
     }
   }
 
+  function localResetCollaborativeConstruction(store, game, userId) {
+    localEnsureTeacher(store, game, userId);
+    if (game.phase !== "collaborative_construction") localError(409, "Construction can only be reset during Collaborative Construction.");
+    if (!game.players.length) localError(409, "Add at least one student before collaborative construction.");
+
+    game.sharedEdges = clone(game.startingEdges);
+    game.proposals.forEach((proposal) => {
+      if (proposal.status === "executed") proposal.status = "submitted";
+      delete proposal.executedAt;
+    });
+    game.players.forEach((playerId) => {
+      localEnsureParticipation(game, playerId).proposalsExecuted = 0;
+    });
+    game.scoring = { phase2: null, final: null };
+    game.discussion = { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" };
+    game.correctionChoices = [];
+    game.corrections = [];
+    game.finalResults = null;
+    localInitRoundRobin(game, "collaborative_construction");
+  }
+
   function localRemovePlayer(store, game, teacherId, playerId) {
     localEnsureTeacher(store, game, teacherId);
     const player = localRequireUser(store, playerId);
@@ -2147,6 +2188,12 @@
         return { game: localGetGameView(store, game.id, user.id) };
       }
 
+      if (method === "POST" && parts[3] === "construction" && parts[4] === "reset") {
+        localResetCollaborativeConstruction(store, game, user.id);
+        saveLocalStore(store);
+        return { game: localGetGameView(store, game.id, user.id) };
+      }
+
       if (method === "POST" && parts[3] === "chat") {
         localEnsureGameAccess(store, game, user.id);
         if (!phaseAllowsChat(game.phase)) localError(409, "Chat is disabled during this phase.");
@@ -2248,6 +2295,9 @@
       if (toastTimer) window.clearTimeout(toastTimer);
       els.toast.hidden = true;
     });
+    els.chatToggleButton?.addEventListener("click", () => {
+      setChatCollapsed(!state.chatCollapsed);
+    });
 
     els.graph?.addEventListener("click", (event) => {
       const nodeEl = event.target.closest(".mp-node");
@@ -2255,6 +2305,30 @@
       const nodeId = nodeEl.dataset.nodeId || "";
       state.selectedNodeId = state.selectedNodeId === nodeId ? "" : nodeId;
       renderGame();
+    });
+    els.graph?.addEventListener("click", suppressSharedGraphPanClick, true);
+    els.graph?.addEventListener("wheel", (event) => {
+      if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return;
+      event.preventDefault();
+      const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+      const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
+      setSharedGraphZoom(sharedGraphZoom() * zoomFactor, {
+        clientX: event.clientX,
+        clientY: event.clientY,
+      });
+    }, { passive: false });
+    els.graph?.addEventListener("pointerdown", startSharedGraphPan);
+    els.sharedGraphZoomOutButton?.addEventListener("click", () => {
+      setSharedGraphZoom(sharedGraphZoom() - SHARED_GRAPH_ZOOM_STEP);
+    });
+    els.sharedGraphZoomInButton?.addEventListener("click", () => {
+      setSharedGraphZoom(sharedGraphZoom() + SHARED_GRAPH_ZOOM_STEP);
+    });
+    els.sharedGraphResetZoomButton?.addEventListener("click", () => {
+      setSharedGraphZoom(1);
+    });
+    els.sharedGraphZoomSlider?.addEventListener("input", () => {
+      setSharedGraphZoom(Number(els.sharedGraphZoomSlider.value) / 100);
     });
 
     function setFormPending(form, pending) {
@@ -2374,7 +2448,15 @@
     });
     els.comparisonToggleButton?.addEventListener("click", () => {
       state.comparisonOverlayOpen = !state.comparisonOverlayOpen;
+      if (state.comparisonOverlayOpen) state.highlightGuideOpen = false;
+      syncHighlightGuide();
       renderComparisonView(state.game?.proposals || []);
+    });
+    els.highlightGuideButton?.addEventListener("click", () => {
+      setHighlightGuideOpen(!state.highlightGuideOpen);
+    });
+    els.highlightGuideCloseButton?.addEventListener("click", () => {
+      setHighlightGuideOpen(false);
     });
 
     els.createGameForm.addEventListener("submit", async (event) => {
@@ -2452,6 +2534,10 @@
     els.prevPhaseButton?.addEventListener("click", () => {
       const index = PHASE_ORDER.indexOf(state.game?.phase);
       changePhase(index > 0 ? PHASE_ORDER[index - 1] : null, els.prevPhaseButton);
+    });
+
+    els.resetConstructionButton?.addEventListener("click", () => {
+      resetConstruction().catch((error) => setStatus(error.message, true));
     });
 
     els.proposalForm.addEventListener("submit", async (event) => {
@@ -2706,6 +2792,36 @@
     setStatus("Proposal executed.");
   }
 
+  async function resetConstruction() {
+    if (!roleIsTeacher()) throw new Error("Only teachers can reset construction.");
+    if (state.game?.phase !== "collaborative_construction") {
+      throw new Error("Construction can only be reset during Collaborative Construction.");
+    }
+    const confirmed = window.confirm("Reset the collaborative graph to its initial state? This clears construction moves and restarts the turn order.");
+    if (!confirmed) return;
+
+    const button = els.resetConstructionButton;
+    if (button) {
+      button.disabled = true;
+      button.classList.add("mp-btn-loading");
+    }
+    try {
+      const { game } = await api(`/api/games/${state.game.id}/construction/reset`, {
+        method: "POST",
+        body: {},
+      });
+      state.game = game;
+      state.selectedNodeId = "";
+      renderGame();
+      setStatus("Collaborative construction reset to the initial graph.");
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.classList.remove("mp-btn-loading");
+      }
+    }
+  }
+
   async function scoreProposal(proposalId, username, options = {}) {
     state.selectedProposalId = proposalId;
     const { game } = await api(`/api/games/${state.game.id}/proposals/${proposalId}/score`, {
@@ -2955,7 +3071,10 @@
     if (!state.game) {
       els.workspace.hidden = true;
       document.body.classList.remove("mp-chat-docked");
+      document.body.classList.remove("mp-chat-collapsed");
+      if (els.resetConstructionButton) els.resetConstructionButton.hidden = true;
       syncSubmitPuzzleButton();
+      syncHighlightGuide();
       return;
     }
 
@@ -2981,6 +3100,10 @@
     if (els.sharedGraphPanel) {
       els.sharedGraphPanel.hidden = ["setup", "initial_proposals"].includes(state.game.phase);
     }
+    if (els.resetConstructionButton) {
+      els.resetConstructionButton.hidden = !(roleIsTeacher() && state.game.phase === "collaborative_construction");
+    }
+    syncHighlightGuide();
     if (els.proposalsPanel) {
       // Teacher-only proposal review/scoring. Students submit from the board
       // controls and execute later from node detail in the shared graph.
@@ -3326,6 +3449,29 @@
       const empty = document.createElement("p");
       empty.textContent = "Scoring this submission...";
       els.proposalReview.append(empty);
+    }
+  }
+
+  function setHighlightGuideOpen(open) {
+    state.highlightGuideOpen = Boolean(open);
+    if (state.highlightGuideOpen) {
+      state.comparisonOverlayOpen = false;
+      renderComparisonView(state.game?.proposals || []);
+    }
+    syncHighlightGuide();
+  }
+
+  function syncHighlightGuide() {
+    const available = Boolean(state.game && state.game.phase === "collaborative_construction");
+    if (!available) state.highlightGuideOpen = false;
+    const open = Boolean(available && state.highlightGuideOpen);
+    if (els.highlightGuideButton) {
+      els.highlightGuideButton.hidden = !available;
+      els.highlightGuideButton.textContent = open ? "Hide highlights" : "Highlights";
+      els.highlightGuideButton.setAttribute("aria-expanded", String(open));
+    }
+    if (els.highlightGuidePanel) {
+      els.highlightGuidePanel.hidden = !open;
     }
   }
 
@@ -5453,7 +5599,7 @@
   function renderChat() {
     const show = phaseAllowsChat(state.game.phase);
     els.chatPanel.hidden = !show;
-    document.body.classList.toggle("mp-chat-docked", show && state.game.phase !== "scoring_discussion");
+    syncChatDockState(show);
     if (!show) return;
     let lastDividerPhase = null;
     const parts = [];
@@ -5478,18 +5624,61 @@
     if (nearBottom) els.chatLog.scrollTop = els.chatLog.scrollHeight;
   }
 
+  function setChatCollapsed(collapsed) {
+    state.chatCollapsed = Boolean(collapsed);
+    syncChatDockState(phaseAllowsChat(state.game?.phase));
+  }
+
+  function syncChatDockState(show) {
+    const docked = Boolean(show && state.game?.phase !== "scoring_discussion");
+    const collapsed = Boolean(docked && state.chatCollapsed);
+    const wasDocked = document.body.classList.contains("mp-chat-docked");
+    const wasCollapsed = document.body.classList.contains("mp-chat-collapsed");
+
+    document.body.classList.toggle("mp-chat-docked", docked);
+    document.body.classList.toggle("mp-chat-collapsed", collapsed);
+    if (els.chatBody) els.chatBody.hidden = collapsed;
+    if (els.chatToggleButton) {
+      els.chatToggleButton.hidden = !docked;
+      els.chatToggleButton.textContent = collapsed ? "‹" : "›";
+      els.chatToggleButton.setAttribute("aria-expanded", String(!collapsed));
+      els.chatToggleButton.setAttribute("aria-label", collapsed ? "Show discussion" : "Hide discussion");
+      els.chatToggleButton.title = collapsed ? "Show discussion" : "Hide discussion";
+    }
+
+    if (wasDocked !== docked || wasCollapsed !== collapsed) {
+      syncLayoutAfterChatDockChange();
+    }
+  }
+
+  function syncLayoutAfterChatDockChange() {
+    requestAnimationFrame(() => {
+      if (els.graph?.classList.contains("mp-puzzle-shared-graph")) applySharedGraphZoom();
+      if (typeof window.syncPuzzleBoardLayout === "function") window.syncPuzzleBoardLayout();
+    });
+  }
+
   function renderGraph() {
     const nodes = state.game.nodes || [];
     const score = graphScoreForPhase();
     const edges = discussionRenderEdges(state.game.sharedEdges || [], score);
     if (!nodes.length) {
       els.graph.innerHTML = "<p>No visible graph nodes.</p>";
+      els.graph.classList.remove("mp-puzzle-shared-graph");
+      setSharedGraphZoomControlsVisible(false);
       return;
     }
 
     const statusByEdgeId = scoreStatusByEdgeId(score);
     const focusEventId = state.game.phase === "scoring_discussion" ? discussionFocusEventId(score) : "";
     const focusedDiscussionItem = focusEventId ? discussionItemForEvent(focusEventId, score) : null;
+    if (state.game.phase === "collaborative_construction" && state.game.puzzleData?.events?.length) {
+      renderPuzzleStyleSharedGraph(nodes, edges, statusByEdgeId, focusEventId, focusedDiscussionItem);
+      return;
+    }
+
+    els.graph.classList.remove("mp-puzzle-shared-graph");
+    setSharedGraphZoomControlsVisible(false);
 
     // Cluster nodes by event (ids look like "event-3:agent"); each cluster
     // shows the action node with its argument nodes in a row beneath it, and
@@ -5575,6 +5764,340 @@
       drawGraphEdges(edges, statusByEdgeId, focusedDiscussionItem);
       scrollDiscussionFocusIntoView(focusEventId);
     });
+  }
+
+  function renderPuzzleStyleSharedGraph(nodes, edges, statusByEdgeId, focusEventId, focusedDiscussionItem) {
+    els.graph.classList.add("mp-puzzle-shared-graph");
+    setSharedGraphZoomControlsVisible(true);
+
+    const nodesById = new Map(nodes.map((node) => [node.id, node]));
+    const representedNodeIds = new Set();
+    const puzzleEvents = (state.game.puzzleData?.events || [])
+      .slice()
+      .sort((a, b) => (
+        (Number(a.order ?? 0) - Number(b.order ?? 0))
+        || String(a.id || "").localeCompare(String(b.id || ""))
+      ));
+    const clusters = puzzleEvents
+      .map((event, index) => {
+        const eventId = event.id || `event-${index + 1}`;
+        const action = nodesById.get(`${eventId}:action`);
+        const args = ["agent", "location", "patient", "time"]
+          .map((role) => nodesById.get(`${eventId}:${role}`))
+          .filter(Boolean);
+        if (!action && !args.length) return null;
+        if (action) representedNodeIds.add(action.id);
+        args.forEach((node) => representedNodeIds.add(node.id));
+        return { event, eventId, action, args };
+      })
+      .filter(Boolean);
+    const looseNodes = nodes.filter((node) => !representedNodeIds.has(node.id));
+
+    const NODE_W = 170;
+    const NODE_H = 86;
+    const CLUSTER_W = 920;
+    const CLUSTER_H = 360;
+    const CELL_W = 1180;
+    const CELL_H = 460;
+    const PAD = 56;
+    const columns = 2;
+    const rows = Math.max(1, Math.ceil((clusters.length + looseNodes.length) / columns));
+    const canvasWidth = SHARED_PUZZLE_BOARD_SIDE;
+    const canvasHeight = Math.max(SHARED_PUZZLE_BOARD_SIDE, PAD + rows * CELL_H);
+    const positions = new Map();
+
+    clusters.forEach((cluster, index) => {
+      const col = index % columns;
+      const row = Math.floor(index / columns);
+      const originX = PAD + col * CELL_W;
+      const originY = PAD + row * CELL_H;
+      if (cluster.action) {
+        positions.set(cluster.action.id, {
+          left: originX + CLUSTER_W / 2,
+          top: originY + CLUSTER_H / 2,
+          role: "action",
+          event: cluster.event,
+        });
+      }
+      const rolePositions = {
+        agent: { left: originX + CLUSTER_W / 2, top: originY + NODE_H / 2 },
+        location: { left: originX + NODE_W / 2, top: originY + CLUSTER_H / 2 },
+        patient: { left: originX + CLUSTER_W - NODE_W / 2, top: originY + CLUSTER_H / 2 },
+        time: { left: originX + CLUSTER_W / 2, top: originY + CLUSTER_H - NODE_H / 2 },
+      };
+      cluster.args.forEach((node) => {
+        positions.set(node.id, {
+          ...(rolePositions[node.type] || rolePositions.patient),
+          role: node.type || "argument",
+          event: cluster.event,
+        });
+      });
+    });
+
+    looseNodes.forEach((node, index) => {
+      const offset = clusters.length + index;
+      const col = offset % columns;
+      const row = Math.floor(offset / columns);
+      positions.set(node.id, {
+        left: PAD + col * CELL_W + CLUSTER_W / 2,
+        top: PAD + row * CELL_H + CLUSTER_H / 2,
+        role: node.type || "concept",
+        event: null,
+      });
+    });
+
+    const actionableNodeIds = new Set();
+    myExecutableEdges().forEach((edge) => {
+      actionableNodeIds.add(edge.source);
+      actionableNodeIds.add(edge.target);
+    });
+    const actionableClusters = new Set([...actionableNodeIds].map(discussionEventIdForNode));
+    const dimOthers = actionableClusters.size > 0 || Boolean(focusEventId);
+
+    els.graph.innerHTML = `
+      <div class="mp-shared-graph-stage">
+        <div class="mp-graph-canvas mp-puzzle-graph-canvas ${focusEventId ? "discussion-focus-active" : ""}" data-focus-event-id="${escapeHtml(focusEventId)}" data-base-width="${canvasWidth}" data-base-height="${canvasHeight}" style="width:${canvasWidth}px;height:${canvasHeight}px;min-width:${canvasWidth}px;min-height:${canvasHeight}px;--shared-graph-zoom:${sharedGraphZoom()}">
+          <svg class="mp-edge-svg" aria-hidden="true"></svg>
+          ${nodes.map((node) => sharedPuzzleNodeMarkup(node, positions.get(node.id), actionableNodeIds, actionableClusters, dimOthers, focusEventId)).join("")}
+        </div>
+      </div>
+    `;
+
+    requestAnimationFrame(() => {
+      applySharedGraphZoom();
+      drawGraphEdges(edges, statusByEdgeId, focusedDiscussionItem);
+      scrollDiscussionFocusIntoView(focusEventId);
+    });
+  }
+
+  function sharedGraphZoom() {
+    return clampNumber(
+      Number(state.sharedGraphZoom || 1) || 1,
+      sharedGraphMinZoom(),
+      SHARED_GRAPH_ZOOM_MAX,
+    );
+  }
+
+  function setSharedGraphZoom(value, options = {}) {
+    const focalPoint = sharedGraphFocalPoint(sharedGraphZoom(), options);
+    state.sharedGraphZoom = Math.round(clampNumber(
+      Number(value) || 1,
+      sharedGraphMinZoom(),
+      SHARED_GRAPH_ZOOM_MAX,
+    ) * 10000) / 10000;
+    applySharedGraphZoom(focalPoint);
+  }
+
+  function applySharedGraphZoom(focalPoint = null) {
+    const canvas = els.graph?.querySelector(".mp-puzzle-graph-canvas");
+    if (!canvas) {
+      setSharedGraphZoomControlsVisible(false);
+      return;
+    }
+    if (state.sharedGraphZoom < sharedGraphMinZoom()) state.sharedGraphZoom = sharedGraphMinZoom();
+    const zoom = sharedGraphZoom();
+    canvas.style.setProperty("--shared-graph-zoom", String(zoom));
+    canvas.dataset.sharedGraphZoom = String(zoom);
+    syncSharedGraphStage();
+    refreshSharedGraphZoomControls();
+    if (focalPoint) restoreSharedGraphFocalPoint(zoom, focalPoint);
+    redrawSharedGraphEdges();
+    requestAnimationFrame(() => {
+      syncSharedGraphStage();
+      refreshSharedGraphZoomControls();
+      if (focalPoint) restoreSharedGraphFocalPoint(zoom, focalPoint);
+      redrawSharedGraphEdges();
+    });
+  }
+
+  function sharedGraphMinZoom() {
+    if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return SHARED_GRAPH_ZOOM_FLOOR;
+    const width = els.graph.clientWidth;
+    const height = els.graph.clientHeight;
+    if (!width || !height) return SHARED_GRAPH_ZOOM_FLOOR;
+    return clampNumber(Math.min(width / SHARED_PUZZLE_BOARD_SIDE, height / SHARED_PUZZLE_BOARD_SIDE), SHARED_GRAPH_ZOOM_FLOOR, 1);
+  }
+
+  function refreshSharedGraphZoomControls() {
+    const zoom = sharedGraphZoom();
+    const minZoom = sharedGraphMinZoom();
+    const zoomPercent = Math.round(zoom * 100);
+    if (els.sharedGraphZoomSlider) {
+      els.sharedGraphZoomSlider.min = String(Math.floor(minZoom * 10000) / 100);
+      els.sharedGraphZoomSlider.max = String(Math.round(SHARED_GRAPH_ZOOM_MAX * 100));
+      els.sharedGraphZoomSlider.step = "any";
+      els.sharedGraphZoomSlider.value = String(Math.round(zoom * 10000) / 100);
+    }
+    if (els.sharedGraphZoomValue) els.sharedGraphZoomValue.textContent = `${zoomPercent}%`;
+    if (els.sharedGraphZoomOutButton) els.sharedGraphZoomOutButton.disabled = zoom <= minZoom + 0.001;
+    if (els.sharedGraphZoomInButton) els.sharedGraphZoomInButton.disabled = zoom >= SHARED_GRAPH_ZOOM_MAX - 0.001;
+    if (els.sharedGraphResetZoomButton) els.sharedGraphResetZoomButton.disabled = Math.abs(zoom - 1) <= 0.001;
+  }
+
+  function setSharedGraphZoomControlsVisible(visible) {
+    if (!els.sharedGraphZoomControls) return;
+    els.sharedGraphZoomControls.hidden = !visible;
+    if (visible) refreshSharedGraphZoomControls();
+  }
+
+  function syncSharedGraphStage() {
+    const stage = els.graph?.querySelector(".mp-shared-graph-stage");
+    const canvas = els.graph?.querySelector(".mp-puzzle-graph-canvas");
+    if (!stage || !canvas) return;
+    const zoom = sharedGraphZoom();
+    const baseWidth = Number(canvas.dataset.baseWidth) || SHARED_PUZZLE_BOARD_SIDE;
+    const baseHeight = Number(canvas.dataset.baseHeight) || SHARED_PUZZLE_BOARD_SIDE;
+    const width = Math.ceil(Math.max(baseWidth, els.graph.clientWidth / zoom));
+    const height = Math.ceil(Math.max(baseHeight, els.graph.clientHeight / zoom));
+    canvas.style.width = `${width}px`;
+    canvas.style.minWidth = `${width}px`;
+    canvas.style.height = `${height}px`;
+    canvas.style.minHeight = `${height}px`;
+    stage.style.width = `${Math.ceil(width * zoom)}px`;
+    stage.style.height = `${Math.ceil(height * zoom)}px`;
+  }
+
+  function sharedGraphFocalPoint(zoom, options = {}) {
+    if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return null;
+    const rect = els.graph.getBoundingClientRect();
+    const hasClientPoint = Number.isFinite(options.clientX)
+      && Number.isFinite(options.clientY)
+      && pointInDomRect(options.clientX, options.clientY, rect);
+    const offsetX = hasClientPoint ? options.clientX - rect.left : els.graph.clientWidth / 2;
+    const offsetY = hasClientPoint ? options.clientY - rect.top : els.graph.clientHeight / 2;
+    return {
+      boardX: (els.graph.scrollLeft + offsetX) / zoom,
+      boardY: (els.graph.scrollTop + offsetY) / zoom,
+      offsetX,
+      offsetY,
+    };
+  }
+
+  function restoreSharedGraphFocalPoint(zoom, focalPoint) {
+    if (!els.graph || !focalPoint) return;
+    els.graph.scrollLeft = Math.max(0, (focalPoint.boardX * zoom) - focalPoint.offsetX);
+    els.graph.scrollTop = Math.max(0, (focalPoint.boardY * zoom) - focalPoint.offsetY);
+  }
+
+  function startSharedGraphPan(event) {
+    if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return;
+    if (event.button !== undefined && event.button !== 0) return;
+    if (!isSharedGraphPanStartTarget(event.target)) return;
+
+    event.preventDefault();
+    els.graph.setPointerCapture?.(event.pointerId);
+    activeSharedGraphPan = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: els.graph.scrollLeft,
+      startScrollTop: els.graph.scrollTop,
+      moved: false,
+    };
+
+    document.body.classList.add("board-panning");
+    els.graph.classList.add("panning");
+    els.graph.addEventListener("pointermove", moveSharedGraphPan);
+    els.graph.addEventListener("pointerup", finishSharedGraphPan, { once: true });
+    els.graph.addEventListener("pointercancel", cancelSharedGraphPan, { once: true });
+  }
+
+  function moveSharedGraphPan(event) {
+    const pan = activeSharedGraphPan;
+    if (!pan || event.pointerId !== pan.pointerId) return;
+    const deltaX = event.clientX - pan.startX;
+    const deltaY = event.clientY - pan.startY;
+    if (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2) pan.moved = true;
+    els.graph.scrollLeft = pan.startScrollLeft - deltaX;
+    els.graph.scrollTop = pan.startScrollTop - deltaY;
+  }
+
+  function finishSharedGraphPan(event) {
+    if (!activeSharedGraphPan || event.pointerId !== activeSharedGraphPan.pointerId) return;
+    cleanupSharedGraphPan(event.pointerId);
+  }
+
+  function cancelSharedGraphPan(event) {
+    if (!activeSharedGraphPan || event.pointerId !== activeSharedGraphPan.pointerId) return;
+    cleanupSharedGraphPan(event.pointerId);
+  }
+
+  function cleanupSharedGraphPan(pointerId) {
+    const pan = activeSharedGraphPan;
+    if (!pan || !els.graph) return;
+    els.graph.removeEventListener("pointermove", moveSharedGraphPan);
+    els.graph.removeEventListener("pointerup", finishSharedGraphPan);
+    els.graph.removeEventListener("pointercancel", cancelSharedGraphPan);
+    try {
+      els.graph.releasePointerCapture?.(pointerId);
+    } catch {
+      // Pointer capture can already be released by browser cancellation.
+    }
+    if (pan.moved) {
+      els.graph.dataset.suppressClick = "true";
+      window.setTimeout(() => {
+        if (els.graph?.dataset.suppressClick === "true") delete els.graph.dataset.suppressClick;
+      }, 100);
+    }
+    els.graph.classList.remove("panning");
+    document.body.classList.remove("board-panning");
+    activeSharedGraphPan = null;
+  }
+
+  function suppressSharedGraphPanClick(event) {
+    if (!els.graph || els.graph.dataset.suppressClick !== "true") return;
+    delete els.graph.dataset.suppressClick;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function isSharedGraphPanStartTarget(target) {
+    if (!(target instanceof Element) || !els.graph?.contains(target)) return false;
+    return !target.closest("a, button, input, select, textarea");
+  }
+
+  function sharedPuzzleNodeMarkup(node, position, actionableNodeIds, actionableClusters, dimOthers, focusEventId) {
+    if (!position) return "";
+    const owned = node.ownerIds?.includes(state.user.id);
+    const actionable = actionableNodeIds.has(node.id);
+    const eventId = discussionEventIdForNode(node.id);
+    const focused = focusEventId && eventId === focusEventId;
+    const inActionableCluster = actionableClusters.has(eventId);
+    const dimmed = dimOthers && !inActionableCluster && !focused;
+    const role = position.role || node.type || "argument";
+    const roleClass = role === "action" ? "action-node event-action-node" : `${role}-node`;
+    const art = role === "action" ? sharedPuzzleSceneArt(position.event) : "";
+    const meta = role === "action" && position.event
+      ? `<span class="piece-number">Scene ${Number(position.event.scene_index ?? position.event.image_index ?? position.event.order ?? 0) + 1} / Event ${Number(position.event.order ?? 0) + 1}</span>`
+      : "";
+    return `
+      <div class="mp-node mp-puzzle-node argument-node ${roleClass} ${owned ? "owned" : ""} ${node.id === state.selectedNodeId ? "selected" : ""} ${actionable ? "actionable" : ""} ${focused ? "discussion-focused" : ""} ${dimmed ? "dimmed" : ""}" data-node-id="${escapeHtml(node.id)}" style="left:${position.left}px;top:${position.top}px">
+        ${art}
+        ${meta}
+        <span class="argument-node-role">${escapeHtml(sharedPuzzleRoleLabel(role))}</span>
+        <strong>${escapeHtml(node.label)}</strong>
+      </div>
+    `;
+  }
+
+  function sharedPuzzleSceneArt(event) {
+    const scene = sceneForSubmittedEvent(event || {});
+    const imageSrc = scene?.image_data_url || scene?.image_url || "";
+    if (imageSrc) {
+      return `<div class="event-action-art"><img alt="${escapeHtml(scene.title || "Scene")}" src="${escapeHtml(imageSrc)}"></div>`;
+    }
+    const label = event ? `Scene ${Number(event.scene_index ?? event.image_index ?? event.order ?? 0) + 1}` : "Scene";
+    return `<div class="event-action-art"><span>${escapeHtml(scene?.title || label)}</span></div>`;
+  }
+
+  function sharedPuzzleRoleLabel(role) {
+    return {
+      action: "Action",
+      agent: "Agent",
+      patient: "Patient",
+      location: "Where",
+      time: "When",
+    }[role] || "Node";
   }
 
   function myExecutableEdges() {
@@ -5748,8 +6271,9 @@
     const focusEventId = canvas.dataset.focusEventId || "";
     const focusIssueEdgeIds = new Set((focusedDiscussionItem?.issues || []).map((issue) => issue.edgeId || issue.edge?.id).filter(Boolean));
     const canvasRect = canvas.getBoundingClientRect();
-    const width = Math.max(canvas.scrollWidth, canvasRect.width);
-    const height = Math.max(canvas.scrollHeight, canvasRect.height);
+    const zoom = graphCanvasZoom(canvas);
+    const width = Math.max(canvas.scrollWidth, canvas.offsetWidth);
+    const height = Math.max(canvas.scrollHeight, canvas.offsetHeight);
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.innerHTML = "";
     const defs = createSvgElement("defs");
@@ -5765,12 +6289,12 @@
       const sourceRect = source.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
       const start = {
-        x: sourceRect.left - canvasRect.left + sourceRect.width / 2,
-        y: sourceRect.top - canvasRect.top + sourceRect.height / 2,
+        x: (sourceRect.left - canvasRect.left + sourceRect.width / 2) / zoom,
+        y: (sourceRect.top - canvasRect.top + sourceRect.height / 2) / zoom,
       };
       const end = {
-        x: targetRect.left - canvasRect.left + targetRect.width / 2,
-        y: targetRect.top - canvasRect.top + targetRect.height / 2,
+        x: (targetRect.left - canvasRect.left + targetRect.width / 2) / zoom,
+        y: (targetRect.top - canvasRect.top + targetRect.height / 2) / zoom,
       };
       const dx = end.x - start.x;
       const dy = end.y - start.y;
@@ -5824,6 +6348,21 @@
     });
   }
 
+  function graphCanvasZoom(canvas) {
+    return Number(canvas.dataset.sharedGraphZoom || canvas.style.getPropertyValue("--shared-graph-zoom")) || 1;
+  }
+
+  function redrawSharedGraphEdges() {
+    if (!state.game || !els.graph?.querySelector(".mp-puzzle-graph-canvas")) return;
+    const score = graphScoreForPhase();
+    const focusEventId = state.game.phase === "scoring_discussion" ? discussionFocusEventId(score) : "";
+    drawGraphEdges(
+      discussionRenderEdges(state.game.sharedEdges || [], score),
+      scoreStatusByEdgeId(score),
+      focusEventId ? discussionItemForEvent(focusEventId, score) : null,
+    );
+  }
+
   function scrollDiscussionFocusIntoView(focusEventId) {
     if (!focusEventId || state.lastDiscussionFocusEventId === focusEventId) return;
     const focusNode = els.graph.querySelector(`.mp-node.discussion-focused[data-node-id^="${cssEscape(focusEventId)}"]`)
@@ -5834,6 +6373,9 @@
   }
 
   window.addEventListener("resize", () => {
+    if (els.graph?.classList.contains("mp-puzzle-shared-graph")) {
+      applySharedGraphZoom();
+    }
     document.querySelectorAll(".mp-submission-board-review").forEach((wrapper) => {
       syncSubmittedPuzzleBoardStage(wrapper);
       const graph = wrapper.querySelector(".mp-submission-argument-graph");

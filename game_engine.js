@@ -1105,6 +1105,29 @@ function executeNodeMove(store, gameId, userId, input = {}) {
   return getGameView(store, gameId, userId);
 }
 
+function resetCollaborativeConstruction(store, gameId, teacherId) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Construction can only be reset during Collaborative Construction.");
+  if (!game.players.length) fail(409, "Add at least one student before collaborative construction.");
+
+  game.sharedEdges = deepClone(game.startingEdges);
+  game.proposals.forEach((proposal) => {
+    if (proposal.status === "executed") proposal.status = "submitted";
+    delete proposal.executedAt;
+  });
+  game.players.forEach((userId) => {
+    ensureParticipation(game, userId).proposalsExecuted = 0;
+  });
+  game.scoring = { phase2: null, final: null };
+  game.discussion = emptyDiscussion();
+  game.correctionChoices = [];
+  game.corrections = [];
+  game.finalResults = null;
+  initRoundRobin(game, PHASES.COLLABORATIVE);
+  return getGameView(store, gameId, teacherId);
+}
+
 function addChatMessage(store, gameId, userId, input = {}) {
   const game = requireGame(store, gameId);
   ensureGameAccess(store, game, userId);
@@ -1805,6 +1828,7 @@ module.exports = {
   registerUser,
   requireGame,
   removePlayer,
+  resetCollaborativeConstruction,
   resetUserPassword,
   savePuzzleProgress,
   scoreProposal,

@@ -685,3 +685,48 @@ test("stage 10 node moves: students execute single-edge moves on their turn", ()
     /not your turn/i,
   );
 });
+
+test("stage 10 construction reset: teacher restores collaborative graph to initial state", () => {
+  const store = seededStore();
+  const game = sampleGame(store);
+  const teacher = userByName(store, "teacher");
+  const firstId = game.players[0];
+  const secondId = game.players[1];
+
+  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.INITIAL);
+  const ownedNode = game.nodes.find((node) => node.ownerIds?.includes(firstId));
+  const freshTarget = game.nodes.find((node) => (
+    node.id !== ownedNode.id
+    && !game.sharedEdges.some((edge) => edge.source === ownedNode.id && edge.target === node.id)
+  ));
+  const proposal = engine.submitProposal(store, game.id, firstId, {
+    change: { action: "add", source: ownedNode.id, target: freshTarget.id, label: "relates to" },
+  });
+
+  assert.throws(
+    () => engine.resetCollaborativeConstruction(store, game.id, teacher.id),
+    /Collaborative Construction/,
+  );
+
+  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.COLLABORATIVE);
+  const afterExecute = engine.executeProposal(store, game.id, firstId, proposal.id);
+  assert.equal(afterExecute.sharedEdges.length, game.startingEdges.length + 1);
+  assert.equal(afterExecute.currentTurnUserId, secondId);
+  assert.equal(game.proposals[0].status, "executed");
+  assert.equal(game.participation[firstId].proposalsExecuted, 1);
+
+  assert.throws(
+    () => engine.resetCollaborativeConstruction(store, game.id, firstId),
+    /Only this game's teacher/,
+  );
+
+  const reset = engine.resetCollaborativeConstruction(store, game.id, teacher.id);
+  assert.deepEqual(reset.sharedEdges, game.startingEdges);
+  assert.equal(reset.currentTurnUserId, firstId);
+  assert.equal(game.proposals[0].status, "submitted");
+  assert.equal(game.proposals[0].executedAt, undefined);
+  assert.equal(game.participation[firstId].proposalsExecuted, 0);
+  assert.deepEqual(game.scoring, { phase2: null, final: null });
+  assert.deepEqual(game.corrections, []);
+  assert.equal(game.finalResults, null);
+});

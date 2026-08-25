@@ -354,6 +354,13 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    if (method === "POST" && parts[3] === "construction" && parts[4] === "reset") {
+      const game = engine.resetCollaborativeConstruction(store, gameId, user.id);
+      saveStore();
+      sendJson(res, 200, { game });
+      return;
+    }
+
     if (method === "POST" && parts[3] === "proposals" && parts[5] === "score") {
       const game = engine.scoreProposal(store, gameId, user.id, parts[4]);
       saveStore();
