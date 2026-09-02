@@ -3282,6 +3282,7 @@
     const boardVisible = Boolean(state.user && usesPrivatePuzzleBoard());
     document.body.classList.toggle("mp-has-puzzle", boardVisible);
     document.body.classList.toggle("mp-phase-final", state.game?.phase === "final_results");
+    document.body.classList.toggle("mp-phase-discussion", state.game?.phase === "scoring_discussion");
     document.body.classList.toggle("mp-collaborative-puzzle", usesCollaborativePuzzleBoard());
     els.sharedPuzzleLayout?.classList.toggle("mp-shared-puzzle-live", usesCollaborativePuzzleBoard());
     renderBoardBanner();
@@ -6111,7 +6112,7 @@
   }
 
   function syncChatDockState(show) {
-    const docked = Boolean(show && state.game?.phase !== "scoring_discussion");
+    const docked = Boolean(show);
     const collapsed = Boolean(docked && state.chatCollapsed);
     const wasDocked = document.body.classList.contains("mp-chat-docked");
     const wasCollapsed = document.body.classList.contains("mp-chat-collapsed");

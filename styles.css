@@ -407,6 +407,22 @@ h2 {
   background: #fff;
 }
 
+body.mp-phase-discussion #mpSharedGraphPanel {
+  margin-bottom: 0;
+}
+
+body.mp-phase-discussion #mpSharedGraphPanel + .mp-main-grid {
+  margin-top: 8px;
+}
+
+body.mp-phase-discussion #mpSharedGraphPanel + .mp-main-grid + .mp-main-grid {
+  margin-top: 8px;
+}
+
+body.mp-phase-discussion #mpChatPanel {
+  margin-top: 0;
+}
+
 .mp-form label,
 .mp-inline-form,
 .mp-stack {
@@ -3489,10 +3505,10 @@ body.mp-in-game:not(.mp-teacher):not(.mp-phase-final) #newPuzzleButton {
 /* Chat docks bottom-right of the viewport so messages are always in view. */
 body.mp-chat-docked #mpChatPanel {
   position: fixed;
-  right: 16px;
+  right: var(--mp-chat-dock-right, 16px);
   bottom: 16px;
   z-index: 40;
-  width: min(340px, calc(100vw - 32px));
+  width: min(var(--mp-chat-dock-width, 340px), calc(100vw - 32px));
   max-height: min(560px, calc(100vh - 32px));
   grid-template-rows: auto minmax(0, 1fr);
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.22);
@@ -3511,7 +3527,39 @@ body.mp-chat-docked #mpChatPanel .mp-chat-log {
 
 /* Keep page content clear of the dock, and move the toast beside it. */
 body.mp-chat-docked {
-  padding-right: 372px;
+  --mp-chat-dock-width: 340px;
+  --mp-chat-dock-inset: 16px;
+  --mp-chat-dock-panel-gap: 8px;
+  --mp-chat-dock-right: var(--mp-chat-dock-inset);
+  --mp-chat-dock-gutter: calc(var(--mp-chat-dock-width) + 32px);
+  padding-right: var(--mp-chat-dock-gutter);
+}
+
+body.mp-chat-docked:not(.mp-chat-collapsed) {
+  --mp-chat-dock-right: max(
+    var(--mp-chat-dock-inset),
+    calc(100vw - 1440px - var(--mp-chat-dock-width) - var(--mp-chat-dock-panel-gap))
+  );
+  --mp-chat-dock-gutter: calc(var(--mp-chat-dock-width) + var(--mp-chat-dock-right));
+  padding-right: var(--mp-chat-dock-gutter);
+}
+
+body.mp-chat-docked:not(.mp-chat-collapsed) .multiplayer-shell {
+  width: min(1440px, calc(100vw - var(--mp-chat-dock-gutter)));
+  margin-right: 0;
+  margin-left: 0;
+  padding-right: 1px;
+}
+
+body.mp-chat-docked:not(.mp-chat-collapsed) #mpSharedGraphPanel {
+  padding-right: 1px;
+}
+
+body.mp-chat-docked.mp-chat-collapsed .multiplayer-shell {
+  width: min(1440px, calc(100% - clamp(36px, 8vw, 96px)));
+  margin-right: auto;
+  margin-left: auto;
+  padding-right: 18px;
 }
 
 body.mp-chat-docked.mp-has-puzzle .board-banner {
@@ -3523,7 +3571,7 @@ body.mp-chat-docked.mp-has-puzzle .app-shell {
 }
 
 body.mp-chat-docked .mp-toast {
-  right: 372px;
+  right: calc(var(--mp-chat-dock-gutter) + 16px);
 }
 
 body.mp-chat-docked.mp-chat-collapsed {
@@ -3560,6 +3608,17 @@ body.mp-chat-docked.mp-chat-collapsed .mp-toast {
 @media (max-width: 1100px) {
   body.mp-chat-docked {
     padding-right: 0;
+  }
+
+  body.mp-chat-docked:not(.mp-chat-collapsed) {
+    padding-right: 0;
+  }
+
+  body.mp-chat-docked:not(.mp-chat-collapsed) .multiplayer-shell {
+    width: min(1440px, calc(100% - clamp(36px, 8vw, 96px)));
+    margin-right: auto;
+    margin-left: auto;
+    padding-right: 18px;
   }
 
   body.mp-chat-docked #mpChatPanel {
