@@ -1890,6 +1890,13 @@
 
   function localNormalizePuzzleProgress(input = {}) {
     const progress = input.progress && typeof input.progress === "object" ? input.progress : input;
+    const loosePieces = Array.isArray(progress.loosePieces) ? progress.loosePieces : [];
+    const loosePieceIds = new Set(
+      loosePieces
+        .map((piece) => String(piece.pieceId || piece.argumentId || "").trim())
+        .filter(Boolean),
+    );
+    const placedPieceIds = new Set();
     return {
       version: Number(progress.version) || 1,
       placedEvents: (Array.isArray(progress.placedEvents) ? progress.placedEvents : [])
@@ -1900,12 +1907,19 @@
         }))
         .filter((event) => event.eventId),
       slots: (Array.isArray(progress.slots) ? progress.slots : [])
-        .map((slot) => ({
-          slotId: String(slot.slotId || "").trim(),
-          pieceId: String(slot.pieceId || "").trim(),
-        }))
+        .map((slot) => {
+          const slotId = String(slot.slotId || "").trim();
+          const pieceId = String(slot.pieceId || "").trim();
+          const explicitMode = String(slot.mode || slot.placement || "").trim();
+          let mode = explicitMode === "connected" || explicitMode === "placed" ? explicitMode : "";
+          if (!mode && loosePieceIds.has(pieceId)) mode = "connected";
+          if (!mode && placedPieceIds.has(pieceId)) mode = "connected";
+          if (!mode) mode = "placed";
+          if (mode === "placed" && pieceId) placedPieceIds.add(pieceId);
+          return { slotId, pieceId, mode };
+        })
         .filter((slot) => slot.slotId && slot.pieceId),
-      loosePieces: (Array.isArray(progress.loosePieces) ? progress.loosePieces : [])
+      loosePieces: loosePieces
         .map((piece) => ({
           pieceId: String(piece.pieceId || piece.argumentId || "").trim(),
           left: String(piece.left || "").trim(),
@@ -1995,8 +2009,60 @@
       version: 2,
       placedEvents: [...placedById.values()],
       slots: [...slotById.values()],
-      loosePieces: normalizedSeed.loosePieces || [],
+      loosePieces: (normalizedSeed.loosePieces || [])
+        .filter((piece) => [...slotById.values()].some((slot) => slot.pieceId === piece.pieceId)),
       savedAt: nowIso(),
+    };
+  }
+
+  function localPuzzleProgressForAcceptedProposal(game, proposal) {
+    if (!proposal?.metadata?.puzzleProgress) return null;
+    const progress = localNormalizePuzzleProgress(proposal.metadata.puzzleProgress);
+    const proposalEdgeKeys = new Set(localGraphEdgesFromChange(game, proposal.change).map(localEdgeIdentity));
+    if (!proposalEdgeKeys.size) return null;
+
+    const slots = progress.slots.filter((slot) => {
+      const edge = localEdgeFromPuzzleProgressSlot(slot);
+      return edge && proposalEdgeKeys.has(localEdgeIdentity(edge));
+    });
+    if (!slots.length) return null;
+
+    const eventIds = new Set();
+    const pieceIds = new Set();
+    slots.forEach((slot) => {
+      const edge = localEdgeFromPuzzleProgressSlot(slot);
+      const eventId = localPuzzleEventIdForActionNode(edge?.source);
+      if (eventId) eventIds.add(eventId);
+      pieceIds.add(slot.pieceId);
+    });
+
+    return {
+      version: 2,
+      placedEvents: progress.placedEvents.filter((event) => eventIds.has(event.eventId)),
+      slots,
+      loosePieces: progress.loosePieces.filter((piece) => pieceIds.has(piece.pieceId)),
+    };
+  }
+
+  function localMergePuzzleProgress(baseProgress = null, overlayProgress = null) {
+    const base = baseProgress ? localNormalizePuzzleProgress(baseProgress) : { placedEvents: [], slots: [], loosePieces: [] };
+    const overlay = overlayProgress ? localNormalizePuzzleProgress(overlayProgress) : { placedEvents: [], slots: [], loosePieces: [] };
+    const placedById = new Map();
+    const slotById = new Map();
+    const looseById = new Map();
+
+    base.placedEvents.forEach((event) => placedById.set(event.eventId, event));
+    base.slots.forEach((slot) => slotById.set(slot.slotId, slot));
+    base.loosePieces.forEach((piece) => looseById.set(piece.pieceId, piece));
+    overlay.placedEvents.forEach((event) => placedById.set(event.eventId, event));
+    overlay.slots.forEach((slot) => slotById.set(slot.slotId, slot));
+    overlay.loosePieces.forEach((piece) => looseById.set(piece.pieceId, piece));
+
+    return {
+      version: 2,
+      placedEvents: [...placedById.values()],
+      slots: [...slotById.values()],
+      loosePieces: [...looseById.values()],
     };
   }
 
@@ -2323,7 +2389,11 @@
         if (proposal.status !== "submitted") localError(409, "That proposal has already been executed or closed.");
         localApplyGraphChange(game, proposal.change);
         if (game.puzzleData?.events?.length) {
-          game.collaborativePuzzleProgress = localCollaborativePuzzleProgressFromSharedEdges(game, game.collaborativePuzzleProgress);
+          const acceptedProgress = localPuzzleProgressForAcceptedProposal(game, proposal);
+          game.collaborativePuzzleProgress = localCollaborativePuzzleProgressFromSharedEdges(
+            game,
+            localMergePuzzleProgress(game.collaborativePuzzleProgress, acceptedProgress),
+          );
         }
         proposal.status = "executed";
         proposal.executedAt = nowIso();
@@ -5064,17 +5134,23 @@
     graph.style.setProperty("--submission-board-zoom", String(submissionReviewZoom(proposalId)));
 
     const edgeSpecs = [];
-    const clusterGrid = document.createElement("div");
-    clusterGrid.className = "story-event-grid";
     const pieceLayer = document.createElement("div");
     pieceLayer.className = "argument-piece-layer";
+    const progress = submittedPuzzleProgress(proposal);
 
-    [...puzzle.events]
-      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
-      .forEach((event) => {
-        clusterGrid.append(createSubmittedPuzzleCluster(event, graph, edgeSpecs));
-      });
-    graph.append(clusterGrid, pieceLayer);
+    if (progress && (progress.placedEvents.length || progress.loosePieces.length || progress.slots.length)) {
+      graph.classList.add("mp-submission-exact-board");
+      renderSubmittedPuzzleProgress(puzzle, progress, graph, pieceLayer, edgeSpecs);
+    } else {
+      const clusterGrid = document.createElement("div");
+      clusterGrid.className = "story-event-grid";
+      [...puzzle.events]
+        .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+        .forEach((event) => {
+          clusterGrid.append(createSubmittedPuzzleCluster(event, graph, edgeSpecs));
+        });
+      graph.append(clusterGrid, pieceLayer);
+    }
 
     graph.insertBefore(createSubmittedPuzzleEdges(renderId, edgeSpecs), graph.firstChild);
     stage.append(graph);
@@ -5323,9 +5399,200 @@
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   }
 
-  function createSubmittedPuzzleCluster(event, graph, edgeSpecs) {
+  function submittedPuzzleProgress(proposal) {
+    const progress = proposal.metadata?.puzzleProgress || proposal.metadata?.puzzle?.progress;
+    if (!progress || typeof progress !== "object") return null;
+    const loosePieces = (Array.isArray(progress.loosePieces) ? progress.loosePieces : [])
+      .map((piece) => ({
+        pieceId: String(piece.pieceId || piece.argumentId || "").trim(),
+        left: String(piece.left || "").trim(),
+        top: String(piece.top || "").trim(),
+      }))
+      .filter((piece) => piece.pieceId);
+    const loosePieceIds = new Set(loosePieces.map((piece) => piece.pieceId));
+    const placedPieceIds = new Set();
+    return {
+      version: Number(progress.version) || 1,
+      placedEvents: (Array.isArray(progress.placedEvents) ? progress.placedEvents : [])
+        .map((event) => ({
+          eventId: String(event.eventId || "").trim(),
+          left: String(event.left || "").trim(),
+          top: String(event.top || "").trim(),
+        }))
+        .filter((event) => event.eventId),
+      slots: (Array.isArray(progress.slots) ? progress.slots : [])
+        .map((slot) => {
+          const slotId = String(slot.slotId || "").trim();
+          const pieceId = String(slot.pieceId || slot.placedArgumentId || "").trim();
+          const explicitMode = String(slot.mode || slot.placement || "").trim();
+          let mode = explicitMode === "connected" || explicitMode === "placed" ? explicitMode : "";
+          if (!mode && loosePieceIds.has(pieceId)) mode = "connected";
+          if (!mode && placedPieceIds.has(pieceId)) mode = "connected";
+          if (!mode) mode = "placed";
+          if (mode === "placed") placedPieceIds.add(pieceId);
+          return { slotId, pieceId, mode };
+        })
+        .filter((slot) => slot.slotId && slot.pieceId),
+      loosePieces,
+    };
+  }
+
+  function renderSubmittedPuzzleProgress(puzzle, progress, graph, pieceLayer, edgeSpecs) {
+    const eventsById = new Map((puzzle.events || []).map((event) => [String(event.id || ""), event]));
+    const slotProgressById = new Map(progress.slots.map((slot) => [slot.slotId, slot]));
+    const loosePieceById = new Map(progress.loosePieces.map((piece) => [piece.pieceId, piece]));
+    const pieceInfoById = submittedPieceInfoById(puzzle, progress);
+    const renderedEventIds = new Set();
+
+    const appendEvent = (eventId, position = {}, index = renderedEventIds.size) => {
+      if (!eventId || renderedEventIds.has(eventId)) return;
+      const event = eventsById.get(eventId) || submittedFallbackEvent(eventId, index);
+      const cluster = createSubmittedPuzzleCluster(event, graph, edgeSpecs, {
+        loosePieceIds: new Set(loosePieceById.keys()),
+        pieceInfoById,
+        slotProgressById,
+      });
+      const fallback = defaultSubmittedEventPosition(index);
+      cluster.classList.add("board-event-cluster");
+      cluster.style.left = submittedPositionValue(position.left, fallback.left);
+      cluster.style.top = submittedPositionValue(position.top, fallback.top);
+      graph.append(cluster);
+      renderedEventIds.add(eventId);
+    };
+
+    progress.placedEvents.forEach((event, index) => appendEvent(event.eventId, event, index));
+    progress.slots.forEach((slot) => appendEvent(submittedEventIdForSlotId(slot.slotId)));
+    progress.loosePieces.forEach((piece) => {
+      const node = createSubmittedLoosePiece(piece, pieceInfoById.get(piece.pieceId));
+      if (node) pieceLayer.append(node);
+    });
+    graph.append(pieceLayer);
+  }
+
+  function submittedPieceInfoById(puzzle, progress) {
+    const infos = new Map();
+    const add = (pieceId, input = {}) => {
+      const id = String(pieceId || input.pieceId || input.argumentId || "").trim();
+      if (!id || infos.has(id)) return;
+      infos.set(id, {
+        role: String(input.role || input.placedRole || "").trim(),
+        label: String(input.label || input.placedLabel || "").trim(),
+        value: String(input.value || input.placedValue || id).trim(),
+        graphNode: input.graphNode !== false,
+      });
+    };
+
+    (puzzle.events || []).forEach((event) => {
+      (event.slots || []).forEach((slot) => {
+        add(slot.placedArgumentId, {
+          role: slot.placedRole,
+          label: slot.placedLabel || slot.label,
+          value: slot.placedValue,
+          graphNode: slot.graphNode,
+        });
+      });
+    });
+    (puzzle.unplacedPieces || []).forEach((piece) => {
+      add(piece.argumentId || piece.pieceId, {
+        role: piece.role,
+        label: piece.label,
+        value: piece.value,
+        graphNode: piece.graphNode,
+      });
+    });
+    progress.loosePieces.forEach((piece) => add(piece.pieceId, { value: piece.pieceId }));
+    return infos;
+  }
+
+  function submittedFallbackEvent(eventId, index) {
+    return {
+      id: eventId,
+      order: index,
+      trigger: eventId,
+      sceneLabel: `Event ${index + 1}`,
+      slots: [],
+    };
+  }
+
+  function submittedEventIdForSlotId(slotId) {
+    const id = String(slotId || "").trim();
+    const divider = id.lastIndexOf(":");
+    return divider > 0 ? id.slice(0, divider) : "";
+  }
+
+  function defaultSubmittedEventPosition(index) {
+    const column = index % 2;
+    const row = Math.floor(index / 2);
+    return {
+      left: `${32 + column * 480}px`,
+      top: `${32 + row * 360}px`,
+    };
+  }
+
+  function submittedPositionValue(value, fallback) {
+    const text = String(value || "").trim();
+    return /^-?\d+(?:\.\d+)?(?:px|%)$/.test(text) ? text : fallback;
+  }
+
+  function createSubmittedLoosePiece(piece, info = {}) {
+    const pieceId = String(piece.pieceId || piece.argumentId || "").trim();
+    if (!pieceId) return null;
+    const node = document.createElement("div");
+    node.className = `argument-piece argument-node board-piece mp-submission-loose-piece ${info.graphNode === false ? "nongraph" : ""}`;
+    node.dataset.argumentId = pieceId;
+    node.dataset.submissionPieceId = pieceId;
+    node.style.left = submittedPositionValue(piece.left, "8%");
+    node.style.top = submittedPositionValue(piece.top, "70%");
+
+    const role = document.createElement("span");
+    role.className = "argument-node-role";
+    role.textContent = submittedRoleLabel(info.label || info.role || "Piece");
+    const value = document.createElement("strong");
+    value.textContent = info.value || pieceId;
+    node.append(role, value);
+    return node;
+  }
+
+  function submittedRoleLabel(value) {
+    return {
+      agent: "Agent",
+      patient: "Patient",
+      location: "Where",
+      time: "When",
+    }[value] || value || "Piece";
+  }
+
+  function submittedSlotState(slot, options = {}) {
+    if (!options.slotProgressById) return slot;
+    const progressSlot = options.slotProgressById.get(slot.slotId);
+    if (!progressSlot) {
+      return {
+        ...slot,
+        filled: false,
+        placedArgumentId: "",
+        placedRole: "",
+        placedValue: "",
+        graphNode: true,
+      };
+    }
+
+    const pieceInfo = options.pieceInfoById?.get(progressSlot.pieceId) || {};
+    return {
+      ...slot,
+      filled: true,
+      placedArgumentId: progressSlot.pieceId,
+      placedRole: pieceInfo.role || slot.placedRole || "",
+      placedValue: pieceInfo.value || slot.placedValue || progressSlot.pieceId,
+      graphNode: pieceInfo.graphNode !== false,
+      connectedPieceId: progressSlot.mode === "connected" || options.loosePieceIds?.has(progressSlot.pieceId)
+        ? progressSlot.pieceId
+        : "",
+    };
+  }
+
+  function createSubmittedPuzzleCluster(event, graph, edgeSpecs, options = {}) {
     const cluster = document.createElement("div");
-    cluster.className = "event-graph-cluster";
+    cluster.className = "event-graph-cluster mp-submission-board-cluster";
     cluster.dataset.eventId = event.id || "";
 
     const scene = sceneForSubmittedEvent(event);
@@ -5359,28 +5626,33 @@
     cluster.append(actionNode);
 
     sortedSubmissionSlots(event.slots || []).forEach((slot, index) => {
+      const slotState = submittedSlotState(slot, options);
       const edgeId = submittedSlotEdgeId(event, slot, index);
       edgeSpecs.push({
         id: edgeId,
-        role: slot.role || "",
+        role: slotState.role || "",
       });
 
       const branch = document.createElement("div");
-      branch.className = `argument-branch ${slot.role || "argument"}-branch`;
+      branch.className = `argument-branch ${slotState.role || "argument"}-branch`;
 
       const edgeLabel = document.createElement("span");
-      edgeLabel.className = `argument-edge-label ${slot.role || "argument"}-edge-label`;
+      edgeLabel.className = `argument-edge-label ${slotState.role || "argument"}-edge-label`;
       edgeLabel.dataset.edgeId = edgeId;
       edgeLabel.dataset.eventId = event.id || "";
-      edgeLabel.textContent = slot.relation || slot.label || slot.role || "relates to";
+      edgeLabel.textContent = slotState.relation || slotState.label || slotState.role || "relates to";
 
       const node = document.createElement("div");
-      node.className = slot.filled
-        ? `argument-node solution-argument-node ${slot.role || "argument"}-node ${slot.graphNode ? "" : "nongraph-filled"}`
-        : `argument-node argument-target-node ${slot.role || "argument"}-node`;
+      node.className = slotState.filled && !slotState.connectedPieceId
+        ? `argument-node solution-argument-node ${slotState.role || "argument"}-node ${slotState.graphNode ? "" : "nongraph-filled"}`
+        : `argument-node argument-target-node ${slotState.role || "argument"}-node`;
       node.dataset.submissionSlotId = edgeId;
       node.dataset.argumentId = edgeId;
-      node.append(createSubmittedPuzzleSlot(slot));
+      if (slotState.connectedPieceId) node.dataset.submissionConnectedPieceId = slotState.connectedPieceId;
+      if (slotState.placedArgumentId && !slotState.connectedPieceId) {
+        node.dataset.submissionPlacedPieceId = slotState.placedArgumentId;
+      }
+      node.append(createSubmittedPuzzleSlot(slotState));
 
       branch.append(node);
       cluster.append(branch);
@@ -5391,6 +5663,12 @@
   }
 
   function createSubmittedPuzzleSlot(slot) {
+    if (slot.connectedPieceId) {
+      const dropzone = document.createElement("div");
+      dropzone.className = "dropzone argument-dropzone connected";
+      return dropzone;
+    }
+
     if (!slot.filled) {
       const dropzone = document.createElement("div");
       dropzone.className = "dropzone argument-dropzone empty";
@@ -5478,7 +5756,10 @@
 
       const role = path.getAttribute("data-edge-role") || "";
       const sourceRect = relativeSubmissionRect(action, graphRect, zoom);
-      const targetRect = relativeSubmissionRect(target.querySelector(".argument-piece") || target, graphRect, zoom);
+      const connectedPiece = submittedConnectedPieceForTarget(graph, target);
+      const targetRect = connectedPiece
+        ? submissionConnectedPieceAnchorRect(graph, target, connectedPiece, graphRect, zoom)
+        : relativeSubmissionRect(target.querySelector(".argument-piece") || target, graphRect, zoom);
       const sourceCenter = submissionRectCenter(sourceRect);
       const targetCenter = submissionRectCenter(targetRect);
       const start = submissionRectAnchor(sourceRect, targetCenter, 8);
@@ -5509,6 +5790,31 @@
     };
   }
 
+  function submittedConnectedPieceForTarget(graph, target) {
+    const pieceId = target.dataset.submissionConnectedPieceId || "";
+    if (!pieceId) return null;
+    return graph.querySelector(`.mp-submission-loose-piece[data-submission-piece-id="${cssEscape(pieceId)}"]`)
+      || graph.querySelector(`[data-submission-placed-piece-id="${cssEscape(pieceId)}"]`);
+  }
+
+  function submissionConnectedPieceAnchorRect(graph, target, piece, graphRect, zoom) {
+    const pieceRect = relativeSubmissionRect(piece, graphRect, zoom);
+    const connectedTargets = submittedConnectedTargetsForPiece(graph, target.dataset.submissionConnectedPieceId || "");
+    const index = Math.max(0, connectedTargets.indexOf(target));
+    const point = submissionConnectionAnchorPoint(pieceRect, index, connectedTargets.length);
+    return {
+      left: point.x - 4,
+      top: point.y - 4,
+      width: 8,
+      height: 8,
+    };
+  }
+
+  function submittedConnectedTargetsForPiece(graph, pieceId) {
+    if (!pieceId) return [];
+    return Array.from(graph.querySelectorAll(`[data-submission-connected-piece-id="${cssEscape(pieceId)}"]`));
+  }
+
   function submissionRectCenter(rect) {
     return {
       x: rect.left + rect.width / 2,
@@ -5528,6 +5834,31 @@
     return {
       x: center.x + (dx * scale) + (dx / length) * gap,
       y: center.y + (dy * scale) + (dy / length) * gap,
+    };
+  }
+
+  function submissionConnectionAnchorPoint(rect, index, total) {
+    const anchors = [
+      { x: 0.5, y: 0 },
+      { x: 1, y: 0.28 },
+      { x: 1, y: 0.72 },
+      { x: 0.5, y: 1 },
+      { x: 0, y: 0.72 },
+      { x: 0, y: 0.28 },
+    ];
+
+    if (total <= anchors.length) {
+      const anchor = anchors[index % anchors.length];
+      return {
+        x: rect.left + rect.width * anchor.x,
+        y: rect.top + rect.height * anchor.y,
+      };
+    }
+
+    const angle = (-Math.PI / 2) + (Math.PI * 2 * index) / total;
+    return {
+      x: rect.left + rect.width / 2 + Math.cos(angle) * rect.width * 0.52,
+      y: rect.top + rect.height / 2 + Math.sin(angle) * rect.height * 0.52,
     };
   }
 

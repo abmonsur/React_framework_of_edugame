@@ -1560,6 +1560,11 @@ body.mp-phase-discussion #mpChatPanel {
   pointer-events: none;
 }
 
+.mp-submission-loose-piece.nongraph {
+  border-color: #caa46a;
+  background: #fff8e9;
+}
+
 .mp-submitted-piece.nongraph {
   border-color: #caa46a;
   background: #fff8e9;

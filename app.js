@@ -2497,7 +2497,9 @@ function buildPuzzleProposalFromBoard() {
         .filter((arg) => arg.role !== "action")
         .map((arg) => {
           const slot = dropzoneForArgument(arg.id);
-          const piece = slot?.querySelector(".argument-piece") || (slot ? connectedPieceForSlot(slot) : null);
+          const placedPiece = slot?.querySelector(".argument-piece") || null;
+          const connectedPiece = slot ? connectedPieceForSlot(slot) : null;
+          const piece = placedPiece || connectedPiece;
           const placedArg = piece ? argumentById(piece.dataset.argumentId) : null;
           return {
             slotId: arg.id,
@@ -2507,6 +2509,7 @@ function buildPuzzleProposalFromBoard() {
             placedArgumentId: piece?.dataset.argumentId || "",
             placedRole: placedArg?.role || piece?.dataset.argumentRole || "",
             placedValue: piece?.dataset.argumentValue || piece?.textContent.trim() || "",
+            mode: connectedPiece && !placedPiece ? "connected" : "placed",
             filled: Boolean(piece),
             graphNode: Boolean(placedArg),
           };
@@ -2548,10 +2551,13 @@ function buildPuzzleProposalFromBoard() {
 function exportPuzzleProgress() {
   const slots = Array.from(els.puzzleBoard.querySelectorAll(".dropzone"))
     .map((slot) => {
-      const piece = slot.querySelector(".argument-piece") || connectedPieceForSlot(slot);
+      const placedPiece = slot.querySelector(".argument-piece");
+      const connectedPiece = connectedPieceForSlot(slot);
+      const piece = placedPiece || connectedPiece;
       return piece ? {
         slotId: slot.dataset.acceptArgumentId || "",
         pieceId: piece.dataset.argumentId || "",
+        mode: connectedPiece && !placedPiece ? "connected" : "placed",
       } : null;
     })
     .filter(Boolean);
@@ -2588,6 +2594,14 @@ function applyPuzzleProgress(progress) {
   );
   const graph = storyBoardGraph();
   const layer = graph?.querySelector(".argument-piece-layer");
+  const loosePieces = Array.isArray(progress.loosePieces) ? progress.loosePieces : [];
+  const loosePiecesById = new Map(
+    loosePieces
+      .map((entry) => [String(entry.pieceId || entry.argumentId || "").trim(), entry])
+      .filter(([pieceId]) => pieceId),
+  );
+  const slotEntries = Array.isArray(progress.slots) ? progress.slots : [];
+  const slotModes = inferredProgressSlotModes(slotEntries, loosePiecesById);
 
   state.applyingProgress = true;
   try {
@@ -2603,32 +2617,71 @@ function applyPuzzleProgress(progress) {
       );
     });
 
-    (progress.slots || []).forEach((entry) => {
-      const slot = dropzoneForArgument(entry.slotId);
-      const piece = pieces.get(entry.pieceId);
-      if (slot && piece) placePieceInSlot(piece, slot);
-    });
+    slotEntries
+      .filter((entry) => slotModes.get(entry) === "placed")
+      .forEach((entry) => {
+        const slot = dropzoneForArgument(entry.slotId);
+        const piece = pieces.get(entry.pieceId);
+        if (slot && piece) placePieceInSlot(piece, slot);
+      });
 
-    const slottedPieceIds = new Set(
-      Array.from(els.puzzleBoard.querySelectorAll(".dropzone"))
-        .map((slot) => slot.querySelector(".argument-piece") || connectedPieceForSlot(slot))
-        .filter(Boolean)
-        .map((piece) => piece.dataset.argumentId),
-    );
-    (progress.loosePieces || []).forEach((entry) => {
-      const piece = pieces.get(entry.pieceId);
-      if (!piece || !layer || slottedPieceIds.has(entry.pieceId)) return;
+    loosePieces.forEach((entry) => {
+      const pieceId = String(entry.pieceId || entry.argumentId || "").trim();
+      const piece = pieces.get(pieceId);
+      if (!piece || !layer) return;
       clearPieceConnections(piece);
       layer.append(piece);
       piece.classList.add("board-piece");
       piece.style.left = entry.left || piece.style.left || "8%";
       piece.style.top = entry.top || piece.style.top || "70%";
     });
+
+    slotEntries
+      .filter((entry) => slotModes.get(entry) === "connected")
+      .forEach((entry) => {
+        const slot = dropzoneForArgument(entry.slotId);
+        const piece = pieces.get(entry.pieceId);
+        if (slot && piece) connectSlotToPiece(slot, piece);
+      });
+
+    slotEntries
+      .filter((entry) => !slotModes.has(entry))
+      .forEach((entry) => {
+        const slot = dropzoneForArgument(entry.slotId);
+        const piece = pieces.get(entry.pieceId);
+        if (slot && piece) placePieceInSlot(piece, slot);
+      });
     resetEmptyDropzones();
     requestAnimationFrame(updateAllArgumentGraphs);
   } finally {
     state.applyingProgress = false;
   }
+}
+
+function inferredProgressSlotModes(slotEntries, loosePiecesById) {
+  const modes = new Map();
+  const firstPlacedSlotByPiece = new Set();
+  slotEntries.forEach((entry) => {
+    const pieceId = String(entry.pieceId || "").trim();
+    const explicitMode = String(entry.mode || entry.placement || "").trim();
+    if (explicitMode === "connected" || loosePiecesById.has(pieceId)) {
+      modes.set(entry, "connected");
+      return;
+    }
+    if (explicitMode === "placed") {
+      modes.set(entry, "placed");
+      if (pieceId) firstPlacedSlotByPiece.add(pieceId);
+      return;
+    }
+    if (!pieceId) return;
+    if (firstPlacedSlotByPiece.has(pieceId)) {
+      modes.set(entry, "connected");
+      return;
+    }
+    modes.set(entry, "placed");
+    firstPlacedSlotByPiece.add(pieceId);
+  });
+  return modes;
 }
 
 function progressPlacedEvents(progress) {

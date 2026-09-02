@@ -524,6 +524,80 @@ test("stage 9 puzzle graph proposal: one student board submission can contain mu
   assert.equal(executed.proposals[0].status, "executed");
 });
 
+test("stage 9 puzzle proposal execution preserves shared loose-piece alignment", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, { username: "alignmentteacher", password: "teacher123", role: "teacher" });
+  const student = engine.registerUser(store, { username: "alignmentstudent", password: "student123", role: "student" });
+  const created = engine.createGame(store, teacher.id, { title: "Alignment proposal game" });
+  const zip = makeStoredZip({
+    "story.txt": "A gardener plants seeds in the school garden.",
+    "events.json": JSON.stringify({
+      events: [
+        {
+          id: "planting",
+          trigger: "plants",
+          sentence: "A gardener plants seeds in the school garden.",
+          agent: ["gardener"],
+          patient: ["seeds"],
+          location: "school garden",
+          time: "spring",
+          image_index: 0,
+        },
+      ],
+    }),
+  });
+
+  engine.importGameData(store, created.id, teacher.id, gameDataFromZip(zip, { title: "Alignment proposal game" }));
+  engine.joinGame(store, student.id, created.joinCode);
+  engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.INITIAL);
+
+  const proposal = engine.submitProposal(store, created.id, student.id, {
+    change: {
+      action: "batch",
+      changes: [
+        {
+          action: "add",
+          edge: { source: "planting:action", target: "planting:agent", label: "does" },
+        },
+        {
+          action: "add",
+          edge: { source: "planting:action", target: "planting:agent", label: "acts on" },
+        },
+      ],
+    },
+    metadata: {
+      type: "puzzle-board",
+      placedCount: 2,
+      totalSlots: 4,
+      puzzleProgress: {
+        version: 2,
+        placedEvents: [{ eventId: "planting", left: "240px", top: "120px" }],
+        slots: [
+          { slotId: "planting:agent", pieceId: "planting:agent", mode: "connected" },
+          { slotId: "planting:patient", pieceId: "planting:agent", mode: "connected" },
+        ],
+        loosePieces: [{ pieceId: "planting:agent", left: "680px", top: "210px" }],
+      },
+    },
+  });
+
+  engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.COLLABORATIVE);
+  const executed = engine.executeProposal(store, created.id, student.id, proposal.id);
+  assert.equal(executed.sharedEdges.length, 2);
+  assert.deepEqual(
+    executed.collaborativePuzzleProgress.slots.map((slot) => [slot.slotId, slot.pieceId, slot.mode]).sort(),
+    [
+      ["planting:agent", "planting:agent", "connected"],
+      ["planting:patient", "planting:agent", "connected"],
+    ],
+  );
+  assert.equal(executed.collaborativePuzzleProgress.placedEvents[0].left, "240px");
+  assert.equal(executed.collaborativePuzzleProgress.placedEvents[0].top, "120px");
+  assert.deepEqual(executed.collaborativePuzzleProgress.loosePieces, [
+    { pieceId: "planting:agent", left: "680px", top: "210px" },
+  ]);
+});
+
 test("stage 9 puzzle proposal: submitted puzzle can be reviewed even without graph edges", () => {
   const store = engine.createEmptyStore();
   const teacher = engine.registerUser(store, { username: "puzzleteacher", password: "teacher123", role: "teacher" });

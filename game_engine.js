@@ -803,6 +803,12 @@ function normalizePuzzleProgress(input = {}) {
   const slots = Array.isArray(progress.slots) ? progress.slots : [];
   const loosePieces = Array.isArray(progress.loosePieces) ? progress.loosePieces : [];
   const placedEvents = Array.isArray(progress.placedEvents) ? progress.placedEvents : [];
+  const loosePieceIds = new Set(
+    loosePieces
+      .map((piece) => String(piece.pieceId || piece.argumentId || "").trim())
+      .filter(Boolean),
+  );
+  const placedPieceIds = new Set();
   return {
     version: Number(progress.version) || 1,
     placedEvents: placedEvents
@@ -813,10 +819,17 @@ function normalizePuzzleProgress(input = {}) {
       }))
       .filter((event) => event.eventId),
     slots: slots
-      .map((slot) => ({
-        slotId: String(slot.slotId || "").trim(),
-        pieceId: String(slot.pieceId || "").trim(),
-      }))
+      .map((slot) => {
+        const slotId = String(slot.slotId || "").trim();
+        const pieceId = String(slot.pieceId || "").trim();
+        const explicitMode = String(slot.mode || slot.placement || "").trim();
+        let mode = explicitMode === "connected" || explicitMode === "placed" ? explicitMode : "";
+        if (!mode && loosePieceIds.has(pieceId)) mode = "connected";
+        if (!mode && placedPieceIds.has(pieceId)) mode = "connected";
+        if (!mode) mode = "placed";
+        if (mode === "placed" && pieceId) placedPieceIds.add(pieceId);
+        return { slotId, pieceId, mode };
+      })
       .filter((slot) => slot.slotId && slot.pieceId),
     loosePieces: loosePieces
       .map((piece) => ({
@@ -913,8 +926,60 @@ function collaborativePuzzleProgressFromSharedEdges(game, seedProgress = null) {
     version: 2,
     placedEvents: [...placedById.values()],
     slots: [...slotById.values()],
-    loosePieces: normalizedSeed.loosePieces || [],
+    loosePieces: (normalizedSeed.loosePieces || [])
+      .filter((piece) => [...slotById.values()].some((slot) => slot.pieceId === piece.pieceId)),
     savedAt: nowIso(),
+  };
+}
+
+function puzzleProgressForAcceptedProposal(game, proposal) {
+  if (!proposal?.metadata?.puzzleProgress) return null;
+  const progress = normalizePuzzleProgress(proposal.metadata.puzzleProgress);
+  const proposalEdgeKeys = new Set(graphEdgesFromChange(game, proposal.change).map(edgeIdentity));
+  if (!proposalEdgeKeys.size) return null;
+
+  const slots = progress.slots.filter((slot) => {
+    const edge = edgeFromPuzzleProgressSlot(slot);
+    return edge && proposalEdgeKeys.has(edgeIdentity(edge));
+  });
+  if (!slots.length) return null;
+
+  const eventIds = new Set();
+  const pieceIds = new Set();
+  slots.forEach((slot) => {
+    const edge = edgeFromPuzzleProgressSlot(slot);
+    const eventId = puzzleEventIdForActionNode(edge?.source);
+    if (eventId) eventIds.add(eventId);
+    pieceIds.add(slot.pieceId);
+  });
+
+  return {
+    version: 2,
+    placedEvents: progress.placedEvents.filter((event) => eventIds.has(event.eventId)),
+    slots,
+    loosePieces: progress.loosePieces.filter((piece) => pieceIds.has(piece.pieceId)),
+  };
+}
+
+function mergePuzzleProgress(baseProgress = null, overlayProgress = null) {
+  const base = baseProgress ? normalizePuzzleProgress(baseProgress) : { placedEvents: [], slots: [], loosePieces: [] };
+  const overlay = overlayProgress ? normalizePuzzleProgress(overlayProgress) : { placedEvents: [], slots: [], loosePieces: [] };
+  const placedById = new Map();
+  const slotById = new Map();
+  const looseById = new Map();
+
+  base.placedEvents.forEach((event) => placedById.set(event.eventId, event));
+  base.slots.forEach((slot) => slotById.set(slot.slotId, slot));
+  base.loosePieces.forEach((piece) => looseById.set(piece.pieceId, piece));
+  overlay.placedEvents.forEach((event) => placedById.set(event.eventId, event));
+  overlay.slots.forEach((slot) => slotById.set(slot.slotId, slot));
+  overlay.loosePieces.forEach((piece) => looseById.set(piece.pieceId, piece));
+
+  return {
+    version: 2,
+    placedEvents: [...placedById.values()],
+    slots: [...slotById.values()],
+    loosePieces: [...looseById.values()],
   };
 }
 
@@ -1153,7 +1218,11 @@ function executeProposal(store, gameId, userId, proposalId) {
 
   applyGraphChange(game, proposal.change);
   if (game.puzzleData?.events?.length) {
-    game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, game.collaborativePuzzleProgress);
+    const acceptedProgress = puzzleProgressForAcceptedProposal(game, proposal);
+    game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(
+      game,
+      mergePuzzleProgress(game.collaborativePuzzleProgress, acceptedProgress),
+    );
   }
   proposal.status = "executed";
   proposal.executedAt = nowIso();
