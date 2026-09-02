@@ -11,7 +11,7 @@ const { gameDataFromZip } = require("./zip_import");
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8000);
 const STORE_PATH = process.env.GAME_STORE_PATH || path.join(ROOT, "data", "game_store.json");
-const BUILD_ID = "comparison-lenses-v42";
+const BUILD_ID = "shared-puzzle-board-v44";
 
 let store = loadStore();
 engine.seedSampleStore(store);
@@ -281,6 +281,13 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    if (method === "POST" && parts[3] === "collaborative-puzzle-progress") {
+      const progress = engine.saveCollaborativePuzzleProgress(store, gameId, user.id, body);
+      saveStore();
+      sendJson(res, 200, { progress });
+      return;
+    }
+
     if (method === "POST" && parts[3] === "import-zip") {
       const zipBuffer = await parseRawBody(req);
       const title = String(url.searchParams.get("title") || "").trim();
@@ -476,7 +483,7 @@ function listenWithFallback(port, explicitPort = Boolean(process.env.PORT)) {
     server.off("error", onError);
     const address = server.address();
     const actualPort = typeof address === "object" ? address.port : port;
-    console.log(`SIM Story Puzzle server listening at http://localhost:${actualPort}`);
+    console.log(`MOSAIC GAME server listening at http://localhost:${actualPort}`);
     console.log(`Serving ${ROOT} (${BUILD_ID})`);
     console.log(`Multiplayer sample join code: ${store.metadata.sampleJoinCode || "RIVER7"}`);
   };

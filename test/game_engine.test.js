@@ -686,6 +686,88 @@ test("stage 10 node moves: students execute single-edge moves on their turn", ()
   );
 });
 
+test("stage 10 collaborative puzzle board: shared progress follows turn-based board moves", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, { username: "collabteacher", password: "teacher123", role: "teacher" });
+  const first = engine.registerUser(store, { username: "collabfirst", password: "student123", role: "student" });
+  const second = engine.registerUser(store, { username: "collabsecond", password: "student123", role: "student" });
+  const created = engine.createGame(store, teacher.id, { title: "Collaborative board game" });
+  const zip = makeStoredZip({
+    "story.txt": "A gardener plants seeds in the school garden.",
+    "events.json": JSON.stringify({
+      events: [
+        {
+          id: "planting",
+          trigger: "plants",
+          agent: ["gardener"],
+          patient: ["seeds"],
+          location: "school garden",
+          time: "spring",
+        },
+      ],
+    }),
+  });
+
+  engine.joinGame(store, first.id, created.joinCode);
+  engine.joinGame(store, second.id, created.joinCode);
+  engine.importGameData(store, created.id, teacher.id, gameDataFromZip(zip, { title: "Collaborative board game" }));
+  const game = engine.requireGame(store, created.id);
+  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.COLLABORATIVE);
+  assert.equal(game.turn.order[game.turn.index], first.id);
+
+  assert.throws(
+    () => engine.saveCollaborativePuzzleProgress(store, game.id, second.id, {
+      progress: { placedEvents: [{ eventId: "planting", left: "32px", top: "48px" }] },
+    }),
+    /not your turn/i,
+  );
+
+  const layout = engine.saveCollaborativePuzzleProgress(store, game.id, first.id, {
+    progress: {
+      placedEvents: [{ eventId: "planting", left: "32px", top: "48px" }],
+      slots: [{ slotId: "planting:agent", pieceId: "planting:agent" }],
+      loosePieces: [{ pieceId: "planting:patient", left: "120px", top: "200px" }],
+    },
+  });
+  assert.equal(layout.placedEvents[0].eventId, "planting");
+  assert.equal(layout.slots.length, 0);
+
+  const firstMove = engine.executeNodeMove(store, game.id, first.id, {
+    source: "planting:action",
+    target: "planting:agent",
+    label: "does",
+    origin: "board",
+    puzzleProgress: {
+      placedEvents: [{ eventId: "planting", left: "32px", top: "48px" }],
+      slots: [{ slotId: "planting:agent", pieceId: "planting:agent" }],
+      loosePieces: [],
+    },
+  });
+  assert.equal(firstMove.currentTurnUserId, second.id);
+  assert.equal(firstMove.collaborativePuzzleProgress.slots[0].pieceId, "planting:agent");
+  assert.ok(firstMove.sharedEdges.some((edge) => (
+    edge.source === "planting:action" && edge.target === "planting:agent" && edge.label === "does"
+  )));
+
+  const secondMove = engine.executeNodeMove(store, game.id, second.id, {
+    source: "planting:action",
+    target: "planting:patient",
+    label: "does",
+    origin: "board",
+    puzzleProgress: {
+      placedEvents: [{ eventId: "planting", left: "32px", top: "48px" }],
+      slots: [{ slotId: "planting:agent", pieceId: "planting:patient" }],
+      loosePieces: [],
+    },
+  });
+  const matchingSlotEdges = secondMove.sharedEdges.filter((edge) => (
+    edge.source === "planting:action" && edge.label === "does"
+  ));
+  assert.equal(matchingSlotEdges.length, 1);
+  assert.equal(matchingSlotEdges[0].target, "planting:patient");
+  assert.equal(secondMove.collaborativePuzzleProgress.slots[0].pieceId, "planting:patient");
+});
+
 test("stage 10 construction reset: teacher restores collaborative graph to initial state", () => {
   const store = seededStore();
   const game = sampleGame(store);

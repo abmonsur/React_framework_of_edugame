@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const CLIENT_BUILD_ID = "comparison-lenses-v42";
+  const CLIENT_BUILD_ID = "shared-puzzle-board-v44";
   const LOCAL_STORE_KEY = "mpLocalStoreV1";
   const SUBMISSION_BOARD_ZOOM_MIN = 0.5;
   const SUBMISSION_BOARD_ZOOM_MAX = 2.4;
@@ -26,10 +26,21 @@
   };
   const PHASE_ORDER = Object.keys(PHASE_LABELS);
   const COMPARISON_LENSES = [
-    { id: "graphical", label: "Graphical Lens" },
-    { id: "evidence", label: "Evidence Lens" },
-    { id: "prediction", label: "Prediction Lens" },
-    { id: "context", label: "Context Lens" },
+    {
+      id: "graph",
+      label: "Graph lens",
+      description: "Displays the concepts, relationships, and model structure across alternatives.",
+    },
+    {
+      id: "source",
+      label: "Source lens",
+      description: "Highlights relationships between model components and links to teacher-provided passages, figures, or data.",
+    },
+    {
+      id: "prediction",
+      label: "Prediction lens",
+      description: "Exposes differences in what competing models predict under a new condition or scenario.",
+    },
   ];
   const PREDICTION_MAX_DEPTH = 3;
 
@@ -46,10 +57,14 @@
     selectedProposalId: "",
     comparisonLeftId: "",
     comparisonRightId: "",
-    activeComparisonLens: "graphical",
+    activeComparisonLens: "graph",
     comparisonScenarioNodeId: "",
     comparisonOverlayOpen: false,
     highlightGuideOpen: false,
+    collaborativeMovePending: false,
+    collaborativePuzzleSaveTimer: null,
+    pendingCollaborativePuzzleProgress: null,
+    collaborativePuzzleRenderBaseline: null,
     renderedPuzzleKey: "",
     puzzleSaveTimer: null,
     pendingPuzzleProgress: null,
@@ -101,6 +116,15 @@
     proposalsPanel: document.querySelector("#mpProposalsPanel"),
     proposalsTitle: document.querySelector("#mpProposalsTitle"),
     belowBoard: document.querySelector("#mpBelowBoard"),
+    sharedPuzzleLayout: document.querySelector("#mpSharedPuzzleLayout"),
+    sharedPuzzleEventPanel: document.querySelector("#mpSharedPuzzleEventPanel"),
+    sharedPuzzleEventColumn: document.querySelector("#mpSharedPuzzleEventColumn"),
+    sharedPuzzleArgumentPanel: document.querySelector("#mpSharedPuzzleArgumentPanel"),
+    sharedPuzzleArgumentColumn: document.querySelector("#mpSharedPuzzleArgumentColumn"),
+    toggleSharedPuzzleEventsButton: document.querySelector("#mpToggleSharedPuzzleEventsButton"),
+    toggleSharedPuzzleArgumentsButton: document.querySelector("#mpToggleSharedPuzzleArgumentsButton"),
+    sharedPuzzleBoardStage: document.querySelector("#mpSharedPuzzleBoardStage"),
+    sharedPuzzleBoard: document.querySelector("#mpSharedPuzzleBoard"),
     graph: document.querySelector("#mpGraph"),
     sharedGraphZoomControls: document.querySelector("#mpSharedGraphZoomControls"),
     sharedGraphZoomOutButton: document.querySelector("#mpSharedGraphZoomOutButton"),
@@ -234,8 +258,8 @@
 
   function updateBuildBadge() {
     if (!els.buildBadge) return;
-    const serverBuild = state.apiInfo?.build || "server unknown";
-    els.buildBadge.textContent = `Build ${CLIENT_BUILD_ID} / ${serverBuild}`;
+    els.buildBadge.hidden = true;
+    els.buildBadge.textContent = "";
   }
 
   function escapeHtml(value) {
@@ -373,13 +397,27 @@
     return state.user?.role === "student" && state.game?.phase === "initial_proposals";
   }
 
+  function usesInitialProposalPuzzleBoard() {
+    return Boolean(state.game?.phase === "initial_proposals");
+  }
+
+  function usesPrivatePuzzleBoard() {
+    return Boolean(
+      state.game?.puzzleData?.events?.length
+      && (
+        state.game.phase === "initial_proposals"
+        || (roleIsTeacher() && state.game.phase === "setup")
+      ),
+    );
+  }
+
   function syncSubmitPuzzleButton() {
     const buttons = [els.submitPuzzleButton, els.submitPuzzleHeaderButton].filter(Boolean);
     if (!buttons.length) return;
     const ready = Boolean(
       state.user?.role === "student"
       && state.game
-      && state.game.phase === "initial_proposals"
+      && usesInitialProposalPuzzleBoard()
       && state.game.puzzleData?.events?.length,
     );
     buttons.forEach((button) => {
@@ -393,26 +431,18 @@
 
   function renderBoardBanner() {
     if (!els.boardBanner) return;
-    const hasPuzzle = Boolean(
-      state.user
-      && state.game?.puzzleData?.events?.length
-      && (roleIsTeacher() || state.game.phase !== "setup"),
-    );
+    const hasPuzzle = Boolean(state.user && usesPrivatePuzzleBoard());
     els.boardBanner.hidden = !hasPuzzle;
     if (!hasPuzzle) return;
     if (roleIsTeacher()) {
       els.boardBannerTitle.textContent = "Solution board (teacher only)";
       els.boardBannerHint.textContent =
         "Ground-truth graph from the imported game file. Students see a puzzle version with missing pieces.";
-    } else if (state.game.phase === "initial_proposals") {
+    } else {
       els.boardBannerTitle.textContent = "Your proposal board";
       els.boardBannerHint.textContent =
         "Build your event graph below using the story and images, then click \"Submit initial proposal\". "
         + "You can resubmit until the phase ends; only your latest submission counts.";
-    } else {
-      els.boardBannerTitle.textContent = "Your puzzle board";
-      els.boardBannerHint.textContent =
-        "Initial proposal submissions are closed. The game continues in the shared graph above.";
     }
   }
 
@@ -426,7 +456,7 @@
 
   async function boot() {
     bindEvents();
-    window.onPuzzleProgressChange = (progress) => schedulePuzzleProgressSave(progress);
+    window.onPuzzleProgressChange = (progress) => handlePuzzleProgressChange(progress);
     syncSubmitPuzzleButton();
     const apiReady = await discoverApiBase();
     if (!apiReady) {
@@ -713,6 +743,7 @@
         finalResults: null,
         puzzleData: null,
         puzzleProgress: {},
+        collaborativePuzzleProgress: null,
         participation: {
           u2: localDefaultParticipation(),
           u3: localDefaultParticipation(),
@@ -792,7 +823,7 @@
       const fixed = {
         ...game,
         id: String(game.id || localCreateId(repaired, "game", "g")),
-        title: String(game.title || "Untitled graph game").trim() || "Untitled graph game",
+        title: String(game.title || "MOSAIC GAME").trim() || "MOSAIC GAME",
         joinCode: localNormalizeJoinCode(game.joinCode || localGenerateJoinCode(repaired)),
         teacherId: game.teacherId || usersByName.get("teacher")?.id || repaired.users[0]?.id,
         phase: PHASE_LABELS[game.phase] ? game.phase : "setup",
@@ -819,6 +850,8 @@
           : { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" },
         finalResults: game.finalResults || null,
         puzzleData: game.puzzleData || null,
+        puzzleProgress: game.puzzleProgress && typeof game.puzzleProgress === "object" ? game.puzzleProgress : {},
+        collaborativePuzzleProgress: game.collaborativePuzzleProgress || null,
         participation: game.participation || {},
       };
       fixed.players = fixed.players.filter((userId) => repaired.users.some((user) => user.id === userId));
@@ -888,6 +921,7 @@
     if (!game) localError(404, "Game not found.");
     if (!game.participation) game.participation = {};
     if (!game.puzzleProgress || typeof game.puzzleProgress !== "object") game.puzzleProgress = {};
+    if (!("collaborativePuzzleProgress" in game)) game.collaborativePuzzleProgress = null;
     if (!Array.isArray(game.players)) game.players = [];
     if (!Array.isArray(game.sourceTexts)) game.sourceTexts = [];
     if (!Array.isArray(game.nodes)) game.nodes = [];
@@ -952,6 +986,19 @@
     const copy = clone(proposal);
     if (!revealScore) delete copy.score;
     return copy;
+  }
+
+  function localProposalContainsEdge(proposal, source, target, label) {
+    const changes = proposal.change?.action === "batch"
+      ? proposal.change.changes || []
+      : [proposal.change];
+    return changes.some((change) => {
+      const edge = change?.edge || change;
+      return edge
+        && edge.source === source
+        && edge.target === target
+        && String(edge.label || "") === label;
+    });
   }
 
   function localInitRoundRobin(game, phase) {
@@ -1032,6 +1079,7 @@
       finalResults: game.finalResults,
       puzzleData: game.puzzleData,
       puzzleProgress: game.puzzleProgress?.[user.id] || null,
+      collaborativePuzzleProgress: localCollaborativePuzzleProgressFromSharedEdges(game, game.collaborativePuzzleProgress),
       puzzleProgressByUser: isTeacher ? game.puzzleProgress : undefined,
       participation: game.participation,
     });
@@ -1391,6 +1439,7 @@
     game.discussion = { focusEventId: "", leaderUserId: "", updatedBy: "", updatedAt: "" };
     game.finalResults = null;
     game.puzzleProgress = {};
+    game.collaborativePuzzleProgress = null;
     game.puzzleData = {
       title,
       story,
@@ -1406,7 +1455,7 @@
     if (sourceBody) {
       game.sourceTexts.push({
         id: localCreateId(store, "text", "txt-"),
-        title: "Imported source story",
+        title: "source text",
         body: sourceBody,
         assignedUserIds: studentIds.slice(),
         assignToAllStudents: true,
@@ -1657,6 +1706,7 @@
     game.phase = phase;
     if (phase === "collaborative_construction") {
       if (!game.players.length) localError(409, "Add at least one student before collaborative construction.");
+      game.collaborativePuzzleProgress = localCollaborativePuzzleProgressFromSharedEdges(game, null);
       localInitRoundRobin(game, phase);
     }
     if (phase === "scoring_discussion") {
@@ -1680,6 +1730,7 @@
     if (!game.players.length) localError(409, "Add at least one student before collaborative construction.");
 
     game.sharedEdges = clone(game.startingEdges);
+    game.collaborativePuzzleProgress = localCollaborativePuzzleProgressFromSharedEdges(game, null);
     game.proposals.forEach((proposal) => {
       if (proposal.status === "executed") proposal.status = "submitted";
       delete proposal.executedAt;
@@ -1865,6 +1916,90 @@
     };
   }
 
+  function localImportedRoleForRelationLabel(label) {
+    const normalized = String(label || "").trim();
+    return ["agent", "patient", "location", "time"]
+      .find((role) => localImportedRelationLabel(role) === normalized) || "";
+  }
+
+  function localPuzzleEventIdForActionNode(nodeId) {
+    const id = String(nodeId || "").trim();
+    return id.endsWith(":action") ? id.slice(0, -":action".length) : "";
+  }
+
+  function localEdgeFromPuzzleProgressSlot(slot) {
+    const slotId = String(slot?.slotId || "").trim();
+    const pieceId = String(slot?.pieceId || "").trim();
+    const divider = slotId.lastIndexOf(":");
+    if (divider < 0 || !pieceId) return null;
+    const eventId = slotId.slice(0, divider);
+    const role = slotId.slice(divider + 1);
+    const label = localImportedRelationLabel(role);
+    if (!eventId || !label) return null;
+    return { source: `${eventId}:action`, target: pieceId, label };
+  }
+
+  function localEdgeIdentity(edge) {
+    return [edge?.source, edge?.target, edge?.label]
+      .map((value) => String(value || "").trim())
+      .join("\u0000");
+  }
+
+  function localDefaultCollaborativeEventPosition(index) {
+    return {
+      left: "28px",
+      top: `${28 + index * 446}px`,
+    };
+  }
+
+  function localCollaborativePuzzleProgressFromSharedEdges(game, seedProgress = null) {
+    if (!game.puzzleData?.events?.length) return null;
+    const normalizedSeed = seedProgress ? localNormalizePuzzleProgress(seedProgress) : { placedEvents: [], slots: [], loosePieces: [] };
+    const sharedEdgeKeys = new Set((game.sharedEdges || []).map(localEdgeIdentity));
+    const knownNodeIds = new Set((game.nodes || []).map((node) => node.id));
+    const slotById = new Map();
+    const eventIds = new Set();
+
+    (normalizedSeed.slots || []).forEach((slot) => {
+      const edge = localEdgeFromPuzzleProgressSlot(slot);
+      if (!edge || !sharedEdgeKeys.has(localEdgeIdentity(edge))) return;
+      if (!knownNodeIds.has(edge.source) || !knownNodeIds.has(edge.target)) return;
+      slotById.set(slot.slotId, slot);
+      const eventId = localPuzzleEventIdForActionNode(edge.source);
+      if (eventId) eventIds.add(eventId);
+    });
+
+    (game.sharedEdges || []).forEach((edge) => {
+      const eventId = localPuzzleEventIdForActionNode(edge.source);
+      const role = localImportedRoleForRelationLabel(edge.label);
+      if (!eventId || !role || !knownNodeIds.has(edge.target)) return;
+      const slotId = `${eventId}:${role}`;
+      if (!knownNodeIds.has(slotId)) return;
+      if (!slotById.has(slotId)) slotById.set(slotId, { slotId, pieceId: String(edge.target) });
+      eventIds.add(eventId);
+    });
+
+    const placedById = new Map();
+    (normalizedSeed.placedEvents || []).forEach((event) => {
+      if (event.eventId) placedById.set(event.eventId, event);
+    });
+    [...eventIds].forEach((eventId) => {
+      if (placedById.has(eventId)) return;
+      placedById.set(eventId, {
+        eventId,
+        ...localDefaultCollaborativeEventPosition(placedById.size),
+      });
+    });
+
+    return {
+      version: 2,
+      placedEvents: [...placedById.values()],
+      slots: [...slotById.values()],
+      loosePieces: normalizedSeed.loosePieces || [],
+      savedAt: nowIso(),
+    };
+  }
+
   function localApplyGraphChange(game, change) {
     if (change.action === "batch") {
       change.changes.forEach((childChange) => localApplyGraphChange(game, childChange));
@@ -1993,7 +2128,7 @@
       if (user.role !== "teacher") localError(403, "Only teachers can create games.");
       const game = {
         id: localCreateId(store, "game", "g"),
-        title: String(body.title || "Untitled graph game").trim() || "Untitled graph game",
+        title: String(body.title || "MOSAIC GAME").trim() || "MOSAIC GAME",
         joinCode: localGenerateJoinCode(store),
         teacherId: user.id,
         phase: "setup",
@@ -2014,6 +2149,7 @@
         finalResults: null,
         puzzleData: null,
         puzzleProgress: {},
+        collaborativePuzzleProgress: null,
         participation: {},
       };
       store.games.push(game);
@@ -2053,6 +2189,18 @@
         if (!game.puzzleData?.events?.length) localError(409, "This game does not have an imported puzzle.");
         const progress = localNormalizePuzzleProgress(body);
         game.puzzleProgress[user.id] = progress;
+        saveLocalStore(store);
+        return { progress: clone(progress) };
+      }
+
+      if (method === "POST" && parts[3] === "collaborative-puzzle-progress") {
+        localEnsureGameAccess(store, game, user.id);
+        if (user.role !== "student") localError(403, "Only students update the collaborative puzzle board.");
+        if (game.phase !== "collaborative_construction") localError(409, "Collaborative board edits are only open during Collaborative Construction.");
+        if (localCurrentTurnUserId(game) !== user.id) localError(409, "It is not your turn.");
+        if (!game.puzzleData?.events?.length) localError(409, "This game does not have an imported puzzle.");
+        const progress = localCollaborativePuzzleProgressFromSharedEdges(game, body);
+        game.collaborativePuzzleProgress = progress;
         saveLocalStore(store);
         return { progress: clone(progress) };
       }
@@ -2174,8 +2322,62 @@
         if (proposal.playerId !== user.id) localError(403, "You may only execute your own Phase 1 proposals.");
         if (proposal.status !== "submitted") localError(409, "That proposal has already been executed or closed.");
         localApplyGraphChange(game, proposal.change);
+        if (game.puzzleData?.events?.length) {
+          game.collaborativePuzzleProgress = localCollaborativePuzzleProgressFromSharedEdges(game, game.collaborativePuzzleProgress);
+        }
         proposal.status = "executed";
         proposal.executedAt = nowIso();
+        localEnsureParticipation(game, user.id).proposalsExecuted += 1;
+        localAdvanceTurn(game);
+        saveLocalStore(store);
+        return { game: localGetGameView(store, game.id, user.id) };
+      }
+
+      if (method === "POST" && parts[3] === "moves") {
+        localEnsureGameAccess(store, game, user.id);
+        if (user.role !== "student") localError(403, "Only students make moves.");
+        if (game.phase !== "collaborative_construction") localError(409, "Moves are only open during Collaborative Construction.");
+        if (localCurrentTurnUserId(game) !== user.id) localError(409, "It is not your turn.");
+        const source = String(body.source || "");
+        const target = String(body.target || "");
+        const label = String(body.label || "").trim();
+        if (!label) localError(400, "A move needs a relationship label.");
+        localRequireNode(game, source);
+        localRequireNode(game, target);
+
+        const origin = body.origin === "board" ? "board" : "proposal";
+        if (origin === "proposal") {
+          const fromOwnProposal = game.proposals.some((proposal) => (
+            proposal.playerId === user.id && localProposalContainsEdge(proposal, source, target, label)
+          ));
+          if (!fromOwnProposal) localError(403, "That connection is not part of one of your proposals.");
+        }
+
+        const exact = game.sharedEdges.find((edge) => (
+          edge.source === source && edge.target === target && String(edge.label || "") === label
+        ));
+        if (exact) {
+          localError(409, "That connection is already on the puzzle board.");
+        }
+        const existing = game.sharedEdges.find((edge) => edge.source === source && edge.target === target)
+          || (
+            origin === "board" && game.puzzleData?.events?.length
+              ? game.sharedEdges.find((edge) => edge.source === source && String(edge.label || "") === label)
+              : null
+          );
+        if (existing) {
+          existing.source = source;
+          existing.target = target;
+          existing.label = label;
+        } else {
+          game.sharedEdges.push({ id: localCreateId(store, "edge", "e"), source, target, label });
+        }
+        if (game.puzzleData?.events?.length) {
+          game.collaborativePuzzleProgress = localCollaborativePuzzleProgressFromSharedEdges(
+            game,
+            body.puzzleProgress || game.collaborativePuzzleProgress,
+          );
+        }
         localEnsureParticipation(game, user.id).proposalsExecuted += 1;
         localAdvanceTurn(game);
         saveLocalStore(store);
@@ -2330,6 +2532,12 @@
     els.sharedGraphZoomSlider?.addEventListener("input", () => {
       setSharedGraphZoom(Number(els.sharedGraphZoomSlider.value) / 100);
     });
+    els.toggleSharedPuzzleEventsButton?.addEventListener("click", () => {
+      toggleSharedPuzzleSidePanel("events");
+    });
+    els.toggleSharedPuzzleArgumentsButton?.addEventListener("click", () => {
+      toggleSharedPuzzleSidePanel("arguments");
+    });
 
     function setFormPending(form, pending) {
       if (!form) return;
@@ -2429,6 +2637,11 @@
       state.pendingPuzzleProgress = null;
       if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
       state.puzzleSaveTimer = null;
+      state.pendingCollaborativePuzzleProgress = null;
+      if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
+      state.collaborativePuzzleSaveTimer = null;
+      state.collaborativeMovePending = false;
+      state.collaborativePuzzleRenderBaseline = null;
       safeStorageRemove("mpToken");
       safeStorageRemove("mpGameId");
       stopPolling();
@@ -2444,7 +2657,8 @@
 
     els.refreshButton.addEventListener("click", () => refreshSession());
     els.showPuzzleButton.addEventListener("click", () => {
-      document.querySelector(".game-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const target = usesPuzzleBoardSharedGraph() ? els.sharedGraphPanel : document.querySelector(".game-panel");
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     els.comparisonToggleButton?.addEventListener("click", () => {
       state.comparisonOverlayOpen = !state.comparisonOverlayOpen;
@@ -2943,6 +3157,11 @@
     state.pendingPuzzleProgress = null;
     if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
     state.puzzleSaveTimer = null;
+    state.pendingCollaborativePuzzleProgress = null;
+    if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
+    state.collaborativePuzzleSaveTimer = null;
+    state.collaborativeMovePending = false;
+    state.collaborativePuzzleRenderBaseline = null;
     safeStorageRemove("mpToken");
     safeStorageRemove("mpGameId");
     stopPolling();
@@ -2959,6 +3178,11 @@
     state.comparisonRightId = "";
     state.comparisonOverlayOpen = false;
     state.renderedPuzzleKey = "";
+    state.pendingCollaborativePuzzleProgress = null;
+    if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
+    state.collaborativePuzzleSaveTimer = null;
+    state.collaborativeMovePending = false;
+    state.collaborativePuzzleRenderBaseline = null;
     safeStorageRemove("mpGameId");
     stopPolling();
     renderGame();
@@ -3053,15 +3277,13 @@
 
   function renderGame() {
     document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game));
-    // Students get the board only once the game has started (teachers can
-    // always preview their solution board, including during Setup).
-    const boardVisible = Boolean(
-      state.user
-      && state.game?.puzzleData?.events?.length
-      && (roleIsTeacher() || state.game.phase !== "setup"),
-    );
+    // The lower puzzle shell is private: teachers use it for setup preview,
+    // students use it only during Initial Proposals.
+    const boardVisible = Boolean(state.user && usesPrivatePuzzleBoard());
     document.body.classList.toggle("mp-has-puzzle", boardVisible);
     document.body.classList.toggle("mp-phase-final", state.game?.phase === "final_results");
+    document.body.classList.toggle("mp-collaborative-puzzle", usesCollaborativePuzzleBoard());
+    els.sharedPuzzleLayout?.classList.toggle("mp-shared-puzzle-live", usesCollaborativePuzzleBoard());
     renderBoardBanner();
     // Students must not sit on the Review tab (the answer key) during live play.
     if (state.user?.role === "student" && state.game && state.game.phase !== "final_results") {
@@ -3072,6 +3294,8 @@
       els.workspace.hidden = true;
       document.body.classList.remove("mp-chat-docked");
       document.body.classList.remove("mp-chat-collapsed");
+      document.body.classList.remove("mp-collaborative-puzzle");
+      els.sharedPuzzleLayout?.classList.remove("mp-shared-puzzle-live");
       if (els.resetConstructionButton) els.resetConstructionButton.hidden = true;
       syncSubmitPuzzleButton();
       syncHighlightGuide();
@@ -3094,8 +3318,9 @@
       els.prevPhaseButton.textContent = `← Previous phase: ${phaseLabel(prevPhase)}`;
     }
     els.showPuzzleButton.hidden = !state.game.puzzleData?.events?.length;
+    els.showPuzzleButton.textContent = usesPuzzleBoardSharedGraph() ? "Show shared board" : "Show puzzle";
     syncSubmitPuzzleButton();
-    // The shared graph is only built from Collaborative Construction onward,
+    // The shared puzzle board is only built from Collaborative Construction onward,
     // and turns only exist in the two round-robin phases.
     if (els.sharedGraphPanel) {
       els.sharedGraphPanel.hidden = ["setup", "initial_proposals"].includes(state.game.phase);
@@ -3106,7 +3331,7 @@
     syncHighlightGuide();
     if (els.proposalsPanel) {
       // Teacher-only proposal review/scoring. Students submit from the board
-      // controls and execute later from node detail in the shared graph.
+      // controls and execute later from node detail in the puzzle board.
       els.proposalsPanel.hidden = state.game.phase === "setup" || !roleIsTeacher();
     }
     // Students read the story on their board, so the duplicated source text is
@@ -3129,7 +3354,7 @@
     if (myTurn) {
       els.turnSummary.textContent = state.game.phase === "corrections"
         ? "Your turn — pick a correction below"
-        : "Your turn — select a node in the shared graph to make a move";
+        : "Your turn — build one connection on the shared puzzle board";
     } else {
       els.turnSummary.textContent = turnPhase && state.game.currentTurnUserId
         ? `Waiting for ${userName(state.game.currentTurnUserId)}`
@@ -3139,12 +3364,12 @@
     renderAssignments();
     populateNodeAndEdgeControls();
     renderGraph();
+    syncImportedPuzzleBoard();
     renderNodeDetail();
     renderProposals();
     renderScoring();
     renderCorrections();
     renderChat();
-    syncImportedPuzzleBoard();
   }
 
   function syncImportedPuzzleBoard() {
@@ -3154,27 +3379,257 @@
       setStatus("Imported ZIP was saved, but the local puzzle renderer is not available. Refresh the page and select the game again.", true);
       return;
     }
+    const collaborativeBoard = usesCollaborativePuzzleBoard();
+    const privateBoard = usesPrivatePuzzleBoard();
+    if (!collaborativeBoard && !privateBoard) {
+      state.renderedPuzzleKey = "";
+      return;
+    }
+    const solutionMode = !collaborativeBoard && roleIsTeacher();
+    const interactionEnabled = state.user?.role === "student"
+      && (collaborativeBoard ? canEditCollaborativePuzzleBoard() : usesInitialProposalPuzzleBoard());
+    const progress = collaborativeBoard
+      ? collaborativePuzzleDisplayProgress()
+      : !roleIsTeacher()
+        ? state.game.puzzleProgress
+        : null;
+    const puzzleTargets = collaborativeBoard ? sharedPuzzleTargets() : undefined;
     const key = [
       state.game.id,
       state.game.title,
+      state.game.phase,
       puzzleData.events.length,
       puzzleData.scenes?.length || 0,
-      roleIsTeacher() ? "teacher-solution" : "student-puzzle",
+      collaborativeBoard ? "shared-collaborative-board" : "private-board",
+      solutionMode ? "teacher-solution" : "puzzle-board",
+      interactionEnabled ? "interactive" : "readonly",
+      state.game.currentTurnUserId || "",
+      state.user?.id || "",
+      puzzleProgressSignature(progress),
     ].join("|");
     if (state.renderedPuzzleKey === key) return;
     try {
-      window.renderGame(puzzleData, { solutionMode: roleIsTeacher() });
+      window.renderGame(puzzleData, {
+        solutionMode,
+        interactionEnabled,
+        puzzleTargets,
+        boardZoom: collaborativeBoard ? state.sharedGraphZoom : undefined,
+      });
       if (typeof window.setSetupCollapsed === "function") window.setSetupCollapsed(true);
       if (typeof window.setOptionsCollapsed === "function") window.setOptionsCollapsed(true);
-      const puzzleBoard = document.querySelector("#puzzleBoard");
+      const puzzleBoard = collaborativeBoard ? els.sharedPuzzleBoard : document.querySelector("#puzzleBoard");
       if (!puzzleBoard?.children.length) {
         throw new Error("The imported puzzle board rendered with no puzzle content.");
       }
-      if (!roleIsTeacher()) restorePuzzleProgress();
+      restorePuzzleProgressForCurrentBoard();
+      if (collaborativeBoard) {
+        state.sharedGraphZoom = typeof window.getPuzzleBoardZoom === "function"
+          ? window.getPuzzleBoardZoom()
+          : state.sharedGraphZoom;
+        state.collaborativePuzzleRenderBaseline = clone(progress || {});
+        setSharedGraphZoomControlsVisible(true);
+      }
       state.renderedPuzzleKey = key;
     } catch (error) {
       state.renderedPuzzleKey = "";
       setStatus(`Imported ZIP was saved, but the puzzle could not render: ${error.message}`, true);
+    }
+  }
+
+  function sharedPuzzleTargets() {
+    return {
+      puzzleLayout: els.sharedPuzzleLayout,
+      puzzleEventPanel: els.sharedPuzzleEventPanel,
+      puzzleArgumentPanel: els.sharedPuzzleArgumentPanel,
+      puzzleBoardViewport: els.graph,
+      puzzleBoardStage: els.sharedPuzzleBoardStage,
+      puzzleBoard: els.sharedPuzzleBoard,
+      puzzleEventColumn: els.sharedPuzzleEventColumn,
+      puzzleArgumentColumn: els.sharedPuzzleArgumentColumn,
+      togglePuzzleEventsButton: els.toggleSharedPuzzleEventsButton,
+      togglePuzzleArgumentsButton: els.toggleSharedPuzzleArgumentsButton,
+      puzzleZoomSlider: els.sharedGraphZoomSlider,
+      puzzleZoomValue: els.sharedGraphZoomValue,
+      zoomOutButton: els.sharedGraphZoomOutButton,
+      zoomInButton: els.sharedGraphZoomInButton,
+      resetZoomButton: els.sharedGraphResetZoomButton,
+      puzzleBoardTitle: document.querySelector("#mpSharedPuzzleBoardTitle"),
+    };
+  }
+
+  function toggleSharedPuzzleSidePanel(panelName) {
+    if (typeof window.setPuzzleSidePanelCollapsed !== "function") return;
+    const layoutClass = panelName === "events" ? "puzzle-events-collapsed" : "puzzle-arguments-collapsed";
+    const collapsed = !els.sharedPuzzleLayout?.classList.contains(layoutClass);
+    window.setPuzzleSidePanelCollapsed(panelName, collapsed);
+    if (typeof window.syncPuzzleBoardLayout === "function") window.syncPuzzleBoardLayout();
+  }
+
+  function handlePuzzleProgressChange(progress) {
+    if (usesCollaborativePuzzleBoard()) {
+      handleCollaborativePuzzleProgressChange(progress).catch((error) => {
+        setStatus(error.message, true);
+        restorePuzzleProgressForCurrentBoard();
+      });
+      return;
+    }
+    schedulePuzzleProgressSave(progress);
+  }
+
+  function usesCollaborativePuzzleBoard() {
+    return Boolean(state.game?.phase === "collaborative_construction" && state.game.puzzleData?.events?.length);
+  }
+
+  function usesPuzzleBoardSharedGraph() {
+    return Boolean(
+      state.game?.puzzleData?.events?.length
+      && !["setup", "initial_proposals"].includes(state.game.phase),
+    );
+  }
+
+  function canEditCollaborativePuzzleBoard() {
+    return Boolean(
+      state.user?.role === "student"
+      && usesCollaborativePuzzleBoard()
+      && state.game.currentTurnUserId === state.user.id,
+    );
+  }
+
+  function collaborativePuzzleDisplayProgress() {
+    if (!usesCollaborativePuzzleBoard()) return null;
+    return state.game?.collaborativePuzzleProgress || null;
+  }
+
+  function puzzleProgressSignature(progress) {
+    if (!progress || typeof progress !== "object") return "";
+    const compact = {
+      placedEvents: progress.placedEvents || [],
+      slots: progress.slots || [],
+      loosePieces: progress.loosePieces || [],
+    };
+    return JSON.stringify(compact);
+  }
+
+  function puzzleProgressSlotMap(progress) {
+    const map = new Map();
+    (progress?.slots || []).forEach((slot) => {
+      if (slot?.slotId && slot?.pieceId) map.set(slot.slotId, slot.pieceId);
+    });
+    return map;
+  }
+
+  function relationLabelForPuzzleRole(role) {
+    return {
+      agent: "does",
+      patient: "acts on",
+      location: "happens at",
+      time: "happens when",
+    }[role] || "relates to";
+  }
+
+  function edgeFromPuzzleSlot(slot) {
+    const slotId = String(slot?.slotId || "").trim();
+    const pieceId = String(slot?.pieceId || "").trim();
+    const divider = slotId.lastIndexOf(":");
+    if (divider < 0 || !pieceId) return null;
+    const eventId = slotId.slice(0, divider);
+    const role = slotId.slice(divider + 1);
+    if (!eventId || !role) return null;
+    return {
+      source: `${eventId}:action`,
+      target: pieceId,
+      label: relationLabelForPuzzleRole(role),
+    };
+  }
+
+  function collaborativeProgressChange(progress) {
+    const baseline = state.collaborativePuzzleRenderBaseline || collaborativePuzzleDisplayProgress();
+    const previousSlots = puzzleProgressSlotMap(baseline);
+    const knownNodeIds = new Set((state.game?.nodes || []).map((node) => node.id));
+    const changedSlots = (progress?.slots || [])
+      .filter((slot) => previousSlots.get(slot.slotId) !== slot.pieceId);
+
+    let hasOffGraphSlot = false;
+    for (const slot of changedSlots) {
+      const edge = edgeFromPuzzleSlot(slot);
+      if (!edge?.source || !edge?.target || !edge?.label) continue;
+      if (knownNodeIds.has(edge.source) && knownNodeIds.has(edge.target)) {
+        return { edge, hasOffGraphSlot: false };
+      }
+      hasOffGraphSlot = true;
+    }
+
+    return { edge: null, hasOffGraphSlot };
+  }
+
+  async function handleCollaborativePuzzleProgressChange(progress) {
+    if (!canEditCollaborativePuzzleBoard()) {
+      setStatus(
+        state.game?.currentTurnUserId
+          ? `Waiting for ${userName(state.game.currentTurnUserId)}. The collaborative puzzle board is locked until your turn.`
+          : "The collaborative puzzle board is locked.",
+      );
+      restorePuzzleProgressForCurrentBoard();
+      return;
+    }
+
+    const { edge, hasOffGraphSlot } = collaborativeProgressChange(progress);
+    if (edge) {
+      await executeCollaborativePuzzleMove(edge, progress);
+      return;
+    }
+    if (hasOffGraphSlot) {
+      setStatus("Only real story argument pieces become shared graph arrows. Distractor pieces stay off the shared graph.");
+    }
+    state.collaborativePuzzleRenderBaseline = clone(progress || {});
+    scheduleCollaborativePuzzleProgressSave(progress);
+  }
+
+  function scheduleCollaborativePuzzleProgressSave(progress) {
+    state.pendingCollaborativePuzzleProgress = progress;
+    if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
+    state.collaborativePuzzleSaveTimer = window.setTimeout(() => {
+      const pending = state.pendingCollaborativePuzzleProgress;
+      state.pendingCollaborativePuzzleProgress = null;
+      state.collaborativePuzzleSaveTimer = null;
+      saveCollaborativePuzzleProgress(pending).catch((error) => setStatus(error.message, true));
+    }, 450);
+  }
+
+  async function saveCollaborativePuzzleProgress(progress) {
+    if (!canEditCollaborativePuzzleBoard() || !progress) return null;
+    const { progress: savedProgress } = await api(`/api/games/${state.game.id}/collaborative-puzzle-progress`, {
+      method: "POST",
+      body: { progress },
+    });
+    state.game.collaborativePuzzleProgress = savedProgress;
+    state.collaborativePuzzleRenderBaseline = clone(savedProgress || {});
+    if (puzzleProgressSignature(savedProgress) !== puzzleProgressSignature(progress)) {
+      state.renderedPuzzleKey = "";
+      syncImportedPuzzleBoard();
+    }
+    return savedProgress;
+  }
+
+  async function executeCollaborativePuzzleMove(edge, progress) {
+    if (state.collaborativeMovePending) return;
+    state.collaborativeMovePending = true;
+    if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
+    state.collaborativePuzzleSaveTimer = null;
+    state.pendingCollaborativePuzzleProgress = null;
+    try {
+      await saveCurrentPuzzleProgress(progress);
+      const { game } = await api(`/api/games/${state.game.id}/moves`, {
+        method: "POST",
+        body: { ...edge, origin: "board", puzzleProgress: progress },
+      });
+      state.game = game;
+      state.selectedNodeId = "";
+      state.renderedPuzzleKey = "";
+      renderGame();
+      setStatus("Move added to the collaborative puzzle board. The turn passes to the next player.");
+    } finally {
+      state.collaborativeMovePending = false;
     }
   }
 
@@ -3209,6 +3664,17 @@
   function restorePuzzleProgress() {
     if (!state.game?.puzzleProgress || typeof window.applyPuzzleProgress !== "function") return;
     window.applyPuzzleProgress(state.game.puzzleProgress);
+  }
+
+  function restorePuzzleProgressForCurrentBoard() {
+    if (typeof window.applyPuzzleProgress !== "function") return;
+    const progress = usesCollaborativePuzzleBoard()
+      ? collaborativePuzzleDisplayProgress()
+      : !roleIsTeacher()
+        ? state.game?.puzzleProgress
+        : null;
+    if (!progress) return;
+    window.applyPuzzleProgress(progress);
   }
 
   function renderAssignments() {
@@ -3517,13 +3983,15 @@
     const lensTabs = document.createElement("div");
     lensTabs.className = "mp-lens-tabs";
     if (!COMPARISON_LENSES.some((lens) => lens.id === state.activeComparisonLens)) {
-      state.activeComparisonLens = "graphical";
+      state.activeComparisonLens = COMPARISON_LENSES[0].id;
     }
     COMPARISON_LENSES.forEach((lens) => {
       const tab = document.createElement("button");
       tab.type = "button";
       tab.className = state.activeComparisonLens === lens.id ? "active" : "";
       tab.textContent = lens.label;
+      tab.title = lens.description;
+      tab.setAttribute("aria-label", `${lens.label}: ${lens.description}`);
       tab.setAttribute("aria-pressed", String(state.activeComparisonLens === lens.id));
       tab.addEventListener("click", () => {
         state.activeComparisonLens = lens.id;
@@ -3563,7 +4031,7 @@
     alternatives.push({
       id: "shared",
       type: "shared",
-      label: state.game?.phase === "initial_proposals" ? "Starting graph" : "Shared graph",
+      label: state.game?.phase === "initial_proposals" ? "Starting graph" : "Puzzle board",
       meta: edgeCountText(sharedEdges.length),
       edges: sharedEdges,
     });
@@ -3745,10 +4213,8 @@
     ].join("");
 
     preview.append(summary);
-    if (state.activeComparisonLens === "context") {
-      preview.append(createComparisonLegend({ includeContext: true }), createContextLens(left, right));
-    } else if (state.activeComparisonLens === "evidence") {
-      preview.append(createEvidenceLens(left, right, analysis));
+    if (state.activeComparisonLens === "source") {
+      preview.append(createSourceLens(left, right, analysis));
     } else if (state.activeComparisonLens === "prediction") {
       preview.append(createPredictionLens(left, right, analysis));
     } else {
@@ -3780,17 +4246,17 @@
     return lens;
   }
 
-  function createEvidenceLens(left, right, analysis) {
+  function createSourceLens(left, right, analysis) {
     const lens = document.createElement("div");
     lens.className = "mp-evidence-lens";
     lens.append(
-      createEvidenceSide("left", left, analysis.left),
-      createEvidenceSide("right", right, analysis.right),
+      createSourceSide("left", left, analysis.left),
+      createSourceSide("right", right, analysis.right),
     );
     return lens;
   }
 
-  function createEvidenceSide(side, alternative, sideAnalysis) {
+  function createSourceSide(side, alternative, sideAnalysis) {
     const article = document.createElement("article");
     article.className = `mp-lens-side mp-evidence-side ${side}`;
     const differentEdges = sideAnalysis.edges.filter((analysis) => analysis.status !== "same");
@@ -3799,7 +4265,7 @@
       <div class="mp-comparison-side-heading">
         <div>
           <strong>${escapeHtml(alternative.label)}</strong>
-          <span>${escapeHtml(differentEdges.length ? "Disputed evidence" : "Fragment evidence")}</span>
+          <span>${escapeHtml(differentEdges.length ? "Disputed source links" : "Model-source links")}</span>
         </div>
       </div>
     `;
@@ -3807,10 +4273,10 @@
     const list = document.createElement("div");
     list.className = "mp-evidence-list";
     if (!edgesToShow.length) {
-      list.append(createLensEmptyState("No graph edges to check for evidence."));
+      list.append(createLensEmptyState("No graph edges to link to source materials."));
     } else {
       edgesToShow.slice(0, 8).forEach((edgeAnalysis) => {
-        list.append(createEvidenceItem(edgeAnalysis));
+        list.append(createSourceItem(edgeAnalysis));
       });
       if (edgesToShow.length > 8) {
         list.append(createLensEmptyState(`${edgesToShow.length - 8} more edge${edgesToShow.length - 8 === 1 ? "" : "s"} not shown.`));
@@ -3820,7 +4286,7 @@
     return article;
   }
 
-  function createEvidenceItem(edgeAnalysis) {
+  function createSourceItem(edgeAnalysis) {
     const visualClass = comparisonVisualClass(edgeAnalysis.status);
     const item = document.createElement("section");
     item.className = `mp-evidence-item ${visualClass}`;
@@ -3832,9 +4298,9 @@
     `;
     item.append(heading);
 
-    const snippets = evidenceForEdge(edgeAnalysis.edge).slice(0, 3);
+    const snippets = sourceLinksForEdge(edgeAnalysis.edge).slice(0, 3);
     if (!snippets.length) {
-      item.append(createLensEmptyState("No matching evidence text found."));
+      item.append(createLensEmptyState("No matching source material found."));
       return item;
     }
 
@@ -3850,7 +4316,7 @@
     return item;
   }
 
-  function evidenceForEdge(edge) {
+  function sourceLinksForEdge(edge) {
     const keywords = comparisonEvidenceKeywords(edge);
     const eventIds = new Set([edge?.source, edge?.target].map(discussionEventIdForNode).filter(Boolean));
     return comparisonEvidenceSources()
@@ -3893,7 +4359,7 @@
       sources.push({
         id: `event:${event.id || sources.length}`,
         eventId: event.id || "",
-        title: event.id ? discussionEventLabel(event.id) : event.trigger || "Event evidence",
+        title: event.id ? discussionEventLabel(event.id) : event.trigger || "Event source",
         text,
       });
     });
@@ -3903,6 +4369,21 @@
         eventId: "",
         title: sourceText.title || "Source text",
         text: sourceText.body || "",
+      });
+    });
+    (state.game?.puzzleData?.scenes || []).forEach((scene, index) => {
+      const text = [
+        scene.text,
+        scene.description,
+        scene.caption,
+        scene.image_prompt,
+      ].filter(Boolean).join(" ");
+      if (!text) return;
+      sources.push({
+        id: `scene:${scene.id || index}`,
+        eventId: scene.event_id || scene.eventId || "",
+        title: scene.title || `Figure ${index + 1}`,
+        text,
       });
     });
     if (state.game?.puzzleData?.story) {
@@ -5654,7 +6135,9 @@
   function syncLayoutAfterChatDockChange() {
     requestAnimationFrame(() => {
       if (els.graph?.classList.contains("mp-puzzle-shared-graph")) applySharedGraphZoom();
-      if (typeof window.syncPuzzleBoardLayout === "function") window.syncPuzzleBoardLayout();
+      if ((usesPrivatePuzzleBoard() || usesCollaborativePuzzleBoard()) && typeof window.syncPuzzleBoardLayout === "function") {
+        window.syncPuzzleBoardLayout();
+      }
     });
   }
 
@@ -5664,7 +6147,7 @@
     const edges = discussionRenderEdges(state.game.sharedEdges || [], score);
     if (!nodes.length) {
       els.graph.innerHTML = "<p>No visible graph nodes.</p>";
-      els.graph.classList.remove("mp-puzzle-shared-graph");
+      els.graph.classList.remove("mp-puzzle-shared-graph", "puzzle-board-viewport");
       setSharedGraphZoomControlsVisible(false);
       return;
     }
@@ -5672,12 +6155,18 @@
     const statusByEdgeId = scoreStatusByEdgeId(score);
     const focusEventId = state.game.phase === "scoring_discussion" ? discussionFocusEventId(score) : "";
     const focusedDiscussionItem = focusEventId ? discussionItemForEvent(focusEventId, score) : null;
-    if (state.game.phase === "collaborative_construction" && state.game.puzzleData?.events?.length) {
+    if (usesCollaborativePuzzleBoard()) {
+      els.graph.classList.add("mp-puzzle-shared-graph", "puzzle-board-viewport");
+      ensureSharedPuzzleBoardShell();
+      setSharedGraphZoomControlsVisible(true);
+      return;
+    }
+    if (usesPuzzleBoardSharedGraph()) {
       renderPuzzleStyleSharedGraph(nodes, edges, statusByEdgeId, focusEventId, focusedDiscussionItem);
       return;
     }
 
-    els.graph.classList.remove("mp-puzzle-shared-graph");
+    els.graph.classList.remove("mp-puzzle-shared-graph", "puzzle-board-viewport");
     setSharedGraphZoomControlsVisible(false);
 
     // Cluster nodes by event (ids look like "event-3:agent"); each cluster
@@ -5767,7 +6256,7 @@
   }
 
   function renderPuzzleStyleSharedGraph(nodes, edges, statusByEdgeId, focusEventId, focusedDiscussionItem) {
-    els.graph.classList.add("mp-puzzle-shared-graph");
+    els.graph.classList.add("mp-puzzle-shared-graph", "puzzle-board-viewport");
     setSharedGraphZoomControlsVisible(true);
 
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
@@ -5782,69 +6271,25 @@
       .map((event, index) => {
         const eventId = event.id || `event-${index + 1}`;
         const action = nodesById.get(`${eventId}:action`);
-        const args = ["agent", "location", "patient", "time"]
-          .map((role) => nodesById.get(`${eventId}:${role}`))
-          .filter(Boolean);
+        const argsByRole = new Map(
+          ["agent", "location", "patient", "time"]
+            .map((role) => [role, nodesById.get(`${eventId}:${role}`)])
+            .filter((entry) => Boolean(entry[1])),
+        );
+        const args = [...argsByRole.values()];
         if (!action && !args.length) return null;
         if (action) representedNodeIds.add(action.id);
         args.forEach((node) => representedNodeIds.add(node.id));
-        return { event, eventId, action, args };
+        return { event, eventId, action, argsByRole };
       })
       .filter(Boolean);
     const looseNodes = nodes.filter((node) => !representedNodeIds.has(node.id));
 
-    const NODE_W = 170;
-    const NODE_H = 86;
-    const CLUSTER_W = 920;
-    const CLUSTER_H = 360;
-    const CELL_W = 1180;
-    const CELL_H = 460;
-    const PAD = 56;
-    const columns = 2;
-    const rows = Math.max(1, Math.ceil((clusters.length + looseNodes.length) / columns));
     const canvasWidth = SHARED_PUZZLE_BOARD_SIDE;
-    const canvasHeight = Math.max(SHARED_PUZZLE_BOARD_SIDE, PAD + rows * CELL_H);
-    const positions = new Map();
-
-    clusters.forEach((cluster, index) => {
-      const col = index % columns;
-      const row = Math.floor(index / columns);
-      const originX = PAD + col * CELL_W;
-      const originY = PAD + row * CELL_H;
-      if (cluster.action) {
-        positions.set(cluster.action.id, {
-          left: originX + CLUSTER_W / 2,
-          top: originY + CLUSTER_H / 2,
-          role: "action",
-          event: cluster.event,
-        });
-      }
-      const rolePositions = {
-        agent: { left: originX + CLUSTER_W / 2, top: originY + NODE_H / 2 },
-        location: { left: originX + NODE_W / 2, top: originY + CLUSTER_H / 2 },
-        patient: { left: originX + CLUSTER_W - NODE_W / 2, top: originY + CLUSTER_H / 2 },
-        time: { left: originX + CLUSTER_W / 2, top: originY + CLUSTER_H - NODE_H / 2 },
-      };
-      cluster.args.forEach((node) => {
-        positions.set(node.id, {
-          ...(rolePositions[node.type] || rolePositions.patient),
-          role: node.type || "argument",
-          event: cluster.event,
-        });
-      });
-    });
-
-    looseNodes.forEach((node, index) => {
-      const offset = clusters.length + index;
-      const col = offset % columns;
-      const row = Math.floor(offset / columns);
-      positions.set(node.id, {
-        left: PAD + col * CELL_W + CLUSTER_W / 2,
-        top: PAD + row * CELL_H + CLUSTER_H / 2,
-        role: node.type || "concept",
-        event: null,
-      });
-    });
+    const eventGridHeight = 56 + clusters.length * 330 + Math.max(0, clusters.length - 1) * 28;
+    const looseRows = looseNodes.length ? Math.ceil(looseNodes.length / 4) : 0;
+    const looseHeight = looseNodes.length ? 56 + looseRows * 108 + Math.max(0, looseRows - 1) * 14 : 0;
+    const canvasHeight = Math.max(SHARED_PUZZLE_BOARD_SIDE, eventGridHeight + looseHeight);
 
     const actionableNodeIds = new Set();
     myExecutableEdges().forEach((edge) => {
@@ -5853,14 +6298,30 @@
     });
     const actionableClusters = new Set([...actionableNodeIds].map(discussionEventIdForNode));
     const dimOthers = actionableClusters.size > 0 || Boolean(focusEventId);
+    const board = ensureSharedPuzzleBoardShell();
+    board.className = `puzzle-board argument-graph story-argument-graph mp-graph-canvas mp-puzzle-graph-canvas ${focusEventId ? "discussion-focus-active" : ""}`;
+    board.dataset.focusEventId = focusEventId;
+    board.dataset.baseWidth = String(canvasWidth);
+    board.dataset.baseHeight = String(canvasHeight);
+    board.style.setProperty("--board-width", `${canvasWidth}px`);
+    board.style.setProperty("--board-height", `${canvasHeight}px`);
+    board.style.setProperty("--board-zoom", String(sharedGraphZoom()));
+    board.style.setProperty("--shared-graph-zoom", String(sharedGraphZoom()));
+    board.style.width = `${canvasWidth}px`;
+    board.style.minWidth = `${canvasWidth}px`;
+    board.style.height = `${canvasHeight}px`;
+    board.style.minHeight = `${canvasHeight}px`;
 
-    els.graph.innerHTML = `
-      <div class="mp-shared-graph-stage">
-        <div class="mp-graph-canvas mp-puzzle-graph-canvas ${focusEventId ? "discussion-focus-active" : ""}" data-focus-event-id="${escapeHtml(focusEventId)}" data-base-width="${canvasWidth}" data-base-height="${canvasHeight}" style="width:${canvasWidth}px;height:${canvasHeight}px;min-width:${canvasWidth}px;min-height:${canvasHeight}px;--shared-graph-zoom:${sharedGraphZoom()}">
-          <svg class="mp-edge-svg" aria-hidden="true"></svg>
-          ${nodes.map((node) => sharedPuzzleNodeMarkup(node, positions.get(node.id), actionableNodeIds, actionableClusters, dimOthers, focusEventId)).join("")}
-        </div>
+    board.innerHTML = `
+      <svg class="mp-edge-svg" aria-hidden="true"></svg>
+      <div class="story-event-grid mp-shared-puzzle-event-grid">
+        ${clusters.map((cluster) => sharedPuzzleClusterMarkup(cluster, actionableNodeIds, actionableClusters, dimOthers, focusEventId)).join("")}
       </div>
+      ${looseNodes.length ? `
+        <div class="mp-shared-puzzle-loose-node-list">
+          ${looseNodes.map((node) => sharedPuzzleNodeMarkup(node, { role: node.type || "concept", event: null }, actionableNodeIds, actionableClusters, dimOthers, focusEventId)).join("")}
+        </div>
+      ` : ""}
     `;
 
     requestAnimationFrame(() => {
@@ -5870,7 +6331,52 @@
     });
   }
 
+  function ensureSharedPuzzleBoardShell() {
+    let board = els.graph.querySelector("#mpSharedPuzzleBoard");
+    if (board) {
+      els.sharedPuzzleBoard = board;
+      els.sharedPuzzleBoardStage = board.closest("#mpSharedPuzzleBoardStage");
+      return board;
+    }
+    els.graph.innerHTML = `
+      <div id="mpSharedPuzzleBoardStage" class="puzzle-board-stage mp-shared-graph-stage">
+        <div id="mpSharedPuzzleBoard" class="puzzle-board" aria-live="polite"></div>
+      </div>
+    `;
+    els.sharedPuzzleBoard = els.graph.querySelector("#mpSharedPuzzleBoard");
+    els.sharedPuzzleBoardStage = els.graph.querySelector("#mpSharedPuzzleBoardStage");
+    return els.sharedPuzzleBoard;
+  }
+
+  function sharedPuzzleClusterMarkup(cluster, actionableNodeIds, actionableClusters, dimOthers, focusEventId) {
+    const action = cluster.action
+      ? sharedPuzzleNodeMarkup(cluster.action, { role: "action", event: cluster.event }, actionableNodeIds, actionableClusters, dimOthers, focusEventId)
+      : "";
+    const branches = ["agent", "location", "patient", "time"].map((role) => {
+      const node = cluster.argsByRole.get(role);
+      if (!node) return "";
+      return `
+        <div class="argument-branch ${role}-branch">
+          ${sharedPuzzleNodeMarkup(node, { role, event: cluster.event }, actionableNodeIds, actionableClusters, dimOthers, focusEventId)}
+        </div>
+      `;
+    }).join("");
+    return `
+      <div class="event-graph-cluster mp-shared-puzzle-cluster" data-event-id="${escapeHtml(cluster.eventId || "")}">
+        ${action}
+        ${branches}
+      </div>
+    `;
+  }
+
   function sharedGraphZoom() {
+    if (usesCollaborativePuzzleBoard() && typeof window.getPuzzleBoardZoom === "function") {
+      return clampNumber(
+        Number(window.getPuzzleBoardZoom()) || 1,
+        sharedGraphMinZoom(),
+        SHARED_GRAPH_ZOOM_MAX,
+      );
+    }
     return clampNumber(
       Number(state.sharedGraphZoom || 1) || 1,
       sharedGraphMinZoom(),
@@ -5879,6 +6385,19 @@
   }
 
   function setSharedGraphZoom(value, options = {}) {
+    if (usesCollaborativePuzzleBoard() && typeof window.setPuzzleBoardZoom === "function") {
+      const nextZoom = clampNumber(
+        Number(value) || 1,
+        sharedGraphMinZoom(),
+        SHARED_GRAPH_ZOOM_MAX,
+      );
+      window.setPuzzleBoardZoom(nextZoom, options);
+      state.sharedGraphZoom = typeof window.getPuzzleBoardZoom === "function"
+        ? window.getPuzzleBoardZoom()
+        : nextZoom;
+      refreshSharedGraphZoomControls();
+      return;
+    }
     const focalPoint = sharedGraphFocalPoint(sharedGraphZoom(), options);
     state.sharedGraphZoom = Math.round(clampNumber(
       Number(value) || 1,
@@ -5889,6 +6408,14 @@
   }
 
   function applySharedGraphZoom(focalPoint = null) {
+    if (usesCollaborativePuzzleBoard() && typeof window.syncPuzzleBoardLayout === "function") {
+      window.syncPuzzleBoardLayout();
+      state.sharedGraphZoom = typeof window.getPuzzleBoardZoom === "function"
+        ? window.getPuzzleBoardZoom()
+        : state.sharedGraphZoom;
+      refreshSharedGraphZoomControls();
+      return;
+    }
     const canvas = els.graph?.querySelector(".mp-puzzle-graph-canvas");
     if (!canvas) {
       setSharedGraphZoomControlsVisible(false);
@@ -5897,6 +6424,7 @@
     if (state.sharedGraphZoom < sharedGraphMinZoom()) state.sharedGraphZoom = sharedGraphMinZoom();
     const zoom = sharedGraphZoom();
     canvas.style.setProperty("--shared-graph-zoom", String(zoom));
+    canvas.style.setProperty("--board-zoom", String(zoom));
     canvas.dataset.sharedGraphZoom = String(zoom);
     syncSharedGraphStage();
     refreshSharedGraphZoomControls();
@@ -5947,8 +6475,10 @@
     const zoom = sharedGraphZoom();
     const baseWidth = Number(canvas.dataset.baseWidth) || SHARED_PUZZLE_BOARD_SIDE;
     const baseHeight = Number(canvas.dataset.baseHeight) || SHARED_PUZZLE_BOARD_SIDE;
-    const width = Math.ceil(Math.max(baseWidth, els.graph.clientWidth / zoom));
-    const height = Math.ceil(Math.max(baseHeight, els.graph.clientHeight / zoom));
+    const width = Math.ceil(Math.max(baseWidth, els.graph.clientWidth / zoom, canvas.scrollWidth, canvas.offsetWidth));
+    const height = Math.ceil(Math.max(baseHeight, els.graph.clientHeight / zoom, canvas.scrollHeight, canvas.offsetHeight));
+    canvas.style.setProperty("--board-width", `${width}px`);
+    canvas.style.setProperty("--board-height", `${height}px`);
     canvas.style.width = `${width}px`;
     canvas.style.minWidth = `${width}px`;
     canvas.style.height = `${height}px`;
@@ -6053,25 +6583,38 @@
 
   function isSharedGraphPanStartTarget(target) {
     if (!(target instanceof Element) || !els.graph?.contains(target)) return false;
-    return !target.closest("a, button, input, select, textarea");
+    return !target.closest([
+      "a",
+      "button",
+      "input",
+      "select",
+      "textarea",
+      ".disconnect-connection-button",
+      ".puzzle-event-card",
+      ".argument-piece",
+      ".argument-node",
+      ".dropzone",
+      ".argument-edge-label",
+      ".argument-edge-line",
+    ].join(", "));
   }
 
-  function sharedPuzzleNodeMarkup(node, position, actionableNodeIds, actionableClusters, dimOthers, focusEventId) {
-    if (!position) return "";
+  function sharedPuzzleNodeMarkup(node, context, actionableNodeIds, actionableClusters, dimOthers, focusEventId) {
+    if (!node) return "";
     const owned = node.ownerIds?.includes(state.user.id);
     const actionable = actionableNodeIds.has(node.id);
     const eventId = discussionEventIdForNode(node.id);
     const focused = focusEventId && eventId === focusEventId;
     const inActionableCluster = actionableClusters.has(eventId);
     const dimmed = dimOthers && !inActionableCluster && !focused;
-    const role = position.role || node.type || "argument";
+    const role = context?.role || node.type || "argument";
     const roleClass = role === "action" ? "action-node event-action-node" : `${role}-node`;
-    const art = role === "action" ? sharedPuzzleSceneArt(position.event) : "";
-    const meta = role === "action" && position.event
-      ? `<span class="piece-number">Scene ${Number(position.event.scene_index ?? position.event.image_index ?? position.event.order ?? 0) + 1} / Event ${Number(position.event.order ?? 0) + 1}</span>`
+    const art = role === "action" ? sharedPuzzleSceneArt(context?.event) : "";
+    const meta = role === "action" && context?.event
+      ? `<span class="piece-number">Scene ${Number(context.event.scene_index ?? context.event.image_index ?? context.event.order ?? 0) + 1} / Event ${Number(context.event.order ?? 0) + 1}</span>`
       : "";
     return `
-      <div class="mp-node mp-puzzle-node argument-node ${roleClass} ${owned ? "owned" : ""} ${node.id === state.selectedNodeId ? "selected" : ""} ${actionable ? "actionable" : ""} ${focused ? "discussion-focused" : ""} ${dimmed ? "dimmed" : ""}" data-node-id="${escapeHtml(node.id)}" style="left:${position.left}px;top:${position.top}px">
+      <div class="mp-node mp-puzzle-node argument-node ${roleClass} ${owned ? "owned" : ""} ${node.id === state.selectedNodeId ? "selected" : ""} ${actionable ? "actionable" : ""} ${focused ? "discussion-focused" : ""} ${dimmed ? "dimmed" : ""}" data-node-id="${escapeHtml(node.id)}" data-node-role="${escapeHtml(role)}">
         ${art}
         ${meta}
         <span class="argument-node-role">${escapeHtml(sharedPuzzleRoleLabel(role))}</span>
@@ -6215,7 +6758,7 @@
     };
 
     addSection(
-      "In the shared graph",
+      "On the puzzle board",
       (state.game.sharedEdges || []).filter(touches).map((edge) => nodeMoveEntry(edge, "current", false)),
       "No connections here yet.",
     );
@@ -6288,28 +6831,63 @@
       if (!source || !target) return;
       const sourceRect = source.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
-      const start = {
-        x: (sourceRect.left - canvasRect.left + sourceRect.width / 2) / zoom,
-        y: (sourceRect.top - canvasRect.top + sourceRect.height / 2) / zoom,
+      const puzzleCanvas = canvas.classList.contains("mp-puzzle-graph-canvas");
+      const sourceRelativeRect = {
+        left: (sourceRect.left - canvasRect.left) / zoom,
+        top: (sourceRect.top - canvasRect.top) / zoom,
+        width: sourceRect.width / zoom,
+        height: sourceRect.height / zoom,
       };
-      const end = {
-        x: (targetRect.left - canvasRect.left + targetRect.width / 2) / zoom,
-        y: (targetRect.top - canvasRect.top + targetRect.height / 2) / zoom,
+      const targetRelativeRect = {
+        left: (targetRect.left - canvasRect.left) / zoom,
+        top: (targetRect.top - canvasRect.top) / zoom,
+        width: targetRect.width / zoom,
+        height: targetRect.height / zoom,
       };
-      const dx = end.x - start.x;
-      const dy = end.y - start.y;
-      const length = Math.hypot(dx, dy) || 1;
-      const sourceGap = 70;
-      const targetGap = 78;
-      const lineStart = {
-        x: start.x + (dx / length) * sourceGap,
-        y: start.y + (dy / length) * sourceGap,
-      };
-      const lineEnd = {
-        x: end.x - (dx / length) * targetGap,
-        y: end.y - (dy / length) * targetGap,
-      };
-      const curveOffset = Math.min(44, Math.abs(dx) * 0.14);
+      let pathData;
+      let labelX;
+      let labelY;
+      let scoreY;
+      if (puzzleCanvas) {
+        const sourceCenter = submissionRectCenter(sourceRelativeRect);
+        const targetCenter = submissionRectCenter(targetRelativeRect);
+        const lineStart = submissionRectAnchor(sourceRelativeRect, targetCenter, 8);
+        const lineEnd = submissionRectAnchor(targetRelativeRect, sourceCenter, 8);
+        const role = target.dataset.nodeRole || source.dataset.nodeRole || "";
+        const curve = submissionEdgeCurve(lineStart, lineEnd, role);
+        const labelPoint = submissionPointOnCubic(lineStart, curve.controlOne, curve.controlTwo, lineEnd, 0.5);
+        pathData = `M ${lineStart.x} ${lineStart.y} C ${curve.controlOne.x} ${curve.controlOne.y}, ${curve.controlTwo.x} ${curve.controlTwo.y}, ${lineEnd.x} ${lineEnd.y}`;
+        labelX = labelPoint.x;
+        labelY = labelPoint.y - 4;
+        scoreY = labelPoint.y + 12;
+      } else {
+        const start = {
+          x: sourceRelativeRect.left + sourceRelativeRect.width / 2,
+          y: sourceRelativeRect.top + sourceRelativeRect.height / 2,
+        };
+        const end = {
+          x: targetRelativeRect.left + targetRelativeRect.width / 2,
+          y: targetRelativeRect.top + targetRelativeRect.height / 2,
+        };
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const sourceGap = 70;
+        const targetGap = 78;
+        const lineStart = {
+          x: start.x + (dx / length) * sourceGap,
+          y: start.y + (dy / length) * sourceGap,
+        };
+        const lineEnd = {
+          x: end.x - (dx / length) * targetGap,
+          y: end.y - (dy / length) * targetGap,
+        };
+        const curveOffset = Math.min(44, Math.abs(dx) * 0.14);
+        pathData = `M ${lineStart.x} ${lineStart.y} C ${lineStart.x + dx * 0.35} ${lineStart.y - curveOffset}, ${lineEnd.x - dx * 0.35} ${lineEnd.y - curveOffset}, ${lineEnd.x} ${lineEnd.y}`;
+        labelX = (lineStart.x + lineEnd.x) / 2;
+        labelY = ((lineStart.y + lineEnd.y) / 2) - curveOffset - 4;
+        scoreY = ((lineStart.y + lineEnd.y) / 2) - curveOffset + 12;
+      }
       const status = statusByEdgeId.get(edge.id) || "";
       const statusClass = scoreStatusClass(status);
       const edgeEventIds = new Set([
@@ -6323,16 +6901,13 @@
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("class", `mp-edge-line ${status} ${statusClass} ${edge.discussionMissing ? "missing-ghost" : ""} ${inFocusedEvent || isFocusedIssue ? "discussion-focused" : ""} ${dimmed ? "discussion-dimmed" : ""}`);
       path.setAttribute("marker-end", `url(#mpArrow-${markerKey})`);
-      path.setAttribute(
-        "d",
-        `M ${lineStart.x} ${lineStart.y} C ${lineStart.x + dx * 0.35} ${lineStart.y - curveOffset}, ${lineEnd.x - dx * 0.35} ${lineEnd.y - curveOffset}, ${lineEnd.x} ${lineEnd.y}`,
-      );
+      path.setAttribute("d", pathData);
       svg.append(path);
 
       const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
       label.setAttribute("class", `mp-edge-label ${dimmed ? "discussion-dimmed" : ""}`);
-      label.setAttribute("x", String((lineStart.x + lineEnd.x) / 2));
-      label.setAttribute("y", String(((lineStart.y + lineEnd.y) / 2) - curveOffset - 4));
+      label.setAttribute("x", String(labelX));
+      label.setAttribute("y", String(labelY));
       label.textContent = edge.label;
       svg.append(label);
 
@@ -6340,8 +6915,8 @@
       if (statusLabel) {
         const scoreLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
         scoreLabel.setAttribute("class", `mp-edge-score-label ${statusClass} ${dimmed ? "discussion-dimmed" : ""}`);
-        scoreLabel.setAttribute("x", String((lineStart.x + lineEnd.x) / 2));
-        scoreLabel.setAttribute("y", String(((lineStart.y + lineEnd.y) / 2) - curveOffset + 12));
+        scoreLabel.setAttribute("x", String(labelX));
+        scoreLabel.setAttribute("y", String(scoreY));
         scoreLabel.textContent = statusLabel;
         svg.append(scoreLabel);
       }

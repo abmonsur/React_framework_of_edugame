@@ -3,17 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SIM Story Puzzle</title>
-  <link rel="stylesheet" href="./styles.css?v=88">
+  <title>MOSAIC GAME</title>
+  <link rel="stylesheet" href="./styles.css?v=89">
 </head>
 <body class="pre-auth">
-  <div class="local-build-banner">
-    LOCAL BUILD comparison-lenses-v42 - Comparison lenses
-  </div>
   <header class="app-header">
     <div>
-      <p class="eyebrow">SIM educational game</p>
-      <h1>Story Puzzle</h1>
+      <p class="eyebrow">MOSAIC GAME</p>
+      <h1>MOSAIC GAME</h1>
     </div>
     <div class="header-actions">
       <button id="toggleSetupButton" type="button" class="secondary" aria-controls="setupPanel" aria-expanded="true">Hide upload</button>
@@ -33,11 +30,10 @@
   <section id="multiplayerApp" class="multiplayer-shell" aria-labelledby="multiplayerTitle">
     <div class="multiplayer-heading">
       <div>
-        <p class="eyebrow">Rough multiplayer prototype</p>
-        <h2 id="multiplayerTitle">Collaborative Graph Session</h2>
+        <p class="eyebrow">MULTIPLAYER PROTOTYPE</p>
+        <h2 id="multiplayerTitle">MOSAIC GAME</h2>
       </div>
       <div class="mp-session-actions">
-        <span id="mpBuildBadge" class="mp-badge">Build proposal-solution-v39</span>
         <span id="mpUserBadge" class="mp-badge">Not signed in</span>
         <button id="mpShowPuzzleButton" type="button" class="secondary" hidden>Show puzzle</button>
         <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
@@ -118,7 +114,7 @@
           <h3>Start a new game</h3>
           <label>
             <span>Title</span>
-            <input name="title" value="New graph session">
+            <input name="title" value="MOSAIC GAME">
           </label>
           <label>
             <span>Game file (SIM ZIP)</span>
@@ -185,77 +181,105 @@
         </div>
 
         <section id="mpSharedGraphPanel" class="mp-panel">
-          <div class="section-heading">
-            <h3>Shared Graph</h3>
-            <div class="mp-shared-graph-actions">
-              <div id="mpSharedGraphZoomControls" class="board-zoom-controls mp-shared-graph-zoom-controls" aria-label="Shared graph zoom controls" hidden>
-                <button id="mpSharedGraphZoomOutButton" class="secondary icon-button" type="button" aria-label="Zoom out shared graph">-</button>
-                <input id="mpSharedGraphZoomSlider" type="range" min="10" max="240" step="any" value="100" aria-label="Shared graph zoom">
-                <span id="mpSharedGraphZoomValue" class="zoom-value">100%</span>
-                <button id="mpSharedGraphZoomInButton" class="secondary icon-button" type="button" aria-label="Zoom in shared graph">+</button>
-                <button id="mpSharedGraphResetZoomButton" class="secondary" type="button">Reset</button>
+          <div id="mpSharedPuzzleLayout" class="puzzle-layout mp-shared-puzzle-layout">
+            <aside id="mpSharedPuzzleEventPanel" class="puzzle-side-column puzzle-event-column" aria-labelledby="mpSharedPuzzleEventColumnTitle">
+              <div class="puzzle-side-heading">
+                <h3 id="mpSharedPuzzleEventColumnTitle" class="subhead">Events</h3>
+                <button id="mpToggleSharedPuzzleEventsButton" class="secondary icon-button puzzle-panel-toggle" type="button" aria-controls="mpSharedPuzzleEventColumn" aria-expanded="true" aria-label="Hide events panel" title="Hide events panel">
+                  <span class="puzzle-panel-toggle-icon" aria-hidden="true">&larr;</span>
+                </button>
               </div>
-              <button id="mpResetConstructionButton" type="button" class="secondary mp-reset-construction-button" hidden>Reset construction</button>
-              <button id="mpComparisonToggleButton" type="button" class="secondary" aria-controls="mpComparisonPanel" aria-expanded="false" hidden>Compare</button>
-              <button id="mpHighlightGuideButton" type="button" class="secondary" aria-controls="mpHighlightGuidePanel" aria-expanded="false" hidden>Highlights</button>
-              <span id="mpTurnSummary" class="mp-badge"></span>
-            </div>
-          </div>
-          <div id="mpGraphSurface" class="mp-graph-surface">
-            <div id="mpGraph" class="mp-graph" aria-live="polite"></div>
-            <section id="mpComparisonPanel" class="mp-comparison-panel" aria-labelledby="mpComparisonTitle" hidden></section>
-            <aside id="mpHighlightGuidePanel" class="mp-highlight-guide" aria-labelledby="mpHighlightGuideTitle" hidden>
-              <div class="mp-highlight-guide-heading">
-                <div>
-                  <h4 id="mpHighlightGuideTitle">Highlight guide</h4>
-                  <span>Collaborative Construction</span>
+              <div id="mpSharedPuzzleEventColumn" class="puzzle-column-list"></div>
+            </aside>
+
+            <div class="puzzle-board-area mp-shared-puzzle-board-area">
+              <div class="board-heading">
+                <h3 id="mpSharedPuzzleBoardTitle" class="subhead">Whole Story Puzzle Board</h3>
+                <div class="mp-shared-graph-actions">
+                  <div id="mpSharedGraphZoomControls" class="board-zoom-controls mp-shared-graph-zoom-controls" aria-label="Puzzle board zoom controls" hidden>
+                    <button id="mpSharedGraphZoomOutButton" class="secondary icon-button" type="button" aria-label="Zoom out puzzle board">-</button>
+                    <input id="mpSharedGraphZoomSlider" type="range" min="10" max="240" step="any" value="100" aria-label="Puzzle board zoom">
+                    <span id="mpSharedGraphZoomValue" class="zoom-value">100%</span>
+                    <button id="mpSharedGraphZoomInButton" class="secondary icon-button" type="button" aria-label="Zoom in puzzle board">+</button>
+                    <button id="mpSharedGraphResetZoomButton" class="secondary" type="button">Reset</button>
+                  </div>
+                  <button id="mpResetConstructionButton" type="button" class="secondary mp-reset-construction-button" hidden>Reset construction</button>
+                  <button id="mpComparisonToggleButton" type="button" class="secondary" aria-controls="mpComparisonPanel" aria-expanded="false" hidden>Compare</button>
+                  <button id="mpHighlightGuideButton" type="button" class="secondary" aria-controls="mpHighlightGuidePanel" aria-expanded="false" hidden>Highlights</button>
+                  <span id="mpTurnSummary" class="mp-badge"></span>
                 </div>
-                <button id="mpHighlightGuideCloseButton" type="button" class="secondary">Close</button>
               </div>
-              <div class="mp-highlight-guide-body">
-                <section>
-                  <h5>Node states</h5>
-                  <ul class="mp-highlight-list">
-                    <li>
-                      <span class="mp-highlight-sample owned"></span>
-                      <div>
-                        <strong>Owned node</strong>
-                        <p>Light green fill means the node is assigned to you. Ownership identifies which story pieces are yours, but it does not by itself make a move executable.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <span class="mp-highlight-sample selected"></span>
-                      <div>
-                        <strong>Selected node</strong>
-                        <p>A solid outline appears after you click a node. The panel below the graph then lists current shared edges, proposal edges, and board edges that touch that node.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <span class="mp-highlight-sample actionable"></span>
-                      <div>
-                        <strong>Actionable node</strong>
-                        <p>A green ring means the node is connected to one of your available candidate moves. Candidate moves come from your submitted proposal and, for puzzle games, from your current board.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <span class="mp-highlight-sample dimmed"></span>
-                      <div>
-                        <strong>Dimmed node</strong>
-                        <p>Other nodes fade when the graph has actionable areas. This keeps attention on event clusters where you can probably make the next construction move.</p>
-                      </div>
-                    </li>
-                  </ul>
-                </section>
-                <section>
-                  <h5>What counts as available</h5>
-                  <p>A connection is highlighted only when it has a source, target, and relationship label, both endpoints exist in the shared graph, and that exact labeled edge is not already in the shared graph.</p>
-                  <p>The highlight is a guide, not permission by itself. The Execute button appears only on your turn, and the server checks turn order again before accepting the move.</p>
-                </section>
-                <section>
-                  <h5>After construction</h5>
-                  <p>In Scoring and Discussion, highlights change meaning: focused discussion nodes grow slightly, unrelated nodes and edges fade, correct edges turn green, and incorrect or reversed edges turn red and dashed.</p>
-                </section>
+              <div id="mpGraphSurface" class="mp-graph-surface">
+                <div id="mpGraph" class="mp-graph puzzle-board-viewport" aria-live="polite">
+                  <div id="mpSharedPuzzleBoardStage" class="puzzle-board-stage mp-shared-graph-stage">
+                    <div id="mpSharedPuzzleBoard" class="puzzle-board" aria-live="polite"></div>
+                  </div>
+                </div>
+                <section id="mpComparisonPanel" class="mp-comparison-panel" aria-labelledby="mpComparisonTitle" hidden></section>
+                <aside id="mpHighlightGuidePanel" class="mp-highlight-guide" aria-labelledby="mpHighlightGuideTitle" hidden>
+                  <div class="mp-highlight-guide-heading">
+                    <div>
+                      <h4 id="mpHighlightGuideTitle">Highlight guide</h4>
+                      <span>Collaborative Construction</span>
+                    </div>
+                    <button id="mpHighlightGuideCloseButton" type="button" class="secondary">Close</button>
+                  </div>
+                  <div class="mp-highlight-guide-body">
+                    <section>
+                      <h5>Node states</h5>
+                      <ul class="mp-highlight-list">
+                        <li>
+                          <span class="mp-highlight-sample owned"></span>
+                          <div>
+                            <strong>Owned node</strong>
+                            <p>Light green fill means the node is assigned to you. Ownership identifies which story pieces are yours, but it does not by itself make a move executable.</p>
+                          </div>
+                        </li>
+                        <li>
+                          <span class="mp-highlight-sample selected"></span>
+                          <div>
+                            <strong>Selected node</strong>
+                            <p>A solid outline appears after you click a node. The panel below the graph then lists current shared edges, proposal edges, and board edges that touch that node.</p>
+                          </div>
+                        </li>
+                        <li>
+                          <span class="mp-highlight-sample actionable"></span>
+                          <div>
+                            <strong>Actionable node</strong>
+                            <p>A green ring means the node is connected to one of your available candidate moves. Candidate moves come from your submitted proposal and, for puzzle games, from your current board.</p>
+                          </div>
+                        </li>
+                        <li>
+                          <span class="mp-highlight-sample dimmed"></span>
+                          <div>
+                            <strong>Dimmed node</strong>
+                            <p>Other nodes fade when the graph has actionable areas. This keeps attention on event clusters where you can probably make the next construction move.</p>
+                          </div>
+                        </li>
+                      </ul>
+                    </section>
+                    <section>
+                      <h5>What counts as available</h5>
+                      <p>A connection is highlighted only when it has a source, target, and relationship label, both endpoints exist on the puzzle board, and that exact labeled edge is not already on the puzzle board.</p>
+                      <p>The highlight is a guide, not permission by itself. The Execute button appears only on your turn, and the server checks turn order again before accepting the move.</p>
+                    </section>
+                    <section>
+                      <h5>After construction</h5>
+                      <p>In Scoring and Discussion, highlights change meaning: focused discussion nodes grow slightly, unrelated nodes and edges fade, correct edges turn green, and incorrect or reversed edges turn red and dashed.</p>
+                    </section>
+                  </div>
+                </aside>
               </div>
+            </div>
+
+            <aside id="mpSharedPuzzleArgumentPanel" class="puzzle-side-column puzzle-argument-column" aria-labelledby="mpSharedPuzzleArgumentColumnTitle">
+              <div class="puzzle-side-heading">
+                <h3 id="mpSharedPuzzleArgumentColumnTitle" class="subhead">Arguments</h3>
+                <button id="mpToggleSharedPuzzleArgumentsButton" class="secondary icon-button puzzle-panel-toggle" type="button" aria-controls="mpSharedPuzzleArgumentColumn" aria-expanded="true" aria-label="Hide arguments panel" title="Hide arguments panel">
+                  <span class="puzzle-panel-toggle-icon" aria-hidden="true">&rarr;</span>
+                </button>
+              </div>
+              <div id="mpSharedPuzzleArgumentColumn" class="puzzle-column-list"></div>
             </aside>
           </div>
           <div id="mpNodeDetail" class="mp-node-detail" hidden></div>
@@ -469,7 +493,7 @@
     <button class="argument-piece" type="button"></button>
   </template>
 
-  <script src="./app.js?v=78"></script>
-  <script src="./multiplayer.js?v=78"></script>
+  <script src="./app.js?v=80"></script>
+  <script src="./multiplayer.js?v=80"></script>
 </body>
 </html>

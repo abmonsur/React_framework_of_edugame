@@ -15,6 +15,7 @@ const state = {
   applyingProgress: false,
   puzzleRenderOptions: {
     solutionMode: false,
+    interactionEnabled: true,
   },
   puzzlePanels: {
     eventsCollapsed: false,
@@ -67,6 +68,40 @@ const els = {
   newPuzzleButton: document.querySelector("#newPuzzleButton"),
   template: document.querySelector("#argumentPieceTemplate"),
 };
+
+const defaultPuzzleTargets = {
+  puzzleLayout: els.puzzleLayout,
+  puzzleEventPanel: els.puzzleEventPanel,
+  puzzleArgumentPanel: els.puzzleArgumentPanel,
+  puzzleBoardViewport: els.puzzleBoardViewport,
+  puzzleBoardStage: els.puzzleBoardStage,
+  puzzleBoard: els.puzzleBoard,
+  puzzleEventColumn: els.puzzleEventColumn,
+  puzzleArgumentColumn: els.puzzleArgumentColumn,
+  togglePuzzleEventsButton: els.togglePuzzleEventsButton,
+  togglePuzzleArgumentsButton: els.togglePuzzleArgumentsButton,
+  puzzleZoomSlider: els.puzzleZoomSlider,
+  puzzleZoomValue: els.puzzleZoomValue,
+  zoomOutButton: els.zoomOutButton,
+  zoomInButton: els.zoomInButton,
+  resetZoomButton: els.resetZoomButton,
+  puzzleBoardTitle: els.puzzleBoardTitle,
+};
+
+function resolvePuzzleTarget(target) {
+  if (typeof target === "string") return document.querySelector(target);
+  return target || null;
+}
+
+function setPuzzleRenderTargets(targets = {}) {
+  const source = targets || {};
+  Object.entries(defaultPuzzleTargets).forEach(([key, defaultTarget]) => {
+    const target = Object.prototype.hasOwnProperty.call(source, key)
+      ? resolvePuzzleTarget(source[key])
+      : defaultTarget;
+    els[key] = target || defaultTarget;
+  });
+}
 
 const BOARD_ZOOM_FLOOR = 0.1;
 const BOARD_ZOOM_MAX = 2.4;
@@ -446,17 +481,22 @@ function shuffled(items) {
 }
 
 function renderGame(game, options = {}) {
+  setPuzzleRenderTargets(options.puzzleTargets);
   state.puzzleRenderOptions = {
     solutionMode: Boolean(options.solutionMode),
+    interactionEnabled: options.interactionEnabled !== false && !options.solutionMode,
   };
   state.game = hydrateImageUrls(game);
+  if (Number.isFinite(options.boardZoom)) {
+    state.boardZoom = roundPuzzleZoom(clamp(Number(options.boardZoom), BOARD_ZOOM_FLOOR, BOARD_ZOOM_MAX));
+  }
   setScore(0);
   state.lastScoreResult = null;
   els.newPuzzleButton.textContent = "New Puzzle";
-  els.newPuzzleButton.hidden = state.puzzleRenderOptions.solutionMode;
-  els.checkPuzzleButton.hidden = state.puzzleRenderOptions.solutionMode;
+  els.newPuzzleButton.hidden = !state.puzzleRenderOptions.interactionEnabled;
+  els.checkPuzzleButton.hidden = !state.puzzleRenderOptions.interactionEnabled;
   els.puzzleModeTitle.textContent = state.puzzleRenderOptions.solutionMode
-    ? "Ground truth story graph"
+    ? "puzzle board"
     : "Complete the whole story graph";
   els.puzzleBoardTitle.textContent = state.puzzleRenderOptions.solutionMode
     ? "Teacher Solution Board"
@@ -478,6 +518,10 @@ function renderGame(game, options = {}) {
       ? `Showing teacher solution from ${state.game.events.length} imported event(s).`
       : `Loaded ${state.game.events.length} events and ${state.game.scenes.length} scenes.`,
   );
+}
+
+function puzzleIsInteractive() {
+  return Boolean(!state.puzzleRenderOptions.solutionMode && state.puzzleRenderOptions.interactionEnabled);
 }
 
 function chooseMissingArguments() {
@@ -552,6 +596,9 @@ function renderPuzzle() {
   els.puzzleBoard.className = state.puzzleRenderOptions.solutionMode
     ? "puzzle-board argument-graph story-argument-graph solution-argument-graph solution-board"
     : "puzzle-board argument-graph story-argument-graph";
+  els.puzzleBoard.classList.toggle("puzzle-board-readonly", !puzzleIsInteractive());
+  els.puzzleLayout?.classList.toggle("puzzle-readonly", !puzzleIsInteractive());
+  els.puzzleBoardViewport?.classList.toggle("puzzle-board-readonly", !puzzleIsInteractive());
   renderOptions();
   renderStoryPuzzleBoard();
   applyPuzzleBoardZoom();
@@ -559,7 +606,7 @@ function renderPuzzle() {
   state.activeDrag = null;
   state.activeEventDrag = null;
   state.activeBoardPan = null;
-  if (!state.puzzleRenderOptions.solutionMode) {
+  if (puzzleIsInteractive()) {
     enablePuzzlePieceMovement();
   }
   requestAnimationFrame(updateAllArgumentGraphs);
@@ -757,7 +804,7 @@ function cleanupBoardPan(pointerId) {
 
 function isBoardPanStartTarget(target) {
   if (!(target instanceof Element)) return false;
-  if (!target.closest("#puzzleBoardViewport")) return false;
+  if (!els.puzzleBoardViewport?.contains(target)) return false;
   if (target.closest([
     "a",
     "button",
@@ -833,7 +880,7 @@ function createPuzzleEventColumnCard(event) {
   const card = document.createElement("article");
   card.className = "puzzle-event-card";
   card.dataset.eventId = event.id;
-  if (!state.puzzleRenderOptions.solutionMode) {
+  if (puzzleIsInteractive()) {
     card.tabIndex = 0;
     card.setAttribute("role", "button");
     card.setAttribute("aria-label", `Place event ${event.trigger || "Not specified"} on the puzzle board`);
@@ -916,6 +963,7 @@ function createEventPuzzleCard(event, hideMissing = true, showDescription = fals
 
 function createStoryEventCluster(event, graph) {
   const solutionMode = state.puzzleRenderOptions.solutionMode;
+  const interactive = puzzleIsInteractive();
   const scene = sceneForEvent(event);
   const cluster = document.createElement("div");
   cluster.className = "event-graph-cluster";
@@ -937,7 +985,7 @@ function createStoryEventCluster(event, graph) {
   const actionNode = document.createElement("div");
   actionNode.className = solutionMode
     ? "argument-node action-node event-action-node"
-    : "argument-node action-node event-action-node movable-image-node";
+    : `argument-node action-node event-action-node ${interactive ? "movable-image-node" : ""}`;
   actionNode.innerHTML = `
     <span class="piece-number">Scene ${event.scene_index + 1} / Event ${event.order + 1}</span>
     <span class="argument-node-role">Action</span>
@@ -958,7 +1006,7 @@ function createStoryEventCluster(event, graph) {
       edgeLabel.dataset.edgeId = arg.id;
       edgeLabel.dataset.eventId = event.id;
       edgeLabel.textContent = relationLabel(arg.role);
-      if (!solutionMode) {
+      if (interactive) {
         edgeLabel.tabIndex = 0;
         edgeLabel.setAttribute("role", "button");
         edgeLabel.setAttribute("aria-label", `Drag ${arg.label} relation to a puzzle piece`);
@@ -972,6 +1020,7 @@ function createStoryEventCluster(event, graph) {
       disconnectButton.dataset.eventId = event.id;
       disconnectButton.setAttribute("aria-label", `Disconnect ${arg.label}`);
       disconnectButton.addEventListener("click", () => {
+        if (!puzzleIsInteractive()) return;
         const slot = node.querySelector(".dropzone");
         if (!slot) return;
         clearSlotConnection(slot);
@@ -990,7 +1039,7 @@ function createStoryEventCluster(event, graph) {
       branch.append(node);
       cluster.append(branch);
       graph.append(edgeLabel);
-      if (!solutionMode) graph.append(disconnectButton);
+      if (interactive) graph.append(disconnectButton);
     });
 
   return cluster;
@@ -1299,7 +1348,7 @@ function pointRect(point) {
 }
 
 function argumentGraphScale(graph) {
-  return graph.closest("#puzzleBoard") ? state.boardZoom : 1;
+  return graph === els.puzzleBoard || graph.closest(".puzzle-board") === els.puzzleBoard ? state.boardZoom : 1;
 }
 
 function relativeRect(element, parentRect, scale = 1) {
@@ -1575,6 +1624,7 @@ function createArgumentPiece(arg, showLabel = true) {
     <strong>${escapeHtml(arg.value)}</strong>
   `;
   node.setAttribute("aria-pressed", "false");
+  node.disabled = !puzzleIsInteractive();
   return node;
 }
 
@@ -1617,9 +1667,11 @@ function alphaCompare(a, b) {
 }
 
 function enablePuzzlePieceMovement() {
-  document.querySelectorAll(".argument-piece").forEach(enableArgumentPiece);
-  document.querySelectorAll(".puzzle-event-card").forEach(enablePuzzleEventCard);
-  document.querySelectorAll(".story-argument-graph .event-graph-cluster").forEach(enableStoryEventClusterInteractions);
+  const scope = els.puzzleLayout || document;
+  scope.querySelectorAll(".argument-piece").forEach(enableArgumentPiece);
+  scope.querySelectorAll(".puzzle-event-card").forEach(enablePuzzleEventCard);
+  els.puzzleBoard?.querySelectorAll(".story-argument-graph .event-graph-cluster")
+    .forEach(enableStoryEventClusterInteractions);
 }
 
 function enableArgumentPiece(piece) {
@@ -1742,6 +1794,7 @@ function syncClusterArgumentTargets(cluster) {
 }
 
 function startConnectorDrag(event, argumentId) {
+  if (!puzzleIsInteractive()) return;
   if (event.button !== undefined && event.button !== 0) return;
   event.preventDefault();
 
@@ -1875,12 +1928,15 @@ function connectedSlotsForPiece(piece) {
 }
 
 function allPuzzlePieces() {
-  return Array.from(document.querySelectorAll("#puzzleBoard .argument-piece, #puzzleArgumentColumn .argument-piece"));
+  return [
+    ...Array.from(els.puzzleBoard?.querySelectorAll(".argument-piece") || []),
+    ...Array.from(els.puzzleArgumentColumn?.querySelectorAll(".argument-piece") || []),
+  ];
 }
 
 function startEventMove(event, card) {
   if (event.button !== undefined && event.button !== 0) return;
-  if (state.puzzleRenderOptions.solutionMode) return;
+  if (!puzzleIsInteractive()) return;
   event.preventDefault();
 
   const originParent = card.parentElement;
@@ -2028,6 +2084,7 @@ function cleanupActiveEventMove() {
 
 function startPieceMove(event, piece) {
   if (event.button !== undefined && event.button !== 0) return;
+  if (!puzzleIsInteractive()) return;
   event.preventDefault();
 
   const originParent = piece.parentElement;
@@ -2136,6 +2193,7 @@ function placePieceInSlot(piece, slot) {
   slot.classList.remove("correct", "incorrect");
   clearSlotScore(slot);
   syncClusterArgumentTargets(slot.closest(".event-graph-cluster"));
+  notifyPuzzleProgressChanged();
 }
 
 function clearPieceBoardPosition(piece) {
@@ -2245,6 +2303,7 @@ function pointInRect(x, y, rect) {
 }
 
 function moveFocusedPieceToSlot(slot) {
+  if (!puzzleIsInteractive()) return;
   const piece = document.activeElement?.classList.contains("argument-piece") ? document.activeElement : null;
   if (!piece) {
     slot.classList.add("needs-selection");
@@ -3081,6 +3140,9 @@ if (window.ResizeObserver && els.puzzleBoardViewport) {
 window.renderGame = renderGame;
 window.setSetupCollapsed = setSetupCollapsed;
 window.setOptionsCollapsed = setOptionsCollapsed;
+window.setPuzzleSidePanelCollapsed = setPuzzleSidePanelCollapsed;
+window.setPuzzleBoardZoom = setPuzzleBoardZoom;
+window.getPuzzleBoardZoom = () => state.boardZoom;
 window.syncPuzzleBoardLayout = syncPuzzleBoardLayout;
 window.buildPuzzleProposalFromBoard = buildPuzzleProposalFromBoard;
 window.exportPuzzleProgress = exportPuzzleProgress;

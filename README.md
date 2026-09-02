@@ -1,6 +1,6 @@
-# SIM Story Puzzle
+# MOSAIC GAME
 
-SIM Story Puzzle is a classroom multiplayer graph game. A teacher imports a SIM
+MOSAIC GAME is a classroom multiplayer graph game. A teacher imports a SIM
 story ZIP, students turn the story into event-argument graph proposals, and the
 class collaborates to build, score, discuss, and correct a shared graph.
 

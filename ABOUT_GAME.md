@@ -1,4 +1,4 @@
-# About the Game
+# About MOSAIC GAME
 
 This project has two experiences on the page:
 

@@ -2161,6 +2161,22 @@ h2 {
   --puzzle-arguments-column: var(--puzzle-collapsed-column);
 }
 
+.mp-shared-puzzle-layout:not(.mp-shared-puzzle-live) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mp-shared-puzzle-layout:not(.mp-shared-puzzle-live) > .puzzle-side-column {
+  display: none;
+}
+
+.mp-shared-puzzle-layout .puzzle-side-column {
+  max-height: calc(min(960px, 86vh) + 48px);
+}
+
+.mp-shared-puzzle-layout .puzzle-column-list {
+  max-height: min(960px, 86vh);
+}
+
 .puzzle-board-area {
   min-width: 0;
 }
@@ -2258,6 +2274,19 @@ h2 {
   box-shadow: 0 8px 20px rgba(24, 32, 42, 0.08);
 }
 
+.puzzle-readonly .puzzle-event-card,
+.puzzle-readonly .argument-piece,
+.puzzle-readonly .argument-edge-label,
+.puzzle-readonly .argument-edge-line,
+.puzzle-readonly .disconnect-connection-button,
+.puzzle-board-readonly .argument-piece,
+.puzzle-board-readonly .argument-edge-label,
+.puzzle-board-readonly .argument-edge-line,
+.puzzle-board-readonly .disconnect-connection-button {
+  cursor: default;
+  pointer-events: none;
+}
+
 .puzzle-event-card.moving {
   cursor: grabbing;
   box-shadow: 0 18px 36px rgba(24, 32, 42, 0.24);
@@ -2315,6 +2344,7 @@ h2 {
 
 .board-heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
@@ -2323,6 +2353,8 @@ h2 {
 
 .board-heading .subhead {
   margin-bottom: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .puzzle-actions {
@@ -2741,23 +2773,43 @@ h2 {
   box-shadow: 0 8px 20px rgba(24, 32, 42, 0.08);
 }
 
+.mp-shared-puzzle-event-grid {
+  width: min(100%, 980px);
+  padding: 28px;
+  gap: 28px;
+}
+
+.mp-shared-puzzle-cluster {
+  width: min(100%, 920px);
+  min-height: 330px;
+  padding: 28px 20px 20px;
+}
+
 .mp-puzzle-graph-canvas .mp-node {
-  position: absolute;
+  position: relative;
   z-index: 2;
-  width: 170px;
-  min-height: 86px;
+  width: 100%;
+  min-height: 78px;
   text-align: left;
-  transform: translate(-50%, -50%);
+  transform: none;
 }
 
 .mp-puzzle-graph-canvas .mp-node.event-action-node {
-  width: 180px;
-  min-height: 176px;
+  width: 100%;
+  min-height: 150px;
   text-align: center;
 }
 
 .mp-puzzle-graph-canvas .mp-node .event-action-art {
   max-width: 132px;
+}
+
+.mp-shared-puzzle-loose-node-list {
+  display: grid;
+  width: min(100%, 980px);
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  padding: 0 28px 28px;
 }
 
 .puzzle-board-viewport .argument-node:not(.movable-image-node):not(.argument-piece) {
@@ -3246,6 +3298,19 @@ body.mp-teacher .puzzle-board-viewport {
   min-height: min(760px, 84vh);
 }
 
+body.mp-teacher.mp-collaborative-puzzle .puzzle-layout {
+  grid-template-columns: var(--puzzle-events-column) minmax(0, 1fr) var(--puzzle-arguments-column);
+}
+
+body.mp-teacher.mp-collaborative-puzzle .puzzle-side-column {
+  display: grid;
+}
+
+body.mp-teacher.mp-collaborative-puzzle .puzzle-board-viewport {
+  height: min(960px, 86vh);
+  min-height: min(700px, 82vh);
+}
+
 /* During live play the Review tab is an answer key and Check/New Puzzle leak or
    reshuffle the truth — students get them back only at Final Results. */
 body.mp-in-game:not(.mp-teacher):not(.mp-phase-final) .mode-tabs,
@@ -3347,6 +3412,10 @@ body.mp-in-game:not(.mp-teacher):not(.mp-phase-final) #newPuzzleButton {
   transition: opacity 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
+.mp-puzzle-graph-canvas .mp-node.discussion-focused {
+  transform: scale(1.06);
+}
+
 .mp-node-detail {
   display: grid;
   gap: 12px;
@@ -3443,6 +3512,14 @@ body.mp-chat-docked #mpChatPanel .mp-chat-log {
 /* Keep page content clear of the dock, and move the toast beside it. */
 body.mp-chat-docked {
   padding-right: 372px;
+}
+
+body.mp-chat-docked.mp-has-puzzle .board-banner {
+  width: min(1440px, calc(100vw - clamp(36px, 8vw, 96px)));
+}
+
+body.mp-chat-docked.mp-has-puzzle .app-shell {
+  width: min(1680px, 100vw);
 }
 
 body.mp-chat-docked .mp-toast {

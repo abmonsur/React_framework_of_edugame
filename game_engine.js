@@ -255,7 +255,7 @@ function createGame(store, teacherId, input = {}) {
 
   const game = {
     id: createId(store, "game", "g"),
-    title: String(input.title || "Untitled graph game").trim() || "Untitled graph game",
+    title: String(input.title || "MOSAIC GAME").trim() || "MOSAIC GAME",
     joinCode: generateJoinCode(store),
     teacherId,
     phase: PHASES.SETUP,
@@ -283,6 +283,7 @@ function createGame(store, teacherId, input = {}) {
     discussion: emptyDiscussion(),
     puzzleData: null,
     puzzleProgress: {},
+    collaborativePuzzleProgress: null,
     finalResults: null,
     participation: {},
   };
@@ -295,6 +296,7 @@ function requireGame(store, gameId) {
   if (!game) fail(404, "Game not found.");
   if (!game.participation) game.participation = {};
   if (!game.puzzleProgress || typeof game.puzzleProgress !== "object") game.puzzleProgress = {};
+  if (!("collaborativePuzzleProgress" in game)) game.collaborativePuzzleProgress = null;
   if (!Array.isArray(game.players)) game.players = [];
   if (!Array.isArray(game.sourceTexts)) game.sourceTexts = [];
   if (!Array.isArray(game.nodes)) game.nodes = [];
@@ -606,6 +608,7 @@ function importGameData(store, gameId, teacherId, input = {}) {
   game.discussion = emptyDiscussion();
   game.finalResults = null;
   game.puzzleProgress = {};
+  game.collaborativePuzzleProgress = null;
   game.puzzleData = {
     title,
     story,
@@ -621,7 +624,7 @@ function importGameData(store, gameId, teacherId, input = {}) {
   if (sourceBody) {
     game.sourceTexts.push({
       id: createId(store, "text", "txt-"),
-      title: "Imported source story",
+      title: "source text",
       body: sourceBody,
       assignedUserIds: studentIds.slice(),
       assignToAllStudents: true,
@@ -789,6 +792,7 @@ function getGameView(store, gameId, userId) {
     finalResults: game.finalResults,
     puzzleData: game.puzzleData,
     puzzleProgress: game.puzzleProgress?.[user.id] || null,
+    collaborativePuzzleProgress: collaborativePuzzleProgressFromSharedEdges(game, game.collaborativePuzzleProgress),
     puzzleProgressByUser: isTeacher ? game.puzzleProgress : undefined,
     participation: game.participation,
   });
@@ -825,6 +829,95 @@ function normalizePuzzleProgress(input = {}) {
   };
 }
 
+function importedRoleForRelationLabel(label) {
+  const normalized = String(label || "").trim();
+  return ["agent", "patient", "location", "time"]
+    .find((role) => importedRelationLabel(role) === normalized) || "";
+}
+
+function puzzleEventIdForActionNode(nodeId) {
+  const id = String(nodeId || "").trim();
+  return id.endsWith(":action") ? id.slice(0, -":action".length) : "";
+}
+
+function edgeFromPuzzleProgressSlot(slot) {
+  const slotId = String(slot?.slotId || "").trim();
+  const pieceId = String(slot?.pieceId || "").trim();
+  const divider = slotId.lastIndexOf(":");
+  if (divider < 0 || !pieceId) return null;
+  const eventId = slotId.slice(0, divider);
+  const role = slotId.slice(divider + 1);
+  const label = importedRelationLabel(role);
+  if (!eventId || !label) return null;
+  return {
+    source: `${eventId}:action`,
+    target: pieceId,
+    label,
+  };
+}
+
+function edgeIdentity(edge) {
+  return [edge?.source, edge?.target, edge?.label]
+    .map((value) => String(value || "").trim())
+    .join("\u0000");
+}
+
+function defaultCollaborativeEventPosition(index) {
+  return {
+    left: "28px",
+    top: `${28 + index * 446}px`,
+  };
+}
+
+function collaborativePuzzleProgressFromSharedEdges(game, seedProgress = null) {
+  if (!game.puzzleData?.events?.length) return null;
+  const normalizedSeed = seedProgress ? normalizePuzzleProgress(seedProgress) : { placedEvents: [], slots: [], loosePieces: [] };
+  const sharedEdgeKeys = new Set((game.sharedEdges || []).map(edgeIdentity));
+  const knownNodeIds = new Set((game.nodes || []).map((node) => node.id));
+  const slotById = new Map();
+  const eventIds = new Set();
+
+  (normalizedSeed.slots || []).forEach((slot) => {
+    const edge = edgeFromPuzzleProgressSlot(slot);
+    if (!edge || !sharedEdgeKeys.has(edgeIdentity(edge))) return;
+    if (!knownNodeIds.has(edge.source) || !knownNodeIds.has(edge.target)) return;
+    slotById.set(slot.slotId, slot);
+    const eventId = puzzleEventIdForActionNode(edge.source);
+    if (eventId) eventIds.add(eventId);
+  });
+
+  (game.sharedEdges || []).forEach((edge) => {
+    const eventId = puzzleEventIdForActionNode(edge.source);
+    const role = importedRoleForRelationLabel(edge.label);
+    if (!eventId || !role || !knownNodeIds.has(edge.target)) return;
+    const slotId = `${eventId}:${role}`;
+    if (!knownNodeIds.has(slotId)) return;
+    if (!slotById.has(slotId)) slotById.set(slotId, { slotId, pieceId: String(edge.target) });
+    eventIds.add(eventId);
+  });
+
+  const placedById = new Map();
+  (normalizedSeed.placedEvents || []).forEach((event) => {
+    if (!event.eventId) return;
+    placedById.set(event.eventId, event);
+  });
+  [...eventIds].forEach((eventId) => {
+    if (placedById.has(eventId)) return;
+    placedById.set(eventId, {
+      eventId,
+      ...defaultCollaborativeEventPosition(placedById.size),
+    });
+  });
+
+  return {
+    version: 2,
+    placedEvents: [...placedById.values()],
+    slots: [...slotById.values()],
+    loosePieces: normalizedSeed.loosePieces || [],
+    savedAt: nowIso(),
+  };
+}
+
 function savePuzzleProgress(store, gameId, userId, input = {}) {
   const game = requireGame(store, gameId);
   ensureGameAccess(store, game, userId);
@@ -838,6 +931,18 @@ function getPuzzleProgress(store, gameId, userId) {
   const game = requireGame(store, gameId);
   ensureGameAccess(store, game, userId);
   return deepClone(game.puzzleProgress?.[userId] || null);
+}
+
+function saveCollaborativePuzzleProgress(store, gameId, userId, input = {}) {
+  const game = requireGame(store, gameId);
+  const user = ensureGameAccess(store, game, userId);
+  if (user.role !== "student") fail(403, "Only students update the collaborative puzzle board.");
+  if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Collaborative board edits are only open during Collaborative Construction.");
+  if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
+  if (!game.puzzleData?.events?.length) fail(409, "This game does not have an imported puzzle.");
+
+  game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, input);
+  return deepClone(game.collaborativePuzzleProgress);
 }
 
 function involvedNodeIdsForChange(game, change) {
@@ -1047,6 +1152,9 @@ function executeProposal(store, gameId, userId, proposalId) {
   if (proposal.status !== "submitted") fail(409, "That proposal has already been executed or closed.");
 
   applyGraphChange(game, proposal.change);
+  if (game.puzzleData?.events?.length) {
+    game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, game.collaborativePuzzleProgress);
+  }
   proposal.status = "executed";
   proposal.executedAt = nowIso();
   ensureParticipation(game, userId).proposalsExecuted += 1;
@@ -1090,14 +1198,30 @@ function executeNodeMove(store, gameId, userId, input = {}) {
     if (!fromOwnProposal) fail(403, "That connection is not part of one of your proposals.");
   }
 
-  const existing = game.sharedEdges.find((edge) => edge.source === source && edge.target === target);
-  if (existing && String(existing.label || "") === label) {
+  const exact = game.sharedEdges.find((edge) => (
+    edge.source === source && edge.target === target && String(edge.label || "") === label
+  ));
+  if (exact) {
     fail(409, "That connection is already in the shared graph.");
   }
+  const existing = game.sharedEdges.find((edge) => edge.source === source && edge.target === target)
+    || (
+      origin === "board" && game.puzzleData?.events?.length
+        ? game.sharedEdges.find((edge) => edge.source === source && String(edge.label || "") === label)
+        : null
+    );
   if (existing) {
+    existing.source = source;
+    existing.target = target;
     existing.label = label;
   } else {
     game.sharedEdges.push({ id: createId(store, "edge", "e"), source, target, label });
+  }
+  if (game.puzzleData?.events?.length) {
+    game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(
+      game,
+      input.puzzleProgress || game.collaborativePuzzleProgress,
+    );
   }
 
   ensureParticipation(game, userId).proposalsExecuted += 1;
@@ -1112,6 +1236,7 @@ function resetCollaborativeConstruction(store, gameId, teacherId) {
   if (!game.players.length) fail(409, "Add at least one student before collaborative construction.");
 
   game.sharedEdges = deepClone(game.startingEdges);
+  game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, null);
   game.proposals.forEach((proposal) => {
     if (proposal.status === "executed") proposal.status = "submitted";
     delete proposal.executedAt;
@@ -1443,6 +1568,7 @@ function setGamePhase(store, gameId, teacherId, phase) {
 
   if (phase === PHASES.COLLABORATIVE) {
     if (!game.players.length) fail(409, "Add at least one student before collaborative construction.");
+    game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, null);
     initRoundRobin(game, phase);
   }
 
@@ -1830,6 +1956,7 @@ module.exports = {
   removePlayer,
   resetCollaborativeConstruction,
   resetUserPassword,
+  saveCollaborativePuzzleProgress,
   savePuzzleProgress,
   scoreProposal,
   scoreGraph,
