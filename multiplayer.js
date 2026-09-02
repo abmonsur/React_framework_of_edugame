@@ -27,6 +27,11 @@
   const PHASE_ORDER = Object.keys(PHASE_LABELS);
   const COMPARISON_LENSES = [
     {
+      id: "submissions",
+      label: "All submissions",
+      description: "Overlays every student submission on one board.",
+    },
+    {
       id: "graph",
       label: "Graph lens",
       description: "Displays the concepts, relationships, and model structure across alternatives.",
@@ -41,6 +46,16 @@
       label: "Prediction lens",
       description: "Exposes differences in what competing models predict under a new condition or scenario.",
     },
+  ];
+  const SUBMISSION_COMPARISON_COLORS = [
+    "#0b6b57",
+    "#b7791f",
+    "#2563eb",
+    "#c026d3",
+    "#dc2626",
+    "#0f766e",
+    "#7c3aed",
+    "#4d7c0f",
   ];
   const PREDICTION_MAX_DEPTH = 3;
 
@@ -60,6 +75,7 @@
     activeComparisonLens: "graph",
     comparisonScenarioNodeId: "",
     comparisonOverlayOpen: false,
+    comparisonHost: "graph",
     highlightGuideOpen: false,
     collaborativeMovePending: false,
     collaborativePuzzleSaveTimer: null,
@@ -105,6 +121,7 @@
     gameTitle: document.querySelector("#mpGameTitle"),
     joinCode: document.querySelector("#mpJoinCode"),
     phaseProgress: document.querySelector("#mpPhaseProgress"),
+    phaseControlRow: document.querySelector("#mpPhaseControlRow"),
     nextPhaseButton: document.querySelector("#mpNextPhaseButton"),
     prevPhaseButton: document.querySelector("#mpPrevPhaseButton"),
     playerList: document.querySelector("#mpPlayerList"),
@@ -115,6 +132,8 @@
     nodeDetail: document.querySelector("#mpNodeDetail"),
     proposalsPanel: document.querySelector("#mpProposalsPanel"),
     proposalsTitle: document.querySelector("#mpProposalsTitle"),
+    proposalComparisonToggleButton: document.querySelector("#mpProposalComparisonToggleButton"),
+    proposalComparisonPanel: document.querySelector("#mpProposalComparisonPanel"),
     belowBoard: document.querySelector("#mpBelowBoard"),
     sharedPuzzleLayout: document.querySelector("#mpSharedPuzzleLayout"),
     sharedPuzzleEventPanel: document.querySelector("#mpSharedPuzzleEventPanel"),
@@ -263,7 +282,7 @@
   }
 
   function escapeHtml(value) {
-    return String(value || "").replace(/[&<>"']/g, (char) => ({
+    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;",
       "<": "&lt;",
       ">": "&gt;",
@@ -378,6 +397,25 @@
 
   function userName(userId) {
     return state.game?.players.find((user) => user.id === userId)?.username || userId;
+  }
+
+  function studentPlayers() {
+    return (state.game?.players || []).filter((user) => user.role === "student");
+  }
+
+  function playerColor(playerId, fallbackIndex = 0) {
+    const index = studentPlayers().findIndex((user) => user.id === playerId);
+    const colorIndex = index >= 0 ? index : fallbackColorIndex(playerId || fallbackIndex);
+    return SUBMISSION_COMPARISON_COLORS[colorIndex % SUBMISSION_COMPARISON_COLORS.length];
+  }
+
+  function fallbackColorIndex(value) {
+    const text = String(value || "");
+    let hash = 0;
+    for (let index = 0; index < text.length; index += 1) {
+      hash = ((hash << 5) - hash + text.charCodeAt(index)) | 0;
+    }
+    return Math.abs(hash);
   }
 
   function nodeLabel(nodeId) {
@@ -2703,6 +2741,7 @@
       state.comparisonLeftId = "";
       state.comparisonRightId = "";
       state.comparisonOverlayOpen = false;
+      state.comparisonHost = "graph";
       state.renderedPuzzleKey = "";
       state.pendingPuzzleProgress = null;
       if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
@@ -2731,10 +2770,10 @@
       target?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     els.comparisonToggleButton?.addEventListener("click", () => {
-      state.comparisonOverlayOpen = !state.comparisonOverlayOpen;
-      if (state.comparisonOverlayOpen) state.highlightGuideOpen = false;
-      syncHighlightGuide();
-      renderComparisonView(state.game?.proposals || []);
+      toggleComparisonHost("graph", preferredPuzzleComparisonLens());
+    });
+    els.proposalComparisonToggleButton?.addEventListener("click", () => {
+      toggleComparisonHost("proposals", "submissions");
     });
     els.highlightGuideButton?.addEventListener("click", () => {
       setHighlightGuideOpen(!state.highlightGuideOpen);
@@ -2742,6 +2781,23 @@
     els.highlightGuideCloseButton?.addEventListener("click", () => {
       setHighlightGuideOpen(false);
     });
+
+    function toggleComparisonHost(host, preferredLens = "") {
+      const closing = state.comparisonOverlayOpen && state.comparisonHost === host;
+      state.comparisonHost = host;
+      state.comparisonOverlayOpen = !closing;
+      if (preferredLens && state.comparisonOverlayOpen) state.activeComparisonLens = preferredLens;
+      if (state.comparisonOverlayOpen) state.highlightGuideOpen = false;
+      syncHighlightGuide();
+      renderComparisonView(state.game?.proposals || []);
+    }
+
+    function preferredPuzzleComparisonLens() {
+      if (!state.game?.puzzleData?.events?.length) return "";
+      const alternatives = comparisonAlternatives(state.game?.proposals || []);
+      const submissionCount = latestSubmissionAlternatives(alternatives.filter((alternative) => alternative.type === "proposal")).length;
+      return submissionCount >= 2 ? "submissions" : "";
+    }
 
     els.createGameForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -3204,6 +3260,7 @@
       state.comparisonLeftId = "";
       state.comparisonRightId = "";
       state.comparisonOverlayOpen = false;
+      state.comparisonHost = "graph";
     }
     state.game = game;
     state.selectedGameId = game.id;
@@ -3223,6 +3280,7 @@
     state.comparisonLeftId = "";
     state.comparisonRightId = "";
     state.comparisonOverlayOpen = false;
+    state.comparisonHost = "graph";
     state.renderedPuzzleKey = "";
     state.pendingPuzzleProgress = null;
     if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
@@ -3247,6 +3305,7 @@
     state.comparisonLeftId = "";
     state.comparisonRightId = "";
     state.comparisonOverlayOpen = false;
+    state.comparisonHost = "graph";
     state.renderedPuzzleKey = "";
     state.pendingCollaborativePuzzleProgress = null;
     if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
@@ -3363,6 +3422,7 @@
     }
     if (!state.game) {
       els.workspace.hidden = true;
+      if (els.phaseControlRow) els.phaseControlRow.hidden = true;
       document.body.classList.remove("mp-chat-docked");
       document.body.classList.remove("mp-chat-collapsed");
       document.body.classList.remove("mp-collaborative-puzzle");
@@ -3380,6 +3440,7 @@
     const phaseIndex = PHASE_ORDER.indexOf(state.game.phase);
     const nextPhase = PHASE_ORDER[phaseIndex + 1];
     const prevPhase = phaseIndex > 0 ? PHASE_ORDER[phaseIndex - 1] : null;
+    if (els.phaseControlRow) els.phaseControlRow.hidden = !roleIsTeacher() || !(prevPhase || nextPhase);
     els.nextPhaseButton.hidden = !roleIsTeacher() || !nextPhase;
     if (nextPhase) {
       els.nextPhaseButton.textContent = `Next phase: ${phaseLabel(nextPhase)} →`;
@@ -3753,6 +3814,11 @@
     state.game.players.forEach((user) => {
       const chip = document.createElement("span");
       chip.className = "mp-chip mp-player-chip";
+      chip.style.setProperty("--player-color", playerColor(user.id));
+
+      const marker = document.createElement("span");
+      marker.className = "mp-player-color-dot";
+      marker.setAttribute("aria-hidden", "true");
 
       const name = document.createElement("span");
       name.textContent = user.username;
@@ -3760,7 +3826,7 @@
       const role = document.createElement("small");
       role.textContent = user.role;
 
-      chip.append(name, role);
+      chip.append(marker, name, role);
       if (roleIsTeacher() && user.role === "student") {
         const button = document.createElement("button");
         button.type = "button";
@@ -4013,32 +4079,61 @@
   }
 
   function renderComparisonView(visibleProposals = state.game?.proposals || []) {
-    if (!els.comparisonPanel) return;
+    if (!els.comparisonPanel && !els.proposalComparisonPanel) return;
     const alternatives = comparisonAlternatives(visibleProposals);
+    const proposalAlternatives = latestSubmissionAlternatives(alternatives.filter((alternative) => alternative.type === "proposal"));
     const sharedGraphVisible = Boolean(state.game && !["setup", "initial_proposals"].includes(state.game.phase));
-    const show = Boolean(sharedGraphVisible && alternatives.length >= 2);
-    if (els.comparisonToggleButton) {
-      els.comparisonToggleButton.hidden = !show;
-      els.comparisonToggleButton.textContent = state.comparisonOverlayOpen ? "Close comparison" : "Compare";
-      els.comparisonToggleButton.setAttribute("aria-expanded", String(Boolean(show && state.comparisonOverlayOpen)));
-    }
-    els.sharedGraphPanel?.classList.toggle("with-comparison-overlay", show && state.comparisonOverlayOpen);
-    els.comparisonPanel.innerHTML = "";
-    if (!show) {
-      state.comparisonOverlayOpen = false;
-      els.comparisonPanel.hidden = true;
-      return;
-    }
-    if (!state.comparisonOverlayOpen) {
-      els.comparisonPanel.hidden = true;
-      return;
-    }
-    els.comparisonPanel.hidden = false;
+    const graphShow = Boolean(sharedGraphVisible && alternatives.length >= 2);
+    const proposalShow = Boolean(roleIsTeacher() && proposalAlternatives.length >= 2);
+    const anyShow = graphShow || proposalShow;
+    if (state.comparisonHost === "proposals" && !proposalShow && graphShow) state.comparisonHost = "graph";
+    if (state.comparisonHost === "graph" && !graphShow && proposalShow) state.comparisonHost = "proposals";
+    const graphOpen = Boolean(anyShow && graphShow && state.comparisonOverlayOpen && state.comparisonHost === "graph");
+    const proposalOpen = Boolean(anyShow && proposalShow && state.comparisonOverlayOpen && state.comparisonHost === "proposals");
 
-    syncComparisonSelection(alternatives);
-    const { left, right } = selectedComparisonAlternatives(alternatives);
-    state.comparisonLeftId = left.id;
-    state.comparisonRightId = right.id;
+    if (els.comparisonToggleButton) {
+      els.comparisonToggleButton.hidden = !graphShow;
+      els.comparisonToggleButton.textContent = graphOpen ? "Close comparison" : "Compare";
+      els.comparisonToggleButton.setAttribute("aria-expanded", String(graphOpen));
+    }
+    if (els.proposalComparisonToggleButton) {
+      els.proposalComparisonToggleButton.hidden = !proposalShow;
+      els.proposalComparisonToggleButton.textContent = proposalOpen ? "Close comparison" : "Compare submissions";
+      els.proposalComparisonToggleButton.setAttribute("aria-expanded", String(proposalOpen));
+    }
+    els.sharedGraphPanel?.classList.toggle("with-comparison-overlay", graphOpen);
+    [els.comparisonPanel, els.proposalComparisonPanel].forEach((panel) => {
+      if (!panel) return;
+      panel.innerHTML = "";
+      panel.classList.remove("mp-comparison-puzzle-modal");
+      panel.hidden = true;
+    });
+
+    if (!anyShow) {
+      state.comparisonOverlayOpen = false;
+      return;
+    }
+
+    if (state.activeComparisonLens === "submissions" && proposalAlternatives.length < 2) {
+      state.activeComparisonLens = "graph";
+    }
+
+    const panel = state.comparisonHost === "proposals" ? els.proposalComparisonPanel : els.comparisonPanel;
+    const panelOpen = state.comparisonHost === "proposals" ? proposalOpen : graphOpen;
+    if (!state.comparisonOverlayOpen || !panelOpen || !panel) {
+      return;
+    }
+    panel.classList.toggle("mp-comparison-puzzle-modal", state.activeComparisonLens === "submissions");
+    panel.hidden = false;
+
+    let left = null;
+    let right = null;
+    if (state.activeComparisonLens !== "submissions") {
+      syncComparisonSelection(alternatives);
+      ({ left, right } = selectedComparisonAlternatives(alternatives));
+      state.comparisonLeftId = left.id;
+      state.comparisonRightId = right.id;
+    }
 
     const heading = document.createElement("div");
     heading.className = "mp-comparison-heading";
@@ -4082,18 +4177,26 @@
     headingActions.append(lensTabs, closeButton);
     heading.append(headingActions);
 
+    const body = document.createElement("div");
+    body.className = "mp-comparison-body";
+
+    if (state.activeComparisonLens === "submissions") {
+      body.classList.add("single-board");
+      body.append(createAllSubmissionsComparisonPreview(proposalAlternatives));
+      panel.append(heading, body);
+      return;
+    }
+
     const base = document.createElement("div");
     base.className = "mp-comparison-base-row";
     base.append(createComparisonBaseSelect(alternatives, left.id));
 
-    const body = document.createElement("div");
-    body.className = "mp-comparison-body";
     body.append(
       createComparisonAlternativeList(alternatives, left.id, right.id),
       createComparisonPreview(left, right),
     );
 
-    els.comparisonPanel.append(heading, base, body);
+    panel.append(heading, base, body);
   }
 
   function comparisonAlternatives(visibleProposals = []) {
@@ -4120,6 +4223,7 @@
           id: `proposal:${proposal.id}`,
           type: "proposal",
           proposalId: proposal.id,
+          proposal,
           label: `${userName(proposal.playerId)} submission`,
           meta: `${edgeCountText(edges.length)}${slotText}${scoreText}`,
           edges,
@@ -4138,6 +4242,20 @@
     }
 
     return alternatives;
+  }
+
+  function latestSubmissionAlternatives(proposalAlternatives = []) {
+    const latestByPlayer = new Map();
+    proposalAlternatives.forEach((alternative) => {
+      const playerId = alternative.proposal?.playerId || alternative.proposalId || alternative.id;
+      const current = latestByPlayer.get(playerId);
+      if (!current || String(alternative.proposal?.createdAt || "").localeCompare(String(current.proposal?.createdAt || "")) > 0) {
+        latestByPlayer.set(playerId, alternative);
+      }
+    });
+    return [...latestByPlayer.values()].sort((left, right) => (
+      userName(left.proposal?.playerId).localeCompare(userName(right.proposal?.playerId))
+    ));
   }
 
   function selectedComparisonAlternatives(alternatives) {
@@ -4292,6 +4410,877 @@
       preview.append(createComparisonLegend(), createGraphicalLens(left, right, analysis));
     }
     return preview;
+  }
+
+  function createAllSubmissionsComparisonPreview(proposalAlternatives) {
+    const submissions = proposalAlternatives.map((alternative, index) => {
+      const edges = comparisonEdges(edgesForSingleSubmissionBoard(alternative), alternative.id);
+      const playerId = alternative.proposal?.playerId || alternative.proposalId || alternative.id;
+      const submission = {
+        ...alternative,
+        playerId,
+        color: playerColor(playerId, index),
+        edges,
+      };
+      submission.placements = submissionPuzzlePlacements(submission);
+      return submission;
+    });
+    const edgeGroups = allSubmissionEdgeGroups(submissions);
+    const placementGroups = allSubmissionPlacementGroups(submissions);
+    const submissionCount = submissions.length;
+    const sharedCount = placementGroups.filter((group) => group.contributors.length > 1).length;
+    const conflictCount = allSubmissionSlotConflictCount(placementGroups);
+
+    const preview = document.createElement("div");
+    preview.className = "mp-comparison-preview mp-all-submissions-preview";
+
+    const summary = document.createElement("div");
+    summary.className = "mp-comparison-summary";
+    summary.innerHTML = [
+      comparisonStat("Submissions", submissionCount),
+      comparisonStat("Placed pieces", placementGroups.length),
+      comparisonStat("Shared by 2+", sharedCount),
+      comparisonStat("Slot conflicts", conflictCount),
+    ].join("");
+
+    preview.append(summary, createAllSubmissionLegend(submissions));
+    if (!placementGroups.length && !edgeGroups.length) {
+      preview.append(createLensEmptyState("No puzzle pieces were submitted."));
+      return preview;
+    }
+
+    if (placementGroups.length) {
+      preview.append(createAllSubmissionsPuzzleBoard(placementGroups, submissions));
+    } else {
+      const nodeIds = comparisonNodeIds(edgeGroups.map((group) => group.edge), []);
+      const layout = comparisonGraphLayout(nodeIds);
+      const labelByNodeId = allSubmissionNodeLabels(submissions);
+      preview.append(createAllSubmissionsBoard(edgeGroups, submissions, layout, labelByNodeId));
+    }
+    if (edgeGroups.length) preview.append(createAllSubmissionEdgeList(edgeGroups, submissionCount));
+    return preview;
+  }
+
+  function edgesForSingleSubmissionBoard(alternative) {
+    const proposal = alternative.proposal;
+    if (proposal?.metadata?.type === "puzzle-board") {
+      const progress = submittedPuzzleProgress(proposal);
+      const progressEdges = (progress?.slots || [])
+        .map((slot, index) => {
+          const edge = edgeFromPuzzleSlot(slot);
+          return edge ? {
+            ...edge,
+            id: `${proposal.id || alternative.id}:slot:${slot.slotId}:${slot.pieceId}:${index}`,
+            slotId: slot.slotId,
+            mode: slot.mode || "",
+          } : null;
+        })
+        .filter(Boolean);
+      if (progressEdges.length) return progressEdges;
+    }
+    return alternative.edges || [];
+  }
+
+  function allSubmissionEdgeGroups(submissions) {
+    const groups = new Map();
+    submissions.forEach((submission) => {
+      submission.edges.forEach((edge) => {
+        const key = comparisonEdgeKey(edge);
+        if (!groups.has(key)) {
+          groups.set(key, {
+            key,
+            edge,
+            contributors: [],
+          });
+        }
+        const group = groups.get(key);
+        if (group.contributors.some((contributor) => contributor.id === submission.id)) return;
+        group.contributors.push({
+          id: submission.id,
+          proposalId: submission.proposalId,
+          playerId: submission.proposal?.playerId,
+          label: userName(submission.proposal?.playerId),
+          color: submission.color,
+        });
+      });
+    });
+    return [...groups.values()].sort((left, right) => (
+      comparisonNodeSortKey(left.edge.source).join("|").localeCompare(comparisonNodeSortKey(right.edge.source).join("|"))
+      || nodeLabel(left.edge.target).localeCompare(nodeLabel(right.edge.target))
+      || String(left.edge.label || "").localeCompare(String(right.edge.label || ""))
+    ));
+  }
+
+  function allSubmissionNodeLabels(submissions) {
+    const labels = new Map((state.game?.nodes || []).map((node) => [node.id, node.label || node.id]));
+    submissions.forEach((submission) => {
+      const proposal = submission.proposal;
+      (proposal?.metadata?.puzzle?.events || []).forEach((event) => {
+        if (event.id) labels.set(`${event.id}:action`, event.trigger || event.id);
+        (event.slots || []).forEach((slot) => {
+          if (slot.slotId) labels.set(slot.slotId, slot.expectedValue || slot.value || slot.label || slot.slotId);
+          if (slot.placedArgumentId) labels.set(slot.placedArgumentId, slot.placedValue || slot.placedLabel || slot.placedArgumentId);
+        });
+      });
+      (proposal?.metadata?.puzzle?.unplacedPieces || []).forEach((piece) => {
+        const pieceId = piece.argumentId || piece.pieceId;
+        if (pieceId) labels.set(pieceId, piece.value || piece.label || pieceId);
+      });
+    });
+    return labels;
+  }
+
+  function allSubmissionNodeLabel(nodeId, labelByNodeId) {
+    return labelByNodeId.get(nodeId) || nodeLabel(nodeId);
+  }
+
+  function createAllSubmissionLegend(submissions) {
+    const legend = document.createElement("div");
+    legend.className = "mp-all-submission-legend";
+    submissions.forEach((submission) => {
+      const item = document.createElement("span");
+      item.style.setProperty("--submission-color", submission.color);
+      const placementCount = submission.placements?.length || submission.edges.length;
+      item.innerHTML = `
+        <i></i>
+        <strong>${escapeHtml(userName(submission.proposal?.playerId))}</strong>
+        <small>${escapeHtml(`${placementCount} piece${placementCount === 1 ? "" : "s"}`)}</small>
+      `;
+      legend.append(item);
+    });
+    return legend;
+  }
+
+  function submissionPuzzlePlacements(submission) {
+    const proposal = submission.proposal;
+    const hasPuzzleContext = Boolean(proposal?.metadata?.puzzle || state.game?.puzzleData?.events?.length);
+    if (!proposal || !hasPuzzleContext) return [];
+
+    const progress = submittedPuzzleProgress(proposal);
+    const slotById = comparisonPuzzleSlotMap([submission]);
+    const pieceInfoById = comparisonPieceInfoMap([submission]);
+    const slots = submissionPlacementSlots(proposal, progress);
+    const seen = new Set();
+
+    return slots
+      .map((slot) => {
+        const slotId = String(slot.slotId || "").trim();
+        const pieceId = String(slot.pieceId || slot.placedArgumentId || "").trim();
+        if (!slotId || !pieceId) return null;
+        const key = `${slotId}\u0000${pieceId}`;
+        if (seen.has(key)) return null;
+        seen.add(key);
+
+        const slotInfo = slotById.get(slotId) || fallbackComparisonSlot(slotId);
+        const pieceInfo = pieceInfoById.get(pieceId)
+          || gameNodePieceInfo(pieceId)
+          || fallbackComparisonPiece(pieceId, slotInfo);
+        return {
+          slotId,
+          pieceId,
+          mode: String(slot.mode || "").trim(),
+          eventId: slotInfo.eventId || submittedEventIdForSlotId(slotId),
+          slot: slotInfo,
+          piece: pieceInfo,
+        };
+      })
+      .filter(Boolean);
+  }
+
+  function submissionPlacementSlots(proposal, progress = null) {
+    const slots = [];
+    const seenSlots = new Set();
+    const add = (input = {}) => {
+      const slotId = String(input.slotId || input.expectedSlotId || input.slot || "").trim();
+      const pieceId = String(input.pieceId || input.placedArgumentId || input.argumentId || "").trim();
+      if (!slotId || !pieceId || seenSlots.has(slotId)) return;
+      seenSlots.add(slotId);
+      slots.push({
+        slotId,
+        pieceId,
+        mode: String(input.mode || input.placement || "placed").trim() || "placed",
+      });
+    };
+
+    (progress?.slots || []).forEach(add);
+    fallbackSubmissionProgressSlots(proposal).forEach(add);
+    return slots;
+  }
+
+  function fallbackSubmissionProgressSlots(proposal) {
+    const slots = [];
+    const seen = new Set();
+    const add = (slot) => {
+      const slotId = String(slot.slotId || slot.expectedSlotId || slot.slot || "").trim();
+      const pieceId = String(slot.pieceId || slot.placedArgumentId || slot.argumentId || "").trim();
+      if (!slotId || !pieceId) return;
+      const key = `${slotId}\u0000${pieceId}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      slots.push({
+        slotId,
+        pieceId,
+        mode: String(slot.mode || "placed").trim(),
+      });
+    };
+
+    (proposal.metadata?.puzzle?.events || []).forEach((event) => {
+      (event.slots || []).forEach((slot) => {
+        if (slot.filled || slot.placedArgumentId || slot.pieceId) add(slot);
+      });
+    });
+    (proposal.metadata?.boardEdges || []).forEach((edge) => add(edge));
+    (proposal.metadata?.skipped || []).forEach((slot) => add(slot));
+    (proposal.metadata?.offGraphPlacements || []).forEach((slot) => add(slot));
+    return slots;
+  }
+
+  function allSubmissionPlacementGroups(submissions) {
+    const groups = new Map();
+    submissions.forEach((submission) => {
+      (submission.placements || []).forEach((placement) => {
+        const key = `${placement.slotId}\u0000${placement.pieceId}`;
+        if (!groups.has(key)) {
+          groups.set(key, {
+            ...placement,
+            key,
+            contributors: [],
+          });
+        }
+        const group = groups.get(key);
+        if (group.contributors.some((contributor) => contributor.id === submission.id)) return;
+        group.contributors.push({
+          id: submission.id,
+          proposalId: submission.proposalId,
+          playerId: submission.playerId,
+          label: userName(submission.playerId),
+          color: submission.color,
+        });
+      });
+    });
+
+    return [...groups.values()]
+      .map((group) => ({
+        ...group,
+        contributors: group.contributors.sort(compareSubmissionContributors),
+      }))
+      .sort(compareAllSubmissionPlacementGroups);
+  }
+
+  function compareSubmissionContributors(left, right) {
+    const playerIds = studentPlayers().map((player) => player.id);
+    const leftIndex = playerIds.indexOf(left.playerId);
+    const rightIndex = playerIds.indexOf(right.playerId);
+    if (leftIndex !== rightIndex) {
+      if (leftIndex < 0) return 1;
+      if (rightIndex < 0) return -1;
+      return leftIndex - rightIndex;
+    }
+    return String(left.label || "").localeCompare(String(right.label || ""), undefined, { numeric: true });
+  }
+
+  function compareAllSubmissionPlacementGroups(left, right) {
+    const roleOrder = new Map(["agent", "location", "patient", "time"].map((role, index) => [role, index]));
+    return (comparisonEventOrder(left.eventId) - comparisonEventOrder(right.eventId))
+      || ((roleOrder.get(left.slot.role) ?? 99) - (roleOrder.get(right.slot.role) ?? 99))
+      || String(left.slotId || "").localeCompare(String(right.slotId || ""), undefined, { numeric: true })
+      || String(left.piece.value || "").localeCompare(String(right.piece.value || ""), undefined, { numeric: true });
+  }
+
+  function allSubmissionSlotConflictCount(placementGroups) {
+    const pieceIdsBySlot = new Map();
+    placementGroups.forEach((group) => {
+      if (!pieceIdsBySlot.has(group.slotId)) pieceIdsBySlot.set(group.slotId, new Set());
+      pieceIdsBySlot.get(group.slotId).add(group.pieceId);
+    });
+    return [...pieceIdsBySlot.values()].filter((pieceIds) => pieceIds.size > 1).length;
+  }
+
+  function createAllSubmissionsPuzzleBoard(placementGroups, submissions) {
+    const proposalId = `all-submissions-${state.game?.id || "game"}`;
+    const renderId = `${proposalId}-${submissionBoardRenderCount += 1}`;
+    const events = allSubmissionComparisonEvents(submissions, placementGroups)
+      .filter((event) => placementGroups.some((group) => group.eventId === event.id));
+    const placementsBySlotId = allSubmissionPlacementsBySlotId(placementGroups);
+    const filledSlotCount = placementsBySlotId.size;
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "mp-submission-board-review solution-like-board mp-all-submissions-puzzle-review";
+    wrapper.dataset.proposalId = proposalId;
+
+    const toolbar = document.createElement("div");
+    toolbar.className = "mp-submission-board-toolbar";
+    const summary = document.createElement("div");
+    summary.className = "mp-submitted-puzzle-summary";
+    summary.textContent = `${filledSlotCount} slot${filledSlotCount === 1 ? "" : "s"} with submitted pieces`;
+    toolbar.append(summary, createSubmissionBoardZoomControls(wrapper, proposalId));
+    wrapper.append(toolbar);
+
+    const viewport = document.createElement("div");
+    viewport.className = "mp-submission-board-viewport mp-all-submissions-puzzle-viewport";
+    viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
+    viewport.addEventListener("click", suppressSubmissionBoardClick, true);
+    viewport.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+      const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
+      setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
+        clientX: event.clientX,
+        clientY: event.clientY,
+      });
+    }, { passive: false });
+
+    const stage = document.createElement("div");
+    stage.className = "mp-submission-board-stage";
+
+    const graph = document.createElement("div");
+    graph.className = "argument-graph story-argument-graph solution-argument-graph mp-submission-argument-graph mp-all-submissions-puzzle-graph";
+    graph.dataset.proposalId = proposalId;
+    graph.style.setProperty("--submission-board-zoom", String(submissionReviewZoom(proposalId)));
+
+    const edgeSpecs = [];
+    const clusterGrid = document.createElement("div");
+    clusterGrid.className = "story-event-grid mp-all-submissions-puzzle-grid";
+    events.forEach((event) => {
+      clusterGrid.append(createAllSubmissionsPuzzleCluster(event, graph, edgeSpecs, placementsBySlotId, submissions.length));
+    });
+    const pieceLayer = document.createElement("div");
+    pieceLayer.className = "argument-piece-layer";
+    graph.append(clusterGrid, pieceLayer);
+    graph.insertBefore(createSubmittedPuzzleEdges(renderId, edgeSpecs), graph.firstChild);
+
+    stage.append(graph);
+    viewport.append(stage);
+    wrapper.append(viewport);
+    requestAnimationFrame(() => {
+      applySubmissionReviewZoom(wrapper, proposalId);
+      updateSubmittedPuzzleEdges(graph);
+    });
+    return wrapper;
+  }
+
+  function allSubmissionPlacementsBySlotId(placementGroups) {
+    const bySlot = new Map();
+    placementGroups.forEach((group) => {
+      if (!bySlot.has(group.slotId)) bySlot.set(group.slotId, []);
+      bySlot.get(group.slotId).push(group);
+    });
+    bySlot.forEach((groups) => groups.sort((left, right) => (
+      right.contributors.length - left.contributors.length
+      || String(left.piece.value || "").localeCompare(String(right.piece.value || ""), undefined, { numeric: true })
+    )));
+    return bySlot;
+  }
+
+  function createAllSubmissionsPuzzleCluster(event, graph, edgeSpecs, placementsBySlotId, submissionCount) {
+    const cluster = document.createElement("div");
+    cluster.className = "event-graph-cluster mp-submission-board-cluster mp-all-submissions-puzzle-cluster";
+    cluster.dataset.eventId = event.id || "";
+
+    const scene = sceneForSubmittedEvent(event);
+    const sceneArt = document.createElement("div");
+    sceneArt.className = "event-action-art";
+    const imageSrc = scene?.image_data_url || scene?.image_url || "";
+    if (imageSrc) {
+      const img = document.createElement("img");
+      img.alt = scene.title || event.sceneLabel || "Scene";
+      img.src = imageSrc;
+      img.addEventListener("load", () => {
+        const wrapper = graph.closest(".mp-submission-board-review");
+        if (wrapper) syncSubmittedPuzzleBoardStage(wrapper);
+        updateSubmittedPuzzleEdges(graph);
+      }, { once: true });
+      sceneArt.append(img);
+    } else {
+      const placeholder = document.createElement("span");
+      placeholder.textContent = event.sceneLabel || scene?.title || "Scene";
+      sceneArt.append(placeholder);
+    }
+
+    const actionNode = document.createElement("div");
+    actionNode.className = "argument-node action-node event-action-node";
+    actionNode.innerHTML = `
+      <span class="piece-number">${escapeHtml(event.sceneLabel || "Scene")} / Event ${Number(event.order || 0) + 1}</span>
+      <span class="argument-node-role">Action</span>
+      <strong>${escapeHtml(event.trigger || "Action")}</strong>
+    `;
+    actionNode.prepend(sceneArt);
+    cluster.append(actionNode);
+
+    sortedSubmissionSlots(event.slots || []).forEach((slot, index) => {
+      const edgeId = submittedSlotEdgeId(event, slot, index);
+      edgeSpecs.push({
+        id: edgeId,
+        role: slot.role || "",
+      });
+
+      const branch = document.createElement("div");
+      branch.className = `argument-branch ${slot.role || "argument"}-branch`;
+
+      const edgeLabel = document.createElement("span");
+      edgeLabel.className = `argument-edge-label ${slot.role || "argument"}-edge-label`;
+      edgeLabel.dataset.edgeId = edgeId;
+      edgeLabel.dataset.eventId = event.id || "";
+      edgeLabel.textContent = slot.relation || slot.label || slot.role || "relates to";
+
+      const node = document.createElement("div");
+      node.className = `argument-node argument-target-node ${slot.role || "argument"}-node`;
+      node.dataset.submissionSlotId = edgeId;
+      node.dataset.argumentId = edgeId;
+      node.append(createAllSubmissionsPuzzleSlot(slot, placementsBySlotId.get(slot.slotId) || [], submissionCount));
+
+      branch.append(node);
+      cluster.append(branch);
+      graph.append(edgeLabel);
+    });
+
+    return cluster;
+  }
+
+  function createAllSubmissionsPuzzleSlot(slot, placementGroups, submissionCount) {
+    const dropzone = document.createElement("div");
+    dropzone.className = `dropzone argument-dropzone mp-all-submissions-dropzone ${placementGroups.length ? "filled" : "empty"}`;
+
+    if (!placementGroups.length) {
+      const empty = document.createElement("span");
+      empty.className = "mp-submission-empty-label";
+      empty.textContent = "Empty";
+      dropzone.append(empty);
+      return dropzone;
+    }
+
+    const stack = document.createElement("div");
+    stack.className = `mp-comparison-piece-stack ${placementGroups.length > 1 ? "has-conflicts" : ""}`;
+    placementGroups.forEach((group) => {
+      stack.append(createAllSubmissionPuzzlePiece(group, submissionCount));
+    });
+    dropzone.append(stack);
+    return dropzone;
+  }
+
+  function createAllSubmissionPuzzlePiece(group, submissionCount) {
+    const contributorCount = group.contributors.length;
+    const consensusClass = contributorCount === submissionCount
+      ? "full-consensus"
+      : contributorCount > 1 ? "partial-consensus" : "single-student";
+    const piece = document.createElement("div");
+    piece.className = `argument-piece argument-node mp-all-submissions-puzzle-piece ${consensusClass} ${group.piece.graphNode ? "" : "nongraph"}`;
+    piece.dataset.argumentId = group.pieceId;
+    piece.dataset.submissionPlacedPieceId = group.pieceId;
+    piece.style.setProperty("--submission-color", allSubmissionGroupColor(group));
+
+    const role = document.createElement("span");
+    role.className = "argument-node-role";
+    role.textContent = submittedRoleLabel(group.piece.label || group.piece.role || group.slot.role || "Piece");
+
+    const value = document.createElement("strong");
+    value.textContent = group.piece.value || group.pieceId;
+
+    piece.append(role, value, createPieceContributorDots(group.contributors));
+    return piece;
+  }
+
+  function createPieceContributorDots(contributors) {
+    const dots = document.createElement("span");
+    dots.className = "mp-piece-player-dots";
+    dots.setAttribute("aria-label", `Placed by ${contributors.map((contributor) => contributor.label).join(", ")}`);
+    contributors.forEach((contributor) => {
+      const dot = document.createElement("span");
+      dot.className = "mp-piece-player-dot";
+      dot.style.setProperty("--player-color", contributor.color);
+      dot.title = contributor.label;
+      dots.append(dot);
+    });
+    return dots;
+  }
+
+  function comparisonPuzzleSlotMap(submissions = []) {
+    const slots = new Map();
+    allSubmissionComparisonEvents(submissions, []).forEach((event) => {
+      (event.slots || []).forEach((slot) => {
+        slots.set(slot.slotId, slot);
+      });
+    });
+    return slots;
+  }
+
+  function allSubmissionComparisonEvents(submissions = [], placementGroups = []) {
+    const events = new Map();
+    const addEvent = (event, index = events.size) => {
+      const normalized = normalizeComparisonPuzzleEvent(event, index);
+      if (!normalized.id) return;
+      const existing = events.get(normalized.id);
+      events.set(normalized.id, existing ? mergeComparisonPuzzleEvent(existing, normalized) : normalized);
+    };
+
+    (state.game?.puzzleData?.events || []).forEach(addEvent);
+    submissions.forEach((submission) => {
+      (submission.proposal?.metadata?.puzzle?.events || []).forEach(addEvent);
+    });
+    placementGroups.forEach((group) => {
+      if (!events.has(group.eventId)) addEvent(submittedFallbackEvent(group.eventId, events.size));
+    });
+
+    return [...events.values()].sort((left, right) => (
+      (Number(left.order) || 0) - (Number(right.order) || 0)
+      || String(left.id || "").localeCompare(String(right.id || ""), undefined, { numeric: true })
+    ));
+  }
+
+  function normalizeComparisonPuzzleEvent(event = {}, index = 0) {
+    const id = String(event.id || `event-${index + 1}`).trim();
+    const rawOrder = Number(event.order);
+    const order = Number.isFinite(rawOrder) ? rawOrder : index;
+    const sceneIndex = Number(event.scene_index ?? event.image_index ?? order);
+    return {
+      ...event,
+      id,
+      order,
+      trigger: String(event.trigger || event.action || event.description || id).trim(),
+      sceneLabel: String(event.sceneLabel || event.scene_label || `Scene ${Number.isFinite(sceneIndex) ? sceneIndex + 1 : order + 1}`).trim(),
+      slots: comparisonPuzzleSlots(event, id),
+    };
+  }
+
+  function mergeComparisonPuzzleEvent(existing, incoming) {
+    const slotsById = new Map((existing.slots || []).map((slot) => [slot.slotId, slot]));
+    (incoming.slots || []).forEach((slot) => {
+      const current = slotsById.get(slot.slotId);
+      slotsById.set(slot.slotId, current ? mergeComparisonPuzzleSlot(current, slot) : slot);
+    });
+    return {
+      ...existing,
+      ...incoming,
+      order: Math.min(Number(existing.order) || 0, Number(incoming.order) || 0),
+      trigger: incoming.trigger || existing.trigger,
+      sceneLabel: incoming.sceneLabel || existing.sceneLabel,
+      slots: [...slotsById.values()],
+    };
+  }
+
+  function comparisonPuzzleSlots(event = {}, eventId = "") {
+    const rawSlots = Array.isArray(event.slots) && event.slots.length
+      ? event.slots
+      : importedComparisonEventSlots(event, eventId);
+    return rawSlots
+      .map((slot) => normalizeComparisonPuzzleSlot(slot, eventId))
+      .filter((slot) => slot.slotId);
+  }
+
+  function importedComparisonEventSlots(event = {}, eventId = "") {
+    const valueFor = (role) => {
+      if (role === "agent") return comparisonListValue(event.agent) || "Not specified";
+      if (role === "patient") return comparisonListValue(event.patient) || "Not specified";
+      if (role === "location") return String(event.location || "").trim() || "Not specified";
+      if (role === "time") return String(event.time || "").trim() || "Not specified";
+      return "Not specified";
+    };
+    return ["agent", "patient", "location", "time"].map((role) => ({
+      slotId: `${eventId}:${role}`,
+      role,
+      label: submittedRoleLabel(role),
+      relation: relationLabelForPuzzleRole(role),
+      expectedValue: valueFor(role),
+    }));
+  }
+
+  function comparisonListValue(value) {
+    if (Array.isArray(value)) return value.filter(Boolean).join(", ");
+    return String(value || "").trim();
+  }
+
+  function normalizeComparisonPuzzleSlot(slot = {}, eventId = "") {
+    const slotId = String(slot.slotId || slot.expectedSlotId || "").trim();
+    const role = String(slot.role || puzzleRoleFromSlotId(slotId) || "").trim();
+    const resolvedSlotId = slotId || (eventId && role ? `${eventId}:${role}` : "");
+    return {
+      ...slot,
+      slotId: resolvedSlotId,
+      eventId: submittedEventIdForSlotId(resolvedSlotId) || eventId,
+      role,
+      label: String(slot.label || submittedRoleLabel(role || "Piece")).trim(),
+      relation: String(slot.relation || relationLabelForPuzzleRole(role)).trim(),
+      expectedValue: String(slot.expectedValue || slot.expected || slot.value || "").trim(),
+    };
+  }
+
+  function mergeComparisonPuzzleSlot(existing, incoming) {
+    return {
+      ...existing,
+      ...incoming,
+      role: incoming.role || existing.role,
+      label: incoming.label || existing.label,
+      relation: incoming.relation || existing.relation,
+      expectedValue: incoming.expectedValue || existing.expectedValue,
+    };
+  }
+
+  function puzzleRoleFromSlotId(slotId) {
+    const id = String(slotId || "").trim();
+    const divider = id.lastIndexOf(":");
+    return divider >= 0 ? id.slice(divider + 1) : "";
+  }
+
+  function fallbackComparisonSlot(slotId) {
+    return normalizeComparisonPuzzleSlot({ slotId }, submittedEventIdForSlotId(slotId));
+  }
+
+  function comparisonPieceInfoMap(submissions = []) {
+    const infos = new Map();
+    const add = (pieceId, input = {}) => {
+      const id = String(pieceId || input.pieceId || input.argumentId || "").trim();
+      if (!id) return;
+      const current = infos.get(id) || {};
+      infos.set(id, {
+        role: String(input.role || input.placedRole || current.role || "").trim(),
+        label: String(input.label || input.placedLabel || current.label || "").trim(),
+        value: String(input.value || input.placedValue || current.value || id).trim(),
+        graphNode: input.graphNode === false ? false : current.graphNode !== false,
+      });
+    };
+
+    (state.game?.nodes || []).forEach((node) => {
+      add(node.id, {
+        role: node.type,
+        label: submittedRoleLabel(node.type),
+        value: node.label,
+        graphNode: true,
+      });
+    });
+    submissions.forEach((submission) => {
+      const proposal = submission.proposal;
+      const puzzle = proposal?.metadata?.puzzle || { events: state.game?.puzzleData?.events || [] };
+      const progress = submittedPuzzleProgress(proposal) || { loosePieces: [] };
+      submittedPieceInfoById(puzzle, progress).forEach((info, pieceId) => add(pieceId, info));
+      (proposal?.metadata?.boardEdges || []).forEach((edge) => {
+        add(edge.placedArgumentId, {
+          role: edge.placedRole,
+          value: edge.placedValue,
+          graphNode: true,
+        });
+      });
+      (proposal?.metadata?.skipped || []).forEach((slot) => {
+        add(slot.placedArgumentId || slot.pieceId || slot.argumentId, {
+          role: slot.placedRole,
+          label: slot.placedLabel,
+          value: slot.placedValue || slot.placedLabel,
+          graphNode: false,
+        });
+      });
+    });
+    return infos;
+  }
+
+  function gameNodePieceInfo(pieceId) {
+    const node = (state.game?.nodes || []).find((candidate) => candidate.id === pieceId);
+    if (!node) return null;
+    return {
+      role: node.type || "",
+      label: submittedRoleLabel(node.type || "Piece"),
+      value: node.label || pieceId,
+      graphNode: true,
+    };
+  }
+
+  function fallbackComparisonPiece(pieceId, slotInfo = {}) {
+    const role = puzzleRoleFromSlotId(pieceId) || slotInfo.role || "Piece";
+    return {
+      role,
+      label: submittedRoleLabel(role),
+      value: nodeLabel(pieceId),
+      graphNode: false,
+    };
+  }
+
+  function comparisonEventOrder(eventId) {
+    const event = (state.game?.puzzleData?.events || []).find((candidate) => candidate.id === eventId);
+    const order = Number(event?.order);
+    return Number.isFinite(order) ? order : Number.MAX_SAFE_INTEGER;
+  }
+
+  function createAllSubmissionsBoard(edgeGroups, submissions, layout, labelByNodeId) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "mp-all-submissions-board";
+    wrapper.append(createAllSubmissionsSvg(edgeGroups, submissions, layout, labelByNodeId));
+    return wrapper;
+  }
+
+  function createAllSubmissionsSvg(edgeGroups, submissions, layout, labelByNodeId) {
+    const svg = createSvgElement("svg", {
+      viewBox: `0 0 ${layout.width} ${layout.height}`,
+      role: "img",
+      "aria-label": "All student submissions on one comparison board",
+    });
+    const markerBase = `all-submissions-${String(state.game?.id || "game").replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    const defs = createSvgElement("defs");
+    edgeGroups.forEach((group, index) => {
+      appendSvgArrowMarker(defs, `${markerBase}-${index}`, allSubmissionGroupColor(group));
+    });
+    svg.append(defs);
+
+    const directionBuckets = new Map();
+    edgeGroups.forEach((group) => {
+      const key = comparisonDirectionKey(group.edge);
+      if (!directionBuckets.has(key)) directionBuckets.set(key, []);
+      directionBuckets.get(key).push(group);
+    });
+
+    const edgeLayer = createSvgElement("g", { class: "mp-all-submission-edge-layer" });
+    edgeGroups.forEach((group, index) => {
+      const source = layout.positions.get(group.edge.source);
+      const target = layout.positions.get(group.edge.target);
+      if (!source || !target) return;
+      const bucket = directionBuckets.get(comparisonDirectionKey(group.edge)) || [group];
+      const geometry = allSubmissionEdgeGeometry(source, target, layout, bucket.indexOf(group), bucket.length);
+      const contributorCount = group.contributors.length;
+      const className = contributorCount === submissions.length ? "full-consensus" : contributorCount > 1 ? "partial-consensus" : "single-student";
+      const path = createSvgElement("path", {
+        class: `mp-all-submission-edge ${className}`,
+        d: geometry.path,
+        stroke: allSubmissionGroupColor(group),
+        "stroke-width": String(Math.min(6, 2.4 + contributorCount * 0.65)),
+        "marker-end": `url(#${markerBase}-${index})`,
+      });
+      edgeLayer.append(path);
+
+      const label = createSvgElement("text", {
+        class: "mp-all-submission-edge-label",
+        x: geometry.label.x,
+        y: geometry.label.y,
+      });
+      label.textContent = `${group.edge.label} ${contributorCount}/${submissions.length}`;
+      edgeLayer.append(label);
+
+      group.contributors.slice(0, 5).forEach((contributor, contributorIndex) => {
+        edgeLayer.append(createSvgElement("circle", {
+          class: "mp-all-submission-contributor-dot",
+          cx: geometry.label.x - 18 + contributorIndex * 9,
+          cy: geometry.label.y + 13,
+          r: 3,
+          fill: contributor.color,
+        }));
+      });
+    });
+    svg.append(edgeLayer);
+
+    const nodeCounts = allSubmissionNodeCounts(edgeGroups);
+    const nodeLayer = createSvgElement("g", { class: "mp-all-submission-node-layer" });
+    layout.nodeIds.forEach((nodeId) => {
+      const position = layout.positions.get(nodeId);
+      if (!position) return;
+      const count = nodeCounts.get(nodeId)?.size || 0;
+      const node = (state.game?.nodes || []).find((candidate) => candidate.id === nodeId);
+      const group = createSvgElement("g", {
+        class: `mp-comparison-node mp-all-submission-node ${count === submissions.length ? "full-consensus" : count > 1 ? "partial-consensus" : "single-student"}`,
+        transform: `translate(${position.x} ${position.y})`,
+      });
+      group.append(createSvgElement("rect", {
+        x: -layout.nodeWidth / 2,
+        y: -layout.nodeHeight / 2,
+        width: layout.nodeWidth,
+        height: layout.nodeHeight,
+        rx: 8,
+      }));
+      appendSvgLabel(group, allSubmissionNodeLabel(nodeId, labelByNodeId), 0, -5, {
+        className: "mp-comparison-node-label",
+        maxChars: 14,
+        maxLines: 2,
+      });
+      const type = createSvgElement("text", {
+        class: "mp-comparison-node-type",
+        x: 0,
+        y: 20,
+        "text-anchor": "middle",
+      });
+      type.textContent = `${node?.type || String(nodeId).split(":").pop() || "node"} ${count}/${submissions.length}`;
+      group.append(type);
+      nodeLayer.append(group);
+    });
+    svg.append(nodeLayer);
+    return svg;
+  }
+
+  function allSubmissionNodeCounts(edgeGroups) {
+    const counts = new Map();
+    const add = (nodeId, contributorId) => {
+      if (!counts.has(nodeId)) counts.set(nodeId, new Set());
+      counts.get(nodeId).add(contributorId);
+    };
+    edgeGroups.forEach((group) => {
+      group.contributors.forEach((contributor) => {
+        add(group.edge.source, contributor.id);
+        add(group.edge.target, contributor.id);
+      });
+    });
+    return counts;
+  }
+
+  function allSubmissionGroupColor(group) {
+    if (group.contributors.length > 1) return "#0b6b57";
+    return group.contributors[0]?.color || "#617189";
+  }
+
+  function allSubmissionEdgeGeometry(source, target, layout, laneIndex = 0, laneCount = 1) {
+    const dx = target.x - source.x;
+    const dy = target.y - source.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const unitX = dx / length;
+    const unitY = dy / length;
+    const normalX = -unitY;
+    const normalY = unitX;
+    const laneOffset = (laneIndex - (laneCount - 1) / 2) * 24;
+    const sourceGap = layout.nodeWidth / 2 + 10;
+    const targetGap = layout.nodeWidth / 2 + 12;
+    const start = {
+      x: source.x + unitX * sourceGap + normalX * laneOffset,
+      y: source.y + unitY * (layout.nodeHeight / 2 + 8) + normalY * laneOffset,
+    };
+    const end = {
+      x: target.x - unitX * targetGap + normalX * laneOffset,
+      y: target.y - unitY * (layout.nodeHeight / 2 + 9) + normalY * laneOffset,
+    };
+    const curveOffset = Math.min(70, Math.max(18, Math.abs(dx) * 0.12 + Math.abs(dy) * 0.04)) + Math.abs(laneOffset) * 0.35;
+    const controlOne = {
+      x: start.x + dx * 0.34 + normalX * curveOffset,
+      y: start.y + dy * 0.08 + normalY * curveOffset,
+    };
+    const controlTwo = {
+      x: end.x - dx * 0.34 + normalX * curveOffset,
+      y: end.y - dy * 0.08 + normalY * curveOffset,
+    };
+    return {
+      path: `M ${start.x} ${start.y} C ${controlOne.x} ${controlOne.y}, ${controlTwo.x} ${controlTwo.y}, ${end.x} ${end.y}`,
+      label: {
+        x: (start.x + end.x) / 2 + normalX * (curveOffset + 8),
+        y: (start.y + end.y) / 2 + normalY * (curveOffset + 8),
+      },
+    };
+  }
+
+  function createAllSubmissionEdgeList(edgeGroups, submissionCount) {
+    const list = document.createElement("div");
+    list.className = "mp-all-submission-edge-list";
+    edgeGroups
+      .slice()
+      .sort((left, right) => right.contributors.length - left.contributors.length || edgeLabel(left.edge).localeCompare(edgeLabel(right.edge)))
+      .slice(0, 14)
+      .forEach((group) => {
+        const row = document.createElement("div");
+        row.className = group.contributors.length > 1 ? "shared" : "unique";
+        row.style.setProperty("--submission-color", allSubmissionGroupColor(group));
+        row.innerHTML = `
+          <i></i>
+          <span>${escapeHtml(edgeLabel(group.edge))}</span>
+          <small>${escapeHtml(`${group.contributors.length}/${submissionCount}: ${group.contributors.map((contributor) => contributor.label).join(", ")}`)}</small>
+        `;
+        list.append(row);
+      });
+    if (edgeGroups.length > 14) {
+      const more = document.createElement("p");
+      more.textContent = `${edgeGroups.length - 14} more connection${edgeGroups.length - 14 === 1 ? "" : "s"} not shown in the list.`;
+      list.append(more);
+    }
+    return list;
   }
 
   function createComparisonLegend(options = {}) {

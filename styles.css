@@ -517,6 +517,17 @@ body.mp-phase-discussion #mpChatPanel {
 
 .mp-player-chip {
   gap: 8px;
+  border-left: 4px solid var(--player-color, #cfd6e2);
+}
+
+.mp-player-color-dot {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--player-color, #617189);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--player-color, #617189) 22%, transparent);
 }
 
 .mp-remove-player-button {
@@ -680,6 +691,69 @@ body.mp-phase-discussion #mpChatPanel {
 
 .mp-comparison-panel[hidden] {
   display: none;
+}
+
+.mp-proposals-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mp-proposals-heading h3 {
+  margin: 0;
+}
+
+.mp-proposal-comparison-panel {
+  position: static;
+  width: 100%;
+  max-height: none;
+  margin: 6px 0 12px;
+  overflow: visible;
+  box-shadow: none;
+}
+
+.mp-comparison-panel.mp-comparison-puzzle-modal {
+  position: fixed;
+  inset: clamp(12px, 2vw, 28px);
+  z-index: 80;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: auto;
+  max-height: none;
+  align-content: stretch;
+  overflow: hidden;
+  padding: clamp(10px, 1.5vw, 16px);
+  box-shadow: 0 22px 70px rgba(15, 23, 42, 0.28);
+}
+
+.mp-comparison-puzzle-modal .mp-comparison-heading {
+  min-width: 0;
+}
+
+.mp-comparison-puzzle-modal .mp-comparison-body.single-board,
+.mp-comparison-puzzle-modal .mp-all-submissions-preview,
+.mp-comparison-puzzle-modal .mp-all-submissions-puzzle-review {
+  min-height: 0;
+}
+
+.mp-comparison-puzzle-modal .mp-comparison-body.single-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.mp-comparison-puzzle-modal .mp-all-submissions-preview {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.mp-comparison-puzzle-modal .mp-all-submissions-puzzle-viewport {
+  height: clamp(360px, calc(100vh - 238px), 1120px);
+  min-height: 320px;
+  max-height: none;
 }
 
 .mp-highlight-guide {
@@ -908,6 +982,10 @@ body.mp-phase-discussion #mpChatPanel {
   gap: 12px;
   align-items: start;
   min-width: 0;
+}
+
+.mp-comparison-body.single-board {
+  display: block;
 }
 
 .mp-comparison-choice-list,
@@ -1181,6 +1259,239 @@ body.mp-phase-discussion #mpChatPanel {
   font-size: 9px;
   font-weight: 900;
   text-transform: uppercase;
+}
+
+.mp-all-submission-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mp-all-submission-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid #dbe2ec;
+  border-radius: 6px;
+  color: #334051;
+  background: #fff;
+}
+
+.mp-all-submission-legend i,
+.mp-all-submission-edge-list i {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--submission-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--submission-color) 18%, transparent);
+}
+
+.mp-all-submission-legend strong {
+  font-size: 0.82rem;
+}
+
+.mp-all-submission-legend small {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.mp-all-submissions-board {
+  min-height: 380px;
+  overflow: auto;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background:
+    linear-gradient(#edf1f6 1px, transparent 1px),
+    linear-gradient(90deg, #edf1f6 1px, transparent 1px),
+    #fbfcfe;
+  background-size: 22px 22px;
+}
+
+.mp-all-submissions-board svg {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+}
+
+.mp-all-submission-edge {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.mp-all-submission-edge.single-student {
+  stroke-dasharray: 8 5;
+}
+
+.mp-all-submission-edge.partial-consensus {
+  stroke-dasharray: 2 4;
+}
+
+.mp-all-submission-edge-label {
+  fill: #263241;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 5px;
+  font-size: 12px;
+  font-weight: 900;
+  text-anchor: middle;
+}
+
+.mp-all-submission-contributor-dot {
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+.mp-all-submission-node.single-student rect {
+  fill: #fff8e9;
+  stroke: #d59b2f;
+}
+
+.mp-all-submission-node.partial-consensus rect {
+  fill: #eef8f4;
+  stroke: #7bb5a4;
+}
+
+.mp-all-submission-node.full-consensus rect {
+  fill: #e7f5f0;
+  stroke: var(--accent);
+}
+
+.mp-all-submission-edge-list {
+  display: grid;
+  gap: 7px;
+}
+
+.mp-all-submission-edge-list > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid #e4e9f1;
+  border-left: 4px solid var(--submission-color);
+  border-radius: 6px;
+  color: #334051;
+  background: #fff;
+  font-size: 0.82rem;
+}
+
+.mp-all-submission-edge-list > div.shared {
+  background: #f4fbf8;
+}
+
+.mp-all-submission-edge-list span {
+  overflow-wrap: anywhere;
+  font-weight: 800;
+}
+
+.mp-all-submission-edge-list small {
+  color: var(--muted);
+  font-weight: 900;
+}
+
+.mp-all-submission-edge-list p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.mp-all-submissions-puzzle-review {
+  margin-top: 0;
+}
+
+.mp-all-submissions-puzzle-grid {
+  width: min(100%, 1960px);
+  grid-template-columns: repeat(auto-fit, minmax(760px, 1fr));
+  align-items: start;
+}
+
+.mp-all-submissions-puzzle-cluster {
+  width: min(100%, 920px);
+}
+
+.mp-all-submissions-dropzone {
+  align-items: stretch;
+  min-height: 86px;
+}
+
+.mp-all-submissions-dropzone.empty {
+  border: 1px dashed #aeb8c6;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.mp-comparison-piece-stack {
+  display: grid;
+  align-content: stretch;
+  gap: 6px;
+  width: 100%;
+}
+
+.mp-comparison-piece-stack.has-conflicts {
+  padding: 3px;
+  border: 1px dashed #d8b46e;
+  border-radius: 8px;
+  background: #fffaf0;
+}
+
+.dropzone .mp-comparison-piece-stack .argument-piece {
+  width: 100%;
+  margin: 0;
+}
+
+.mp-all-submissions-puzzle-piece {
+  position: relative;
+  min-height: 78px;
+  padding-right: 48px;
+  border-color: color-mix(in srgb, var(--submission-color, #617189) 42%, #cfd6e2);
+  border-left: 5px solid var(--submission-color, #617189);
+  background: #fff;
+  cursor: default;
+  pointer-events: none;
+}
+
+.mp-all-submissions-puzzle-piece.single-student {
+  background: #fbfcfe;
+}
+
+.mp-all-submissions-puzzle-piece.partial-consensus {
+  background: #eef8f4;
+}
+
+.mp-all-submissions-puzzle-piece.full-consensus {
+  background: #e7f5f0;
+}
+
+.mp-all-submissions-puzzle-piece.nongraph {
+  border-color: #caa46a;
+  border-left-color: #caa46a;
+  background: #fff8e9;
+}
+
+.mp-piece-player-dots {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  max-width: 40px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.mp-piece-player-dot {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--player-color, #617189);
+  box-shadow: 0 0 0 1px rgba(24, 32, 42, 0.16);
 }
 
 .mp-comparison-empty-text {
@@ -3738,6 +4049,17 @@ body.mp-chat-docked.mp-chat-collapsed .mp-toast {
   flex-wrap: wrap;
 }
 
+.mp-phase-control-row {
+  flex-wrap: wrap;
+}
+
+.mp-phase-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .mp-game-info-label {
   color: var(--muted);
   font-size: 0.84rem;
@@ -3745,7 +4067,7 @@ body.mp-chat-docked.mp-chat-collapsed .mp-toast {
 }
 
 #mpNextPhaseButton {
-  margin-left: 10px;
+  margin-left: 0;
 }
 
 .mp-game-nav {

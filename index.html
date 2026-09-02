@@ -161,9 +161,14 @@
             </div>
             <div class="mp-game-info-row mp-progress-row">
               <span class="mp-game-info-label">Game progress:</span>
-              <button id="mpPrevPhaseButton" type="button" class="secondary" hidden>Previous phase</button>
               <div id="mpPhaseProgress" class="mp-phase-progress" aria-label="Game progress"></div>
-              <button id="mpNextPhaseButton" type="button" hidden>Next phase</button>
+            </div>
+            <div id="mpPhaseControlRow" class="mp-game-info-row mp-phase-control-row" hidden>
+              <span class="mp-game-info-label">Control phase:</span>
+              <div class="mp-phase-controls">
+                <button id="mpPrevPhaseButton" type="button" class="secondary" hidden>Previous phase</button>
+                <button id="mpNextPhaseButton" type="button" hidden>Next phase</button>
+              </div>
             </div>
           </div>
         </div>
@@ -287,7 +292,11 @@
 
         <div class="mp-main-grid">
           <section id="mpProposalsPanel" class="mp-panel">
-            <h3 id="mpProposalsTitle">Proposals</h3>
+            <div class="mp-proposals-heading">
+              <h3 id="mpProposalsTitle">Proposals</h3>
+              <button id="mpProposalComparisonToggleButton" type="button" class="secondary" aria-controls="mpProposalComparisonPanel" aria-expanded="false" hidden>Compare submissions</button>
+            </div>
+            <section id="mpProposalComparisonPanel" class="mp-comparison-panel mp-proposal-comparison-panel" aria-labelledby="mpComparisonTitle" hidden></section>
             <div id="mpPuzzleProposalTools" class="mp-puzzle-proposal-tools" hidden>
               <button id="mpSubmitPuzzleProposalButton" type="button">Submit initial proposal</button>
             </div>
