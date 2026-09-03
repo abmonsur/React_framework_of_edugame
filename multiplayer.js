@@ -78,8 +78,7 @@
     comparisonHost: "graph",
     highlightGuideOpen: false,
     collaborativeMovePending: false,
-    collaborativePuzzleSaveTimer: null,
-    pendingCollaborativePuzzleProgress: null,
+    pendingCollaborativeMove: null,
     collaborativePuzzleRenderBaseline: null,
     renderedPuzzleKey: "",
     puzzleSaveTimer: null,
@@ -152,6 +151,7 @@
     sharedGraphZoomSlider: document.querySelector("#mpSharedGraphZoomSlider"),
     sharedGraphZoomValue: document.querySelector("#mpSharedGraphZoomValue"),
     resetConstructionButton: document.querySelector("#mpResetConstructionButton"),
+    submitCollaborativeMoveButton: document.querySelector("#mpSubmitCollaborativeMoveButton"),
     comparisonToggleButton: document.querySelector("#mpComparisonToggleButton"),
     highlightGuideButton: document.querySelector("#mpHighlightGuideButton"),
     highlightGuidePanel: document.querySelector("#mpHighlightGuidePanel"),
@@ -782,6 +782,7 @@
         puzzleData: null,
         puzzleProgress: {},
         collaborativePuzzleProgress: null,
+        collaborativeConstructionHistory: [],
         participation: {
           u2: localDefaultParticipation(),
           u3: localDefaultParticipation(),
@@ -960,6 +961,7 @@
     if (!game.participation) game.participation = {};
     if (!game.puzzleProgress || typeof game.puzzleProgress !== "object") game.puzzleProgress = {};
     if (!("collaborativePuzzleProgress" in game)) game.collaborativePuzzleProgress = null;
+    if (!Array.isArray(game.collaborativeConstructionHistory)) game.collaborativeConstructionHistory = [];
     if (!Array.isArray(game.players)) game.players = [];
     if (!Array.isArray(game.sourceTexts)) game.sourceTexts = [];
     if (!Array.isArray(game.nodes)) game.nodes = [];
@@ -1051,6 +1053,21 @@
     game.turn.updatedAt = nowIso();
   }
 
+  function localCollaborativeConstructionSnapshot(game) {
+    return {
+      sharedEdges: clone(game.sharedEdges),
+      collaborativePuzzleProgress: clone(game.collaborativePuzzleProgress),
+      proposals: clone(game.proposals),
+      participation: clone(game.participation),
+      turn: clone(game.turn),
+    };
+  }
+
+  function localRecordCollaborativeConstructionSnapshot(game) {
+    if (!Array.isArray(game.collaborativeConstructionHistory)) game.collaborativeConstructionHistory = [];
+    game.collaborativeConstructionHistory.push(localCollaborativeConstructionSnapshot(game));
+  }
+
   function localEnsureParticipation(game, userId) {
     if (!game.participation[userId]) game.participation[userId] = localDefaultParticipation();
     return game.participation[userId];
@@ -1117,7 +1134,11 @@
       finalResults: game.finalResults,
       puzzleData: game.puzzleData,
       puzzleProgress: game.puzzleProgress?.[user.id] || null,
-      collaborativePuzzleProgress: localCollaborativePuzzleProgressFromSharedEdges(game, game.collaborativePuzzleProgress),
+      collaborativePuzzleProgress: game.collaborativePuzzleProgress
+        ? localNormalizePuzzleProgress(game.collaborativePuzzleProgress)
+        : localCollaborativePuzzleProgressFromSharedEdges(game, null),
+      collaborativeConstructionUndoAvailable: game.phase === "collaborative_construction"
+        && game.collaborativeConstructionHistory.length > 0,
       puzzleProgressByUser: isTeacher ? game.puzzleProgress : undefined,
       participation: game.participation,
     });
@@ -1478,6 +1499,7 @@
     game.finalResults = null;
     game.puzzleProgress = {};
     game.collaborativePuzzleProgress = null;
+    game.collaborativeConstructionHistory = [];
     game.puzzleData = {
       title,
       story,
@@ -1493,7 +1515,7 @@
     if (sourceBody) {
       game.sourceTexts.push({
         id: localCreateId(store, "text", "txt-"),
-        title: "source text",
+        title: "Source Text",
         body: sourceBody,
         assignedUserIds: studentIds.slice(),
         assignToAllStudents: true,
@@ -1745,6 +1767,7 @@
     if (phase === "collaborative_construction") {
       if (!game.players.length) localError(409, "Add at least one student before collaborative construction.");
       game.collaborativePuzzleProgress = localCollaborativePuzzleProgressFromSharedEdges(game, null);
+      game.collaborativeConstructionHistory = [];
       localInitRoundRobin(game, phase);
     }
     if (phase === "scoring_discussion") {
@@ -1769,6 +1792,7 @@
 
     game.sharedEdges = clone(game.startingEdges);
     game.collaborativePuzzleProgress = localCollaborativePuzzleProgressFromSharedEdges(game, null);
+    game.collaborativeConstructionHistory = [];
     game.proposals.forEach((proposal) => {
       if (proposal.status === "executed") proposal.status = "submitted";
       delete proposal.executedAt;
@@ -1782,6 +1806,21 @@
     game.corrections = [];
     game.finalResults = null;
     localInitRoundRobin(game, "collaborative_construction");
+  }
+
+  function localUndoCollaborativeConstruction(store, game, userId) {
+    localEnsureGameAccess(store, game, userId);
+    if (game.phase !== "collaborative_construction") localError(409, "Construction moves can only be undone during Collaborative Construction.");
+    if (!game.players.length) localError(409, "Add at least one student before collaborative construction.");
+    const history = game.collaborativeConstructionHistory || [];
+    if (!history.length) localError(409, "There are no collaborative construction moves to undo.");
+
+    const previous = history.pop();
+    game.sharedEdges = clone(previous.sharedEdges);
+    game.collaborativePuzzleProgress = clone(previous.collaborativePuzzleProgress);
+    game.proposals = clone(previous.proposals);
+    game.participation = clone(previous.participation);
+    game.turn = clone(previous.turn);
   }
 
   function localRemovePlayer(store, game, teacherId, playerId) {
@@ -2254,6 +2293,7 @@
         puzzleData: null,
         puzzleProgress: {},
         collaborativePuzzleProgress: null,
+        collaborativeConstructionHistory: [],
         participation: {},
       };
       store.games.push(game);
@@ -2425,6 +2465,7 @@
         if (!proposal) localError(404, "Proposal not found.");
         if (proposal.playerId !== user.id) localError(403, "You may only execute your own Phase 1 proposals.");
         if (proposal.status !== "submitted") localError(409, "That proposal has already been executed or closed.");
+        localRecordCollaborativeConstructionSnapshot(game);
         localApplyGraphChange(game, proposal.change);
         if (game.puzzleData?.events?.length) {
           const acceptedProgress = localPuzzleProgressForAcceptedProposal(game, proposal);
@@ -2474,10 +2515,12 @@
               : null
           );
         if (existing) {
+          localRecordCollaborativeConstructionSnapshot(game);
           existing.source = source;
           existing.target = target;
           existing.label = label;
         } else {
+          localRecordCollaborativeConstructionSnapshot(game);
           game.sharedEdges.push({ id: localCreateId(store, "edge", "e"), source, target, label });
         }
         if (game.puzzleData?.events?.length) {
@@ -2492,6 +2535,37 @@
         return { game: localGetGameView(store, game.id, user.id) };
       }
 
+      if (method === "POST" && parts[3] === "construction" && parts[4] === "submit") {
+        localEnsureGameAccess(store, game, user.id);
+        if (user.role !== "student") localError(403, "Only students submit construction turns.");
+        if (game.phase !== "collaborative_construction") localError(409, "Turn submission is only open during Collaborative Construction.");
+        if (localCurrentTurnUserId(game) !== user.id) localError(409, "It is not your turn.");
+        localRecordCollaborativeConstructionSnapshot(game);
+        if (game.puzzleData?.events?.length && body.puzzleProgress) {
+          game.collaborativePuzzleProgress = localNormalizePuzzleProgress(body.puzzleProgress);
+        }
+        const knownNodeIds = new Set((game.nodes || []).map((node) => node.id));
+        for (const boardEdge of Array.isArray(body.boardEdges) ? body.boardEdges : []) {
+          const edge = boardEdge?.edge || boardEdge;
+          const source = String(edge?.source || "");
+          const target = String(edge?.target || "");
+          const label = String(edge?.label || "").trim();
+          if (!source || !target || !label || !knownNodeIds.has(source) || !knownNodeIds.has(target)) continue;
+          const exact = game.sharedEdges.find((candidate) => (
+            candidate.source === source && candidate.target === target && String(candidate.label || "") === label
+          ));
+          if (exact) continue;
+          const existing = game.sharedEdges.find((candidate) => candidate.source === source && candidate.target === target);
+          if (existing) existing.label = label;
+          else game.sharedEdges.push({ id: localCreateId(store, "edge", "e"), source, target, label });
+          break;
+        }
+        localEnsureParticipation(game, user.id).proposalsExecuted += 1;
+        localAdvanceTurn(game);
+        saveLocalStore(store);
+        return { game: localGetGameView(store, game.id, user.id) };
+      }
+
       if (method === "POST" && parts[3] === "proposals" && parts[5] === "score") {
         localScoreProposal(store, game, user.id, parts[4]);
         saveLocalStore(store);
@@ -2499,7 +2573,8 @@
       }
 
       if (method === "POST" && parts[3] === "construction" && parts[4] === "reset") {
-        localResetCollaborativeConstruction(store, game, user.id);
+        if (user.role === "teacher") localResetCollaborativeConstruction(store, game, user.id);
+        else localUndoCollaborativeConstruction(store, game, user.id);
         saveLocalStore(store);
         return { game: localGetGameView(store, game.id, user.id) };
       }
@@ -2513,6 +2588,18 @@
         localEnsureParticipation(game, user.id).chatsSent += 1;
         saveLocalStore(store);
         return { game: localGetGameView(store, game.id, user.id) };
+      }
+
+      if (method === "DELETE" && parts[3] === "chat" && parts[4]) {
+        localEnsureTeacher(store, game, user.id);
+        const messageIndex = game.chat.findIndex((message) => message.id === parts[4]);
+        if (messageIndex < 0) localError(404, "Chat message not found.");
+        const [deleted] = game.chat.splice(messageIndex, 1);
+        saveLocalStore(store);
+        return {
+          deletedChatId: deleted.id,
+          game: localGetGameView(store, game.id, user.id),
+        };
       }
 
       if (method === "POST" && parts[3] === "discussion") {
@@ -2746,9 +2833,6 @@
       state.pendingPuzzleProgress = null;
       if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
       state.puzzleSaveTimer = null;
-      state.pendingCollaborativePuzzleProgress = null;
-      if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
-      state.collaborativePuzzleSaveTimer = null;
       state.collaborativeMovePending = false;
       state.collaborativePuzzleRenderBaseline = null;
       safeStorageRemove("mpToken");
@@ -2879,6 +2963,9 @@
     els.resetConstructionButton?.addEventListener("click", () => {
       resetConstruction().catch((error) => setStatus(error.message, true));
     });
+    els.submitCollaborativeMoveButton?.addEventListener("click", () => {
+      submitCollaborativePuzzleMove().catch((error) => setStatus(error.message, true));
+    });
 
     els.proposalForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -2924,6 +3011,13 @@
       state.game = game;
       resetForm(els.chatForm);
       renderGame();
+    });
+    els.chatLog?.addEventListener("click", (event) => {
+      const button = event.target instanceof Element
+        ? event.target.closest("[data-chat-delete-id]")
+        : null;
+      if (!button) return;
+      deleteChat(button.dataset.chatDeleteId, button).catch((error) => setStatus(error.message, true));
     });
   }
 
@@ -3133,11 +3227,16 @@
   }
 
   async function resetConstruction() {
-    if (!roleIsTeacher()) throw new Error("Only teachers can reset construction.");
     if (state.game?.phase !== "collaborative_construction") {
-      throw new Error("Construction can only be reset during Collaborative Construction.");
+      throw new Error("The board can only be reset during Collaborative Construction.");
     }
-    const confirmed = window.confirm("Reset the collaborative graph to its initial state? This clears construction moves and restarts the turn order.");
+    const teacherReset = roleIsTeacher();
+    if (!teacherReset && state.game?.collaborativeConstructionUndoAvailable === false) {
+      throw new Error("There are no collaborative construction moves to undo.");
+    }
+    const confirmed = window.confirm(teacherReset
+      ? "Reset the entire collaborative board to its initial state?"
+      : "Undo the most recent collaborative construction move?");
     if (!confirmed) return;
 
     const button = els.resetConstructionButton;
@@ -3153,7 +3252,9 @@
       state.game = game;
       state.selectedNodeId = "";
       renderGame();
-      setStatus("Collaborative construction reset to the initial graph.");
+      setStatus(teacherReset
+        ? "The collaborative board was reset to its initial state."
+        : "The most recent collaborative construction move was undone.");
     } finally {
       if (button) {
         button.disabled = false;
@@ -3285,9 +3386,6 @@
     state.pendingPuzzleProgress = null;
     if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
     state.puzzleSaveTimer = null;
-    state.pendingCollaborativePuzzleProgress = null;
-    if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
-    state.collaborativePuzzleSaveTimer = null;
     state.collaborativeMovePending = false;
     state.collaborativePuzzleRenderBaseline = null;
     safeStorageRemove("mpToken");
@@ -3307,9 +3405,6 @@
     state.comparisonOverlayOpen = false;
     state.comparisonHost = "graph";
     state.renderedPuzzleKey = "";
-    state.pendingCollaborativePuzzleProgress = null;
-    if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
-    state.collaborativePuzzleSaveTimer = null;
     state.collaborativeMovePending = false;
     state.collaborativePuzzleRenderBaseline = null;
     safeStorageRemove("mpGameId");
@@ -3347,6 +3442,7 @@
     els.authView.hidden = signedIn;
     els.sessionView.hidden = !signedIn;
     els.logoutButton.hidden = !signedIn;
+    if (els.backToMenuButton) els.backToMenuButton.hidden = !signedIn || !state.game;
     els.userBadge.textContent = signedIn ? `${state.user.username} (${state.user.role})` : "Not signed in";
     const isTeacher = state.user?.role === "teacher";
     document.body.classList.toggle("mp-teacher", signedIn && isTeacher);
@@ -3422,6 +3518,9 @@
     }
     if (!state.game) {
       els.workspace.hidden = true;
+      state.pendingCollaborativeMove = null;
+      syncCollaborativeMoveSubmitButton();
+      if (els.backToMenuButton) els.backToMenuButton.hidden = true;
       if (els.phaseControlRow) els.phaseControlRow.hidden = true;
       document.body.classList.remove("mp-chat-docked");
       document.body.classList.remove("mp-chat-collapsed");
@@ -3434,6 +3533,7 @@
     }
 
     els.workspace.hidden = false;
+    if (els.backToMenuButton) els.backToMenuButton.hidden = false;
     els.gameTitle.textContent = state.game.title;
     els.joinCode.textContent = state.game.joinCode;
     renderPhaseProgress();
@@ -3458,8 +3558,17 @@
       els.sharedGraphPanel.hidden = ["setup", "initial_proposals"].includes(state.game.phase);
     }
     if (els.resetConstructionButton) {
-      els.resetConstructionButton.hidden = !(roleIsTeacher() && state.game.phase === "collaborative_construction");
+      const collaborativePhase = state.game.phase === "collaborative_construction";
+      const teacherReset = roleIsTeacher();
+      els.resetConstructionButton.textContent = teacherReset ? "Reset Board" : "Undo last move";
+      els.resetConstructionButton.hidden = !collaborativePhase;
+      els.resetConstructionButton.disabled = collaborativePhase && !teacherReset
+        && state.game.collaborativeConstructionUndoAvailable === false;
+      els.resetConstructionButton.title = teacherReset
+        ? "Reset the entire collaborative board"
+        : "Undo the most recent collaborative construction move";
     }
+    syncCollaborativeMoveSubmitButton();
     syncHighlightGuide();
     if (els.proposalsPanel) {
       // Teacher-only proposal review/scoring. Students submit from the board
@@ -3705,57 +3814,48 @@
       return;
     }
 
-    const { edge, hasOffGraphSlot } = collaborativeProgressChange(progress);
-    if (edge) {
-      await executeCollaborativePuzzleMove(edge, progress);
-      return;
-    }
+    const { hasOffGraphSlot } = collaborativeProgressChange(progress);
     if (hasOffGraphSlot) {
       setStatus("Only real story argument pieces become shared graph arrows. Distractor pieces stay off the shared graph.");
     }
     state.collaborativePuzzleRenderBaseline = clone(progress || {});
-    scheduleCollaborativePuzzleProgressSave(progress);
   }
 
-  function scheduleCollaborativePuzzleProgressSave(progress) {
-    state.pendingCollaborativePuzzleProgress = progress;
-    if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
-    state.collaborativePuzzleSaveTimer = window.setTimeout(() => {
-      const pending = state.pendingCollaborativePuzzleProgress;
-      state.pendingCollaborativePuzzleProgress = null;
-      state.collaborativePuzzleSaveTimer = null;
-      saveCollaborativePuzzleProgress(pending).catch((error) => setStatus(error.message, true));
-    }, 450);
+  function syncCollaborativeMoveSubmitButton() {
+    const button = els.submitCollaborativeMoveButton;
+    if (!button) return;
+    if (!usesCollaborativePuzzleBoard()) state.pendingCollaborativeMove = null;
+    const isMyTurn = canEditCollaborativePuzzleBoard();
+    button.hidden = !isMyTurn;
+    button.disabled = state.collaborativeMovePending;
+    button.title = "Submit the current board and advance the turn";
   }
 
-  async function saveCollaborativePuzzleProgress(progress) {
-    if (!canEditCollaborativePuzzleBoard() || !progress) return null;
-    const { progress: savedProgress } = await api(`/api/games/${state.game.id}/collaborative-puzzle-progress`, {
-      method: "POST",
-      body: { progress },
-    });
-    state.game.collaborativePuzzleProgress = savedProgress;
-    state.collaborativePuzzleRenderBaseline = clone(savedProgress || {});
-    if (puzzleProgressSignature(savedProgress) !== puzzleProgressSignature(progress)) {
-      state.renderedPuzzleKey = "";
-      syncImportedPuzzleBoard();
+  async function submitCollaborativePuzzleMove() {
+    if (!canEditCollaborativePuzzleBoard()) {
+      syncCollaborativeMoveSubmitButton();
+      restorePuzzleProgressForCurrentBoard();
+      return;
     }
-    return savedProgress;
+    const progress = typeof window.exportPuzzleProgress === "function"
+      ? window.exportPuzzleProgress()
+      : null;
+    const boardProposal = typeof window.buildPuzzleProposalFromBoard === "function"
+      ? window.buildPuzzleProposalFromBoard()
+      : null;
+    await submitCollaborativeTurn(progress, boardProposal?.boardEdges || []);
   }
 
-  async function executeCollaborativePuzzleMove(edge, progress) {
+  async function submitCollaborativeTurn(progress, boardEdges = []) {
     if (state.collaborativeMovePending) return;
     state.collaborativeMovePending = true;
-    if (state.collaborativePuzzleSaveTimer) window.clearTimeout(state.collaborativePuzzleSaveTimer);
-    state.collaborativePuzzleSaveTimer = null;
-    state.pendingCollaborativePuzzleProgress = null;
     try {
-      await saveCurrentPuzzleProgress(progress);
-      const { game } = await api(`/api/games/${state.game.id}/moves`, {
+      const { game } = await api(`/api/games/${state.game.id}/construction/submit`, {
         method: "POST",
-        body: { ...edge, origin: "board", puzzleProgress: progress },
+        body: { puzzleProgress: progress, boardEdges },
       });
       state.game = game;
+      state.pendingCollaborativeMove = null;
       state.selectedNodeId = "";
       state.renderedPuzzleKey = "";
       renderGame();
@@ -4457,7 +4557,12 @@
       const labelByNodeId = allSubmissionNodeLabels(submissions);
       preview.append(createAllSubmissionsBoard(edgeGroups, submissions, layout, labelByNodeId));
     }
-    if (edgeGroups.length) preview.append(createAllSubmissionEdgeList(edgeGroups, submissionCount));
+    if (edgeGroups.length) {
+      const belowBoard = document.createElement("div");
+      belowBoard.className = "mp-all-submissions-below-board";
+      belowBoard.append(createAllSubmissionEdgeList(edgeGroups, submissionCount));
+      preview.append(belowBoard);
+    }
     return preview;
   }
 
@@ -4873,8 +4978,7 @@
     role.className = "argument-node-role";
     role.textContent = submittedRoleLabel(group.piece.label || group.piece.role || group.slot.role || "Piece");
 
-    const value = document.createElement("strong");
-    value.textContent = group.piece.value || group.pieceId;
+    const value = createPuzzlePieceValue(group.piece.value || group.pieceId);
 
     piece.append(role, value, createPieceContributorDots(group.contributors));
     return piece;
@@ -6672,10 +6776,26 @@
     const role = document.createElement("span");
     role.className = "argument-node-role";
     role.textContent = slot.placedRole || slot.role || "Piece";
-    const value = document.createElement("strong");
-    value.textContent = slot.placedValue || "Piece";
+    const value = createPuzzlePieceValue(slot.placedValue || "Piece");
     fragment.append(role, value);
     return fragment;
+  }
+
+  function createPuzzlePieceValue(rawValue) {
+    const value = document.createElement("strong");
+    const text = String(rawValue || "").trim();
+    if (text === "Not specified") {
+      value.className = "not-specified-value";
+      value.setAttribute("aria-label", "Not specified");
+      value.title = "Not specified";
+      const icon = document.createElement("span");
+      icon.className = "not-specified-icon";
+      icon.setAttribute("aria-hidden", "true");
+      value.append(icon);
+    } else {
+      value.textContent = rawValue || "";
+    }
+    return value;
   }
 
   function createSubmittedPuzzleEdges(renderId, edgeSpecs) {
@@ -6754,7 +6874,9 @@
       const start = submissionRectAnchor(sourceRect, targetCenter, 8);
       const end = submissionRectAnchor(targetRect, sourceCenter, 8);
       const curve = submissionEdgeCurve(start, end, role);
-      const labelPoint = submissionPointOnCubic(start, curve.controlOne, curve.controlTwo, end, 0.5);
+      const labelPoint = graph.classList.contains("mp-all-submissions-puzzle-graph")
+        ? submissionMidpoint(sourceCenter, targetCenter)
+        : submissionPointOnCubic(start, curve.controlOne, curve.controlTwo, end, 0.5);
 
       path.setAttribute(
         "d",
@@ -6808,6 +6930,13 @@
     return {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
+    };
+  }
+
+  function submissionMidpoint(left, right) {
+    return {
+      x: (left.x + right.x) / 2,
+      y: (left.y + right.y) / 2,
     };
   }
 
@@ -7404,26 +7533,75 @@
     syncChatDockState(show);
     if (!show) return;
     let lastDividerPhase = null;
-    const parts = [];
+    const fragment = document.createDocumentFragment();
     state.game.chat.forEach((message) => {
       if (message.phase !== lastDividerPhase) {
-        parts.push(`<div class="mp-chat-divider"><span>${escapeHtml(phaseLabel(message.phase))}</span></div>`);
+        const divider = document.createElement("div");
+        divider.className = "mp-chat-divider";
+        const label = document.createElement("span");
+        label.textContent = phaseLabel(message.phase);
+        divider.append(label);
+        fragment.append(divider);
         lastDividerPhase = message.phase;
       }
       const author = (state.game.players || []).find((player) => player.id === message.userId);
-      const teacherBadge = author?.role === "teacher" ? ' <small class="mp-role-badge">teacher</small>' : "";
-      parts.push(`
-        <div class="mp-chat-message">
-          <strong>${escapeHtml(userName(message.userId))}${teacherBadge}</strong>
-          <span>${escapeHtml(message.message)}</span>
-        </div>
-      `);
+      const item = document.createElement("div");
+      item.className = "mp-chat-message";
+
+      const meta = document.createElement("div");
+      meta.className = "mp-chat-message-meta";
+      const authorName = document.createElement("strong");
+      authorName.textContent = userName(message.userId);
+      meta.append(authorName);
+      if (author?.role === "teacher") {
+        const teacherBadge = document.createElement("small");
+        teacherBadge.className = "mp-role-badge";
+        teacherBadge.textContent = "teacher";
+        authorName.append(" ", teacherBadge);
+      }
+      if (roleIsTeacher()) {
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "mp-chat-delete-button";
+        deleteButton.dataset.chatDeleteId = message.id;
+        deleteButton.setAttribute("aria-label", `Delete chat from ${userName(message.userId)}`);
+        deleteButton.title = "Delete chat";
+        deleteButton.textContent = "x";
+        meta.append(deleteButton);
+      }
+
+      const text = document.createElement("span");
+      text.textContent = message.message;
+      item.append(meta, text);
+      fragment.append(item);
     });
     const nearBottom = els.chatLog.scrollHeight - els.chatLog.scrollTop - els.chatLog.clientHeight < 40;
-    els.chatLog.innerHTML = parts.length ? parts.join("") : "<p>No messages yet.</p>";
+    els.chatLog.innerHTML = "";
+    if (state.game.chat.length) {
+      els.chatLog.append(fragment);
+    } else {
+      const empty = document.createElement("p");
+      empty.textContent = "No messages yet.";
+      els.chatLog.append(empty);
+    }
     // Follow new messages only when already at the bottom; don't yank the view
     // away from someone reading history.
     if (nearBottom) els.chatLog.scrollTop = els.chatLog.scrollHeight;
+  }
+
+  async function deleteChat(chatId, button = null) {
+    if (!roleIsTeacher() || !state.game?.id || !chatId) return;
+    if (button) button.disabled = true;
+    try {
+      const { game } = await api(`/api/games/${state.game.id}/chat/${encodeURIComponent(chatId)}`, {
+        method: "DELETE",
+      });
+      state.game = game;
+      renderGame();
+      setStatus("Chat deleted.");
+    } finally {
+      if (button) button.disabled = false;
+    }
   }
 
   function setChatCollapsed(collapsed) {

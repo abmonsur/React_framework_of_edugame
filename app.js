@@ -500,7 +500,7 @@ function renderGame(game, options = {}) {
     : "Complete the whole story graph";
   els.puzzleBoardTitle.textContent = state.puzzleRenderOptions.solutionMode
     ? "Teacher Solution Board"
-    : "Whole Story Puzzle Board";
+    : "MOSAIC Board";
   if (state.puzzleRenderOptions.solutionMode) {
     stopPuzzleTimer();
     state.elapsedSeconds = 0;
@@ -1619,9 +1619,13 @@ function createArgumentPiece(arg, showLabel = true) {
     node.dataset.distractor = "true";
     node.dataset.sourceArgumentId = arg.sourceArgumentId;
   }
+  const value = String(arg.value || "").trim();
+  const valueMarkup = value === "Not specified"
+    ? '<strong class="not-specified-value" aria-label="Not specified" title="Not specified"><span class="not-specified-icon" aria-hidden="true"></span></strong>'
+    : `<strong>${escapeHtml(arg.value)}</strong>`;
   node.innerHTML = `
     ${showLabel ? `<span class="argument-node-role">${escapeHtml(arg.label)}</span>` : ""}
-    <strong>${escapeHtml(arg.value)}</strong>
+    ${valueMarkup}
   `;
   node.setAttribute("aria-pressed", "false");
   node.disabled = !puzzleIsInteractive();

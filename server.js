@@ -361,8 +361,17 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    if (method === "POST" && parts[3] === "construction" && parts[4] === "submit") {
+      const game = engine.submitConstructionTurn(store, gameId, user.id, body);
+      saveStore();
+      sendJson(res, 200, { game });
+      return;
+    }
+
     if (method === "POST" && parts[3] === "construction" && parts[4] === "reset") {
-      const game = engine.resetCollaborativeConstruction(store, gameId, user.id);
+      const game = user.role === "teacher"
+        ? engine.resetCollaborativeConstruction(store, gameId, user.id)
+        : engine.undoCollaborativeConstruction(store, gameId, user.id);
       saveStore();
       sendJson(res, 200, { game });
       return;
@@ -379,6 +388,13 @@ async function handleApi(req, res, url) {
       const chat = engine.addChatMessage(store, gameId, user.id, body);
       saveStore();
       sendJson(res, 201, { chat, game: engine.getGameView(store, gameId, user.id) });
+      return;
+    }
+
+    if (method === "DELETE" && parts[3] === "chat" && parts[4]) {
+      const result = engine.deleteChatMessage(store, gameId, user.id, parts[4]);
+      saveStore();
+      sendJson(res, 200, result);
       return;
     }
 

@@ -9,7 +9,6 @@
 <body class="pre-auth">
   <header class="app-header">
     <div>
-      <p class="eyebrow">MOSAIC GAME</p>
       <h1>MOSAIC GAME</h1>
     </div>
     <div class="header-actions">
@@ -37,6 +36,7 @@
         <span id="mpUserBadge" class="mp-badge">Not signed in</span>
         <button id="mpShowPuzzleButton" type="button" class="secondary" hidden>Show puzzle</button>
         <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
+        <button id="mpBackToMenuButton" type="button" class="secondary" hidden>&larr; Back to main menu</button>
         <button id="mpLogoutButton" type="button" class="secondary" hidden>Log out</button>
       </div>
     </div>
@@ -146,9 +146,6 @@
       </div>
 
       <section id="mpGameWorkspace" class="mp-workspace" hidden>
-        <div class="mp-game-nav">
-          <button id="mpBackToMenuButton" type="button" class="secondary">&larr; Back to main menu</button>
-        </div>
         <div class="mp-phase-bar">
           <div class="mp-game-info">
             <div class="mp-game-info-row">
@@ -199,7 +196,7 @@
 
             <div class="puzzle-board-area mp-shared-puzzle-board-area">
               <div class="board-heading">
-                <h3 id="mpSharedPuzzleBoardTitle" class="subhead">Whole Story Puzzle Board</h3>
+                <h3 id="mpSharedPuzzleBoardTitle" class="subhead">MOSAIC Board</h3>
                 <div class="mp-shared-graph-actions">
                   <div id="mpSharedGraphZoomControls" class="board-zoom-controls mp-shared-graph-zoom-controls" aria-label="Puzzle board zoom controls" hidden>
                     <button id="mpSharedGraphZoomOutButton" class="secondary icon-button" type="button" aria-label="Zoom out puzzle board">-</button>
@@ -208,7 +205,8 @@
                     <button id="mpSharedGraphZoomInButton" class="secondary icon-button" type="button" aria-label="Zoom in puzzle board">+</button>
                     <button id="mpSharedGraphResetZoomButton" class="secondary" type="button">Reset</button>
                   </div>
-                  <button id="mpResetConstructionButton" type="button" class="secondary mp-reset-construction-button" hidden>Reset construction</button>
+                  <button id="mpResetConstructionButton" type="button" class="secondary mp-reset-construction-button" hidden>Reset Board</button>
+                  <button id="mpSubmitCollaborativeMoveButton" type="button" hidden>Submit move</button>
                   <button id="mpComparisonToggleButton" type="button" class="secondary" aria-controls="mpComparisonPanel" aria-expanded="false" hidden>Compare</button>
                   <button id="mpHighlightGuideButton" type="button" class="secondary" aria-controls="mpHighlightGuidePanel" aria-expanded="false" hidden>Highlights</button>
                   <span id="mpTurnSummary" class="mp-badge"></span>
@@ -454,7 +452,7 @@
 
           <div class="puzzle-board-area">
             <div class="board-heading">
-              <h3 id="puzzleBoardTitle" class="subhead">Whole Story Puzzle Board</h3>
+              <h3 id="puzzleBoardTitle" class="subhead">MOSAIC Board</h3>
               <div class="board-zoom-controls" aria-label="Puzzle board zoom controls">
                 <button id="zoomOutButton" class="secondary icon-button" type="button" aria-label="Zoom out">-</button>
                 <input id="puzzleZoomSlider" type="range" min="50" max="240" step="any" value="100" aria-label="Puzzle board zoom">

@@ -241,6 +241,30 @@ test("stage 5 Phase 2 round-robin graph: current player executes one own proposa
   assert.equal(sampleGame(store).chat.length, 1);
 });
 
+test("stage 5 teacher chat moderation: teacher can delete chat but students cannot", () => {
+  const store = seededStore();
+  const game = sampleGame(store);
+  const teacher = userByName(store, "teacher");
+  const maya = userByName(store, "maya");
+  const liam = userByName(store, "liam");
+
+  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.COLLABORATIVE);
+  const chat = engine.addChatMessage(store, game.id, liam.id, { message: "Please remove this." });
+
+  assert.throws(() => {
+    engine.deleteChatMessage(store, game.id, maya.id, chat.id);
+  }, /Only this game's teacher/);
+  assert.equal(sampleGame(store).chat.length, 1);
+
+  const view = engine.deleteChatMessage(store, game.id, teacher.id, chat.id);
+  assert.equal(view.deletedChatId, chat.id);
+  assert.equal(sampleGame(store).chat.length, 0);
+  assert.equal(view.game.chat.length, 0);
+  assert.throws(() => {
+    engine.deleteChatMessage(store, game.id, teacher.id, chat.id);
+  }, /Chat message not found/);
+});
+
 test("stage 5 teacher view: proposals retain each student's submitted work", () => {
   const store = seededStore();
   const game = sampleGame(store);
@@ -840,6 +864,20 @@ test("stage 10 collaborative puzzle board: shared progress follows turn-based bo
   assert.equal(matchingSlotEdges.length, 1);
   assert.equal(matchingSlotEdges[0].target, "planting:patient");
   assert.equal(secondMove.collaborativePuzzleProgress.slots[0].pieceId, "planting:patient");
+
+  const submittedTurn = engine.submitConstructionTurn(store, game.id, first.id, {
+    puzzleProgress: {
+      slots: [{ slotId: "planting:patient", pieceId: "planting:patient" }],
+    },
+    boardEdges: [{
+      edge: { source: "planting:action", target: "planting:agent", label: "does" },
+    }],
+  });
+  assert.equal(submittedTurn.currentTurnUserId, second.id);
+  assert.equal(submittedTurn.collaborativePuzzleProgress.slots[0].pieceId, "planting:patient");
+  assert.ok(submittedTurn.sharedEdges.some((edge) => (
+    edge.source === "planting:action" && edge.target === "planting:agent" && edge.label === "does"
+  )));
 });
 
 test("stage 10 construction reset: teacher restores collaborative graph to initial state", () => {
@@ -885,4 +923,39 @@ test("stage 10 construction reset: teacher restores collaborative graph to initi
   assert.deepEqual(game.scoring, { phase2: null, final: null });
   assert.deepEqual(game.corrections, []);
   assert.equal(game.finalResults, null);
+});
+
+test("stage 10 collaborative construction undo: either player can undo the latest move", () => {
+  const store = seededStore();
+  const game = sampleGame(store);
+  const teacher = userByName(store, "teacher");
+  const firstId = game.players[0];
+  const secondId = game.players[1];
+  const thirdId = game.players[2];
+
+  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.COLLABORATIVE);
+
+  const firstPair = game.nodes.slice(0, 2).map((node) => node.id);
+  const afterFirst = engine.executeNodeMove(store, game.id, firstId, {
+    source: firstPair[0],
+    target: firstPair[1],
+    label: "supports",
+    origin: "board",
+  });
+  assert.equal(afterFirst.currentTurnUserId, secondId);
+
+  const secondPair = game.nodes.slice(2, 4).map((node) => node.id);
+  const afterSecond = engine.executeNodeMove(store, game.id, secondId, {
+    source: secondPair[0],
+    target: secondPair[1],
+    label: "supports",
+    origin: "board",
+  });
+  assert.equal(afterSecond.currentTurnUserId, thirdId);
+  assert.equal(afterSecond.collaborativeConstructionUndoAvailable, true);
+
+  const undone = engine.undoCollaborativeConstruction(store, game.id, firstId);
+  assert.deepEqual(undone.sharedEdges, afterFirst.sharedEdges);
+  assert.equal(undone.currentTurnUserId, secondId);
+  assert.equal(undone.collaborativeConstructionUndoAvailable, true);
 });
