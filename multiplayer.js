@@ -34,17 +34,12 @@
     {
       id: "graph",
       label: "Graph lens",
-      description: "Displays the concepts, relationships, and model structure across alternatives.",
+      description: "Displays model structure and the predictions that follow from each alternative.",
     },
     {
       id: "source",
       label: "Source lens",
       description: "Highlights relationships between model components and links to teacher-provided passages, figures, or data.",
-    },
-    {
-      id: "prediction",
-      label: "Prediction lens",
-      description: "Exposes differences in what competing models predict under a new condition or scenario.",
     },
   ];
   const SUBMISSION_COMPARISON_COLORS = [
@@ -72,6 +67,7 @@
     selectedProposalId: "",
     comparisonLeftId: "",
     comparisonRightId: "",
+    comparisonGraphZoom: 1,
     activeComparisonLens: "graph",
     comparisonScenarioNodeId: "",
     comparisonOverlayOpen: false,
@@ -4206,6 +4202,7 @@
       if (!panel) return;
       panel.innerHTML = "";
       panel.classList.remove("mp-comparison-puzzle-modal");
+      panel.classList.remove("mp-comparison-fullscreen");
       panel.hidden = true;
     });
 
@@ -4224,6 +4221,7 @@
       return;
     }
     panel.classList.toggle("mp-comparison-puzzle-modal", state.activeComparisonLens === "submissions");
+    panel.classList.toggle("mp-comparison-fullscreen", ["graph", "source"].includes(state.activeComparisonLens));
     panel.hidden = false;
 
     let left = null;
@@ -4248,6 +4246,9 @@
 
     const lensTabs = document.createElement("div");
     lensTabs.className = "mp-lens-tabs";
+    if (state.activeComparisonLens === "prediction") {
+      state.activeComparisonLens = "graph";
+    }
     if (!COMPARISON_LENSES.some((lens) => lens.id === state.activeComparisonLens)) {
       state.activeComparisonLens = COMPARISON_LENSES[0].id;
     }
@@ -4504,10 +4505,12 @@
     preview.append(summary);
     if (state.activeComparisonLens === "source") {
       preview.append(createSourceLens(left, right, analysis));
-    } else if (state.activeComparisonLens === "prediction") {
-      preview.append(createPredictionLens(left, right, analysis));
     } else {
-      preview.append(createComparisonLegend(), createGraphicalLens(left, right, analysis));
+      preview.append(
+        createComparisonLegend(),
+        createGraphicalLens(left, right, analysis),
+        createPredictionLens(left, right, analysis),
+      );
     }
     return preview;
   }
@@ -5402,12 +5405,173 @@
 
   function createGraphicalLens(left, right, analysis) {
     const lens = document.createElement("div");
-    lens.className = "mp-graphical-lens";
-    lens.append(
-      createComparisonSide("left", left, analysis.left, analysis.layout),
-      createComparisonSide("right", right, analysis.right, analysis.layout),
-    );
+    lens.className = "mp-graphical-lens mp-combined-graph-lens";
+
+    const heading = document.createElement("div");
+    heading.className = "mp-combined-graph-heading";
+    heading.innerHTML = `
+      <span><i style="--player-color: ${comparisonAlternativeColor(left)}"></i>${escapeHtml(left.label)}</span>
+      <span><i style="--player-color: ${comparisonAlternativeColor(right)}"></i>${escapeHtml(right.label)}</span>
+    `;
+
+    const graphWrapper = document.createElement("div");
+    graphWrapper.className = "mp-comparison-graph mp-combined-comparison-graph";
+
+    const zoomControls = document.createElement("div");
+    zoomControls.className = "mp-comparison-zoom-controls";
+    zoomControls.setAttribute("aria-label", "Graph lens zoom controls");
+    const zoomOut = document.createElement("button");
+    zoomOut.type = "button";
+    zoomOut.className = "secondary icon-button";
+    zoomOut.textContent = "−";
+    zoomOut.setAttribute("aria-label", "Zoom out graph lens");
+    zoomOut.addEventListener("click", () => {
+      state.comparisonGraphZoom = clampNumber((state.comparisonGraphZoom || 1) - 0.1, 0.5, 2.4);
+      renderComparisonView(state.game?.proposals || []);
+    });
+    const zoomIn = document.createElement("button");
+    zoomIn.type = "button";
+    zoomIn.className = "secondary icon-button";
+    zoomIn.textContent = "+";
+    zoomIn.setAttribute("aria-label", "Zoom in graph lens");
+    zoomIn.addEventListener("click", () => {
+      state.comparisonGraphZoom = clampNumber((state.comparisonGraphZoom || 1) + 0.1, 0.5, 2.4);
+      renderComparisonView(state.game?.proposals || []);
+    });
+    const zoomReset = document.createElement("button");
+    zoomReset.type = "button";
+    zoomReset.className = "secondary";
+    zoomReset.textContent = "Reset zoom";
+    zoomReset.addEventListener("click", () => {
+      state.comparisonGraphZoom = 1;
+      renderComparisonView(state.game?.proposals || []);
+    });
+    const zoomValue = document.createElement("span");
+    zoomValue.textContent = `${Math.round((state.comparisonGraphZoom || 1) * 100)}%`;
+    zoomControls.append(zoomOut, zoomIn, zoomReset, zoomValue);
+
+    const viewport = document.createElement("div");
+    viewport.className = "mp-comparison-graph-viewport";
+    const svg = createCombinedComparisonSvg(left, right, analysis);
+    const zoom = clampNumber(state.comparisonGraphZoom || 1, 0.5, 2.4);
+    svg.style.width = `${analysis.layout.width * zoom}px`;
+    svg.style.height = `${analysis.layout.height * zoom}px`;
+    svg.style.minWidth = "0";
+    svg.style.maxWidth = "none";
+    viewport.append(svg);
+    graphWrapper.append(zoomControls, viewport);
+    lens.append(heading, graphWrapper);
     return lens;
+  }
+
+  function createCombinedComparisonSvg(left, right, analysis) {
+    const layout = analysis.layout;
+    const svg = createSvgElement("svg", {
+      viewBox: `0 0 ${layout.width} ${layout.height}`,
+      role: "img",
+      "aria-label": `${left.label} and ${right.label} combined graph`,
+    });
+    const markerBase = `comparison-combined-${String(left.id)}-${String(right.id)}`.replace(/[^a-zA-Z0-9_-]/g, "-");
+    const colors = {
+      left: comparisonAlternativeColor(left),
+      right: comparisonAlternativeColor(right),
+    };
+    const defs = createSvgElement("defs");
+    appendSvgArrowMarker(defs, `${markerBase}-left`, colors.left);
+    appendSvgArrowMarker(defs, `${markerBase}-right`, colors.right);
+    svg.append(defs);
+
+    const entries = [
+      ...analysis.left.edges.map((item) => ({ ...item, owner: "left" })),
+      ...analysis.right.edges.map((item) => ({ ...item, owner: "right" })),
+    ];
+    const edgeGroups = new Map();
+    entries.forEach((entry) => {
+      const key = comparisonEdgeKey(entry.edge);
+      if (!edgeGroups.has(key)) edgeGroups.set(key, []);
+      edgeGroups.get(key).push(entry);
+    });
+
+    const edgeLayer = createSvgElement("g", { class: "mp-comparison-edge-layer" });
+    edgeGroups.forEach((group) => {
+      group.forEach((entry, laneIndex) => {
+        const source = layout.positions.get(entry.edge.source);
+        const target = layout.positions.get(entry.edge.target);
+        if (!source || !target) return;
+        const visualClass = comparisonVisualClass(entry.status);
+        const edgeGeometry = comparisonEdgeGeometry(source, target, layout, laneIndex, group.length);
+        const path = createSvgElement("path", {
+          class: `mp-comparison-edge ${visualClass} ${entry.status}`,
+          d: edgeGeometry.path,
+          "marker-end": `url(#${markerBase}-${entry.owner})`,
+          style: `stroke: ${colors[entry.owner]};`,
+        });
+        edgeLayer.append(path);
+
+        const label = createSvgElement("text", {
+          class: `mp-comparison-edge-label ${visualClass}`,
+          x: edgeGeometry.label.x,
+          y: edgeGeometry.label.y + (laneIndex - (group.length - 1) / 2) * 12,
+        });
+        label.textContent = entry.edge.label;
+        edgeLayer.append(label);
+      });
+    });
+    svg.append(edgeLayer);
+
+    const nodeLayer = createSvgElement("g", { class: "mp-comparison-node-layer" });
+    const leftNodeIds = new Set(analysis.left.edges.flatMap((item) => [item.edge.source, item.edge.target]));
+    const rightNodeIds = new Set(analysis.right.edges.flatMap((item) => [item.edge.source, item.edge.target]));
+    layout.nodeIds.forEach((nodeId) => {
+      const position = layout.positions.get(nodeId);
+      if (!position) return;
+      const node = (state.game?.nodes || []).find((candidate) => candidate.id === nodeId);
+      const status = leftNodeIds.has(nodeId) && rightNodeIds.has(nodeId) ? "same" : "unique";
+      const group = createSvgElement("g", {
+        class: `mp-comparison-node ${status}`,
+        transform: `translate(${position.x} ${position.y})`,
+      });
+      group.append(createSvgElement("rect", {
+        x: -layout.nodeWidth / 2,
+        y: -layout.nodeHeight / 2,
+        width: layout.nodeWidth,
+        height: layout.nodeHeight,
+        rx: 8,
+      }));
+
+      const event = comparisonEventForNode(nodeId);
+      const scene = event ? sceneForSubmittedEvent(event) : null;
+      const imageSrc = event && (nodeId === event.id || node?.type === "action")
+        ? scene?.image_data_url || scene?.image_url || ""
+        : "";
+      if (imageSrc) {
+        group.append(createSvgElement("image", {
+          class: "mp-comparison-node-image",
+          x: -layout.nodeWidth / 2 + 8,
+          y: -layout.nodeHeight / 2 + 8,
+          width: layout.nodeWidth - 16,
+          height: 58,
+          href: imageSrc,
+          preserveAspectRatio: "xMidYMid slice",
+        }));
+      }
+      appendSvgLabel(group, nodeLabel(nodeId), 0, imageSrc ? 42 : -5, {
+        className: "mp-comparison-node-label",
+        maxChars: 14,
+        maxLines: 2,
+      });
+      const type = createSvgElement("text", {
+        class: "mp-comparison-node-type",
+        x: 0,
+        y: imageSrc ? 57 : 20,
+        "text-anchor": "middle",
+      });
+      type.textContent = node?.type || "node";
+      group.append(type);
+      nodeLayer.append(group);
+    });
+    svg.append(nodeLayer);
+    return svg;
   }
 
   function createSourceLens(left, right, analysis) {
@@ -5937,27 +6101,36 @@
   }
 
   function comparisonGraphLayout(nodeIds) {
-    const width = 640;
-    const nodeWidth = 126;
-    const nodeHeight = 54;
-    const columns = nodeIds.length <= 1 ? 1 : Math.min(3, nodeIds.length);
-    const leftPad = columns === 1 ? width / 2 : 76;
-    const colGap = columns === 1 ? 0 : (width - leftPad * 2) / (columns - 1);
-    const rowHeight = 92;
-    const top = 44;
+    const width = 1040;
+    const nodeWidth = 184;
+    const nodeHeight = 128;
+    const top = 100;
+    const rowHeight = 238;
+    const eventRows = new Map();
+    const eventIds = [...new Set(nodeIds.map(discussionEventIdForNode))];
+    eventIds.forEach((eventId, index) => eventRows.set(eventId, index));
     const positions = new Map();
     nodeIds.forEach((nodeId, index) => {
-      const column = index % columns;
-      const row = Math.floor(index / columns);
+      const node = (state.game?.nodes || []).find((candidate) => candidate.id === nodeId);
+      const eventId = discussionEventIdForNode(nodeId);
+      const role = nodeId === eventId ? "action" : String(node?.type || "").toLowerCase();
+      const row = eventRows.has(eventId) ? eventRows.get(eventId) : Math.floor(index / 3);
+      const lane = {
+        agent: { x: 150, y: -54 },
+        patient: { x: 150, y: 54 },
+        location: { x: 890, y: -54 },
+        time: { x: 890, y: 54 },
+        action: { x: 520, y: 0 },
+      }[role] || { x: 520, y: (index % 2 ? 54 : -54) };
       positions.set(nodeId, {
-        x: leftPad + column * colGap,
-        y: top + row * rowHeight,
+        x: lane.x,
+        y: top + row * rowHeight + lane.y,
       });
     });
-    const rows = Math.ceil(nodeIds.length / columns);
+    const rows = Math.max(eventRows.size, Math.ceil(nodeIds.length / 3));
     return {
       width,
-      height: Math.max(260, top + rows * rowHeight + 34),
+      height: Math.max(360, top + rows * rowHeight + 92),
       nodeIds,
       positions,
       nodeWidth,
@@ -6019,13 +6192,9 @@
       "aria-label": `${alternative.label} graph fragment`,
     });
     const markerBase = `comparison-${side}-${String(alternative.id).replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    const arrowColor = comparisonAlternativeColor(alternative);
     const defs = createSvgElement("defs");
-    [
-      ["same", "#617189"],
-      ["unique", "#b7791f"],
-      ["changed", "#b42318"],
-      ["context", "#9aa7b5"],
-    ].forEach(([status, color]) => appendSvgArrowMarker(defs, `${markerBase}-${status}`, color));
+    appendSvgArrowMarker(defs, `${markerBase}-player`, arrowColor);
     svg.append(defs);
 
     if (!layout.nodeIds.length) {
@@ -6050,7 +6219,8 @@
       const path = createSvgElement("path", {
         class: `mp-comparison-edge ${visualClass} ${analysis.status}`,
         d: edgeGeometry.path,
-        "marker-end": `url(#${markerBase}-${visualClass})`,
+        "marker-end": `url(#${markerBase}-player)`,
+        style: `stroke: ${arrowColor};`,
       });
       edgeLayer.append(path);
 
@@ -6081,7 +6251,23 @@
         height: layout.nodeHeight,
         rx: 8,
       }));
-      appendSvgLabel(group, nodeLabel(nodeId), 0, -5, {
+      const event = comparisonEventForNode(nodeId);
+      const scene = event ? sceneForSubmittedEvent(event) : null;
+      const imageSrc = event && (nodeId === event.id || node?.type === "action")
+        ? scene?.image_data_url || scene?.image_url || ""
+        : "";
+      if (imageSrc) {
+        group.append(createSvgElement("image", {
+          class: "mp-comparison-node-image",
+          x: -layout.nodeWidth / 2 + 8,
+          y: -layout.nodeHeight / 2 + 8,
+          width: layout.nodeWidth - 16,
+          height: 58,
+          href: imageSrc,
+          preserveAspectRatio: "xMidYMid slice",
+        }));
+      }
+      appendSvgLabel(group, nodeLabel(nodeId), 0, imageSrc ? 42 : -5, {
         className: "mp-comparison-node-label",
         maxChars: 14,
         maxLines: 2,
@@ -6089,7 +6275,7 @@
       const type = createSvgElement("text", {
         class: "mp-comparison-node-type",
         x: 0,
-        y: 20,
+        y: imageSrc ? 57 : 20,
         "text-anchor": "middle",
       });
       type.textContent = status === "ghost" ? "absent" : node?.type || "node";
@@ -6100,21 +6286,34 @@
     return svg;
   }
 
-  function comparisonEdgeGeometry(source, target, layout) {
+  function comparisonEventForNode(nodeId) {
+    const eventId = discussionEventIdForNode(nodeId);
+    return (state.game?.puzzleData?.events || []).find((event) => event.id === eventId) || null;
+  }
+
+  function comparisonAlternativeColor(alternative) {
+    if (alternative?.type !== "proposal") return "#617189";
+    return playerColor(alternative.proposal?.playerId || alternative.proposalId || alternative.id);
+  }
+
+  function comparisonEdgeGeometry(source, target, layout, laneIndex = 0, laneCount = 1) {
     const dx = target.x - source.x;
     const dy = target.y - source.y;
     const length = Math.hypot(dx, dy) || 1;
     const sourceGap = layout.nodeWidth / 2 + 8;
     const targetGap = layout.nodeWidth / 2 + 10;
+    const normalX = -dy / length;
+    const normalY = dx / length;
+    const laneOffset = (laneIndex - (laneCount - 1) / 2) * 24;
     const start = {
-      x: source.x + (dx / length) * sourceGap,
-      y: source.y + (dy / length) * (layout.nodeHeight / 2 + 6),
+      x: source.x + (dx / length) * sourceGap + normalX * laneOffset,
+      y: source.y + (dy / length) * (layout.nodeHeight / 2 + 6) + normalY * laneOffset,
     };
     const end = {
-      x: target.x - (dx / length) * targetGap,
-      y: target.y - (dy / length) * (layout.nodeHeight / 2 + 8),
+      x: target.x - (dx / length) * targetGap + normalX * laneOffset,
+      y: target.y - (dy / length) * (layout.nodeHeight / 2 + 8) + normalY * laneOffset,
     };
-    const curveOffset = Math.min(50, Math.abs(dx) * 0.12 + (Math.abs(dy) < 20 ? 30 : 12));
+    const curveOffset = Math.min(50, Math.abs(dx) * 0.12 + (Math.abs(dy) < 20 ? 30 : 12)) + Math.abs(laneOffset) * 0.3;
     return {
       path: `M ${start.x} ${start.y} C ${start.x + dx * 0.34} ${start.y - curveOffset}, ${end.x - dx * 0.34} ${end.y - curveOffset}, ${end.x} ${end.y}`,
       label: {

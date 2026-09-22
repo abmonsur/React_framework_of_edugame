@@ -92,6 +92,31 @@ button.secondary:disabled:focus-visible {
   border-bottom: 1px solid var(--line);
 }
 
+.app-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.app-header-logo-wrap {
+  position: relative;
+  flex: 0 0 58px;
+  width: 58px;
+  height: 64px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.app-header-logo {
+  position: absolute;
+  top: -34px;
+  left: -60px;
+  width: 175px;
+  max-width: none;
+  height: 175px;
+}
+
 .header-actions {
   display: flex;
   align-items: center;
@@ -728,6 +753,21 @@ body.mp-phase-discussion #mpChatPanel {
   box-shadow: 0 22px 70px rgba(15, 23, 42, 0.28);
 }
 
+.mp-comparison-panel.mp-comparison-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  min-height: 100vh;
+  overflow: auto;
+  padding: clamp(12px, 2vw, 24px);
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 22px 70px rgba(15, 23, 42, 0.28);
+}
+
 .mp-comparison-puzzle-modal .mp-comparison-heading {
   min-width: 0;
 }
@@ -1114,6 +1154,86 @@ body.mp-phase-discussion #mpChatPanel {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.mp-combined-graph-lens {
+  grid-template-columns: 1fr;
+}
+
+.mp-combined-graph-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mp-combined-graph-heading span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid #dbe2ec;
+  border-radius: 6px;
+  color: #334051;
+  background: #fff;
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.mp-combined-graph-heading i {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--player-color, #617189);
+}
+
+.mp-combined-comparison-graph {
+  min-height: 420px;
+}
+
+.mp-comparison-zoom-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.mp-comparison-zoom-controls .icon-button {
+  min-width: 34px;
+  min-height: 32px;
+  padding: 0 8px;
+}
+
+.mp-comparison-zoom-controls span {
+  min-width: 48px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  text-align: center;
+}
+
+.mp-comparison-graph-viewport {
+  min-width: 0;
+  min-height: 420px;
+  max-height: min(70vh, 820px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background:
+    linear-gradient(#edf1f6 1px, transparent 1px),
+    linear-gradient(90deg, #edf1f6 1px, transparent 1px),
+    #fbfcfe;
+  background-size: 22px 22px;
+}
+
+.mp-comparison-graph-viewport svg {
+  display: block;
+  min-width: 0;
+  width: auto;
+  height: auto;
 }
 
 .mp-evidence-lens,
@@ -3018,7 +3138,7 @@ body.mp-phase-discussion #mpChatPanel {
   display: grid;
   place-items: center;
   width: 100%;
-  max-width: 132px;
+  max-width: 198px;
   margin: 0 auto 4px;
   overflow: hidden;
   border: 1px solid #d2dbe8;
@@ -3220,7 +3340,7 @@ body.mp-phase-discussion #mpChatPanel {
 }
 
 .mp-puzzle-graph-canvas .mp-node .event-action-art {
-  max-width: 132px;
+  max-width: 198px;
 }
 
 .mp-shared-puzzle-loose-node-list {
@@ -3513,6 +3633,14 @@ body.mp-phase-discussion #mpChatPanel {
     z-index: 80;
   }
 
+  .mp-graph-surface .mp-comparison-panel.mp-comparison-fullscreen {
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    border-radius: 0;
+    z-index: 140;
+  }
+
   .mp-graphical-lens,
   .mp-evidence-lens,
   .mp-prediction-lens,
@@ -3652,7 +3780,7 @@ body.mp-phase-discussion #mpChatPanel {
   }
 
   .event-action-art {
-    max-width: 96px;
+    max-width: 144px;
   }
 
   .argument-edge-label {

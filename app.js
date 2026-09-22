@@ -902,7 +902,6 @@ function createPuzzleEventColumnCard(event) {
   const body = document.createElement("div");
   body.className = "puzzle-event-card-body";
   body.innerHTML = `
-    <span class="piece-number">Scene ${event.scene_index + 1} / Event ${event.order + 1}</span>
     <span class="argument-node-role">Action</span>
     <strong>${escapeHtml(event.trigger || "Not specified")}</strong>
   `;
@@ -933,7 +932,6 @@ function createEventPuzzleCard(event, hideMissing = true, showDescription = fals
   const body = document.createElement("div");
   body.className = "event-puzzle-body";
   body.innerHTML = `
-    <span class="piece-number">Scene ${event.scene_index + 1} / Event ${event.order + 1}</span>
     ${showDescription ? `<h3>${escapeHtml(event.description)}</h3>` : ""}
   `;
 
@@ -987,7 +985,6 @@ function createStoryEventCluster(event, graph) {
     ? "argument-node action-node event-action-node"
     : `argument-node action-node event-action-node ${interactive ? "movable-image-node" : ""}`;
   actionNode.innerHTML = `
-    <span class="piece-number">Scene ${event.scene_index + 1} / Event ${event.order + 1}</span>
     <span class="argument-node-role">Action</span>
     <strong>${escapeHtml(event.trigger)}</strong>
   `;
