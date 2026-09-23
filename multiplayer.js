@@ -177,6 +177,10 @@
     toast: document.querySelector("#mpToast"),
     toastMessage: document.querySelector("#mpToastMessage"),
     toastClose: document.querySelector("#mpToastClose"),
+    homeView: document.querySelector("#mpHomeView"),
+    myGamesView: document.querySelector("#mpMyGamesView"),
+    homeNavButton: document.querySelector("#mpHomeNavButton"),
+    myGamesNavButton: document.querySelector("#mpMyGamesNavButton"),
   };
 
   let toastTimer = null;
@@ -195,7 +199,7 @@
   let submissionBoardRenderCount = 0;
   let activeSubmissionBoardPan = null;
   let activeSharedGraphPan = null;
-
+  let selectedTeacherProposalPlayerId = null;
   function setStatus(message, isError = false) {
     els.status.textContent = message || "";
     els.status.classList.toggle("error", isError);
@@ -2772,7 +2776,7 @@
         safeStorageRemove("mpGameId");
         renderGame();
         renderGameList();
-        setStatus("Ready. Enter a game code.");
+        setStatus("");
       } catch (error) {
         setStatus(error.message, true);
       }
@@ -2843,7 +2847,36 @@
       closeGameView();
       loadGames().catch((error) => setStatus(error.message, true));
     });
+    document
+    .querySelector("#mpCopyJoinCodeButton")
+    ?.addEventListener("click", async () => {
+      const code =
+        document
+          .querySelector("#mpJoinCode")
+          ?.textContent
+          ?.trim();
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code);
+        const button =
+          document.querySelector("#mpCopyJoinCodeButton");
+        if (!button) return;
+        const originalText = button.textContent;
+        button.textContent = "Copied ✓";
+        setTimeout(() => {
+          button.textContent = originalText;
+        }, 1500);
+      } catch (error) {
+        setStatus("Could not copy the join code.", true);
+      }
+    });
+    els.homeNavButton?.addEventListener("click", () => {
+      showHomeView();
+    });
 
+    els.myGamesNavButton?.addEventListener("click", () => {
+      showMyGamesView();
+    });
     els.refreshButton.addEventListener("click", () => refreshSession());
     els.showPuzzleButton.addEventListener("click", () => {
       const target = usesPuzzleBoardSharedGraph() ? els.sharedGraphPanel : document.querySelector(".game-panel");
@@ -3027,6 +3060,8 @@
     safeStorageRemove("mpGameId");
     // Show the signed-in workspace right away; the game data streams in behind it.
     renderAuthState();
+    // Every fresh login starts on the Home page.
+    showHomeView();
     setStatus(sharedServerStatus(`Signed in as ${state.user.username}.${savedToken ? "" : " Session storage is unavailable, so reload will sign out."}`), !savedToken);
     els.gameList.innerHTML = "<p>Loading your games…</p>";
     await loadGames();
@@ -3441,7 +3476,24 @@
     if (els.backToMenuButton) els.backToMenuButton.hidden = !signedIn || !state.game;
     els.userBadge.textContent = signedIn ? `${state.user.username} (${state.user.role})` : "Not signed in";
     const isTeacher = state.user?.role === "teacher";
+    const dashboardEyebrow = document.querySelector("#mpDashboardEyebrow");
+    const dashboardTitle = document.querySelector("#mpDashboardTitle");
+    const dashboardSubtitle = document.querySelector("#mpDashboardSubtitle");
+    if (dashboardEyebrow) {
+      dashboardEyebrow.textContent =
+        isTeacher ? "TEACHER DASHBOARD" : "STUDENT DASHBOARD";
+    }
+    if (dashboardTitle) {
+      dashboardTitle.textContent =
+        isTeacher ? "Manage Your Games" : `Welcome, ${state.user?.username || "Student"}`;
+    }
+    if (dashboardSubtitle) {
+      dashboardSubtitle.textContent = isTeacher
+        ? "Create a new game or continue an active classroom session."
+        : "Join your class game or continue where you left off.";
+    }
     document.body.classList.toggle("mp-teacher", signedIn && isTeacher);
+    document.body.classList.toggle("mp-student",signedIn && !isTeacher);
     els.createGameForm.hidden = !isTeacher;
     els.joinGameForm.hidden = signedIn && isTeacher;
     if (els.gameListTitle) {
@@ -3455,20 +3507,158 @@
     syncSubmitPuzzleButton();
   }
 
+  function showHomeView() {
+    if (!els.homeView || !els.myGamesView) return;
+    // If a game is currently open, exit it using the
+    // application's existing cleanup logic.
+    if (state.game) {
+      closeGameView();
+    }
+    // Show Home.
+    els.homeView.hidden = false;
+    els.myGamesView.hidden = true;
+    // Game workspace should not be visible on Home.
+    if (els.workspace) {
+      els.workspace.hidden = true;
+    }
+    // Puzzle/Shared Board only belongs inside a game.
+    if (els.showPuzzleButton) {
+      els.showPuzzleButton.hidden = true;
+    }
+    // Navigation state.
+    els.homeNavButton?.classList.add("active");
+    els.myGamesNavButton?.classList.remove("active");
+    document.body.classList.add("mp-view-home");
+    document.body.classList.remove("mp-view-my-games");
+  }
+
+  function showMyGamesView() {
+    if (!els.homeView || !els.myGamesView) return;
+    // If a game is currently open, exit it using the
+    // application's existing cleanup logic.
+    if (state.game) {
+      closeGameView();
+    }
+    // Hide Home and show My Games.
+    els.homeView.hidden = true;
+    els.myGamesView.hidden = false;
+    // Game workspace should not be visible here.
+    if (els.workspace) {
+      els.workspace.hidden = true;
+    }
+    // Puzzle/Shared Board only belongs inside a game.
+    if (els.showPuzzleButton) {
+      els.showPuzzleButton.hidden = true;
+    }
+    // Navigation state.
+    els.homeNavButton?.classList.remove("active");
+    els.myGamesNavButton?.classList.add("active");
+    document.body.classList.remove("mp-view-home");
+    document.body.classList.add("mp-view-my-games");
+    // Render the games already stored in state.
+    renderGameList();
+    // Refresh from the server so My Games is current.
+    loadGames().catch((error) => {
+      setStatus(error.message, true);
+    });
+  }
   function renderGameList() {
     els.gameList.innerHTML = "";
+    const isTeacher = roleIsTeacher();
+    // Change heading based on role.
+    if (els.gameListTitle) {
+      els.gameListTitle.textContent = isTeacher
+        ? "Active Games"
+        : "Your Active Games";
+    }
+    // Update active game count.
+    const countBadge = document.querySelector("#mpActiveGameCount");
+    if (countBadge) {
+      countBadge.textContent =
+        `${state.games.length} ${state.games.length === 1 ? "Game" : "Games"}`;
+      countBadge.hidden = state.games.length === 0;
+    }
+    // Empty state.
     if (!state.games.length) {
-      els.gameList.innerHTML = "<p>No games yet.</p>";
+      const empty = document.createElement("div");
+      empty.className = "mp-games-empty";
+      empty.innerHTML = `
+        <div class="mp-games-empty-icon" aria-hidden="true">○</div>
+        <strong>
+          ${isTeacher
+            ? "No active games"
+            : "You haven't joined a game yet"}
+        </strong>
+        <p>
+          ${isTeacher
+            ? "Create a new game to start a classroom session."
+            : "Enter the code from your teacher to join a game."}
+        </p>
+      `;
+      els.gameList.append(empty);
       return;
     }
     state.games.forEach((game) => {
+      const card = document.createElement("article");
+      card.className = "mp-game-card";
+      // Highlight currently selected game if there is one.
+      if (game.id === state.selectedGameId) {
+        card.classList.add("selected");
+      }
+      const content = document.createElement("div");
+      content.className = "mp-game-card-content";
+
+
+      // -----------------------------------------
+      // Card heading
+      // -----------------------------------------
+      const heading = document.createElement("div");
+      heading.className = "mp-game-card-heading";
+      const titleGroup = document.createElement("div");
+      titleGroup.className = "mp-game-card-title-group";
+      const title = document.createElement("h4");
+      title.textContent = game.title || "MOSAIC Game";
+      const phase = document.createElement("p");
+      phase.className = "mp-game-card-phase";
+      phase.textContent = phaseLabel(game.phase);
+      titleGroup.append(title, phase);
+      // Active status
+      const status = document.createElement("span");
+      status.className = "mp-game-status";
+      const statusDot = document.createElement("span");
+      statusDot.className = "mp-game-status-dot";
+      statusDot.setAttribute("aria-hidden", "true");
+      const statusText = document.createElement("span");
+      statusText.textContent = "Active";
+      status.append(statusDot, statusText);
+      heading.append(titleGroup, status);
+      // -----------------------------------------
+      // Card footer
+      // -----------------------------------------
+
+      const footer = document.createElement("div");
+      footer.className = "mp-game-card-footer";
+      const helper = document.createElement("span");
+      helper.className = "mp-game-card-helper";
+      helper.textContent = isTeacher
+        ? "Classroom session"
+        : "Continue your session";
+
+      // Open / Continue button
       const button = document.createElement("button");
       button.type = "button";
-      button.className = game.id === state.selectedGameId ? "" : "secondary";
-      button.textContent = `${game.title} (${phaseLabel(game.phase)})`;
+      button.className = "mp-open-game-button";
+      button.textContent = isTeacher
+        ? "Open Game →"
+        : "Continue →";
+      // IMPORTANT:
+      // Keep your existing loadGame logic.
       button.addEventListener("click", async () => {
-        const buttons = Array.from(els.gameList.querySelectorAll("button"));
-        buttons.forEach((candidate) => { candidate.disabled = true; });
+        const buttons =
+          Array.from(els.gameList.querySelectorAll("button"));
+        buttons.forEach((candidate) => {
+          candidate.disabled = true;
+        });
         button.classList.add("mp-btn-loading");
         try {
           await loadGame(game.id);
@@ -3476,24 +3666,26 @@
           setStatus(error.message, true);
         } finally {
           button.classList.remove("mp-btn-loading");
-          buttons.forEach((candidate) => { candidate.disabled = false; });
+          buttons.forEach((candidate) => {
+            candidate.disabled = false;
+          });
         }
       });
-      els.gameList.append(button);
+      footer.append(helper, button);
+      content.append(heading, footer);
+      card.append(content);
+      els.gameList.append(card);
     });
   }
 
   function renderPhaseProgress() {
     if (!els.phaseProgress) return;
     els.phaseProgress.innerHTML = "";
-    const currentIndex = PHASE_ORDER.indexOf(state.game?.phase);
-    PHASE_ORDER.forEach((phase, index) => {
-      const step = document.createElement("span");
-      const position = index < currentIndex ? "done" : index === currentIndex ? "current" : "upcoming";
-      step.className = `mp-phase-step ${position}`;
-      step.textContent = phaseLabel(phase);
-      els.phaseProgress.append(step);
-    });
+    if (!state.game?.phase) return;
+    const phase = document.createElement("span");
+    phase.className = "mp-current-phase-badge";
+    phase.textContent = phaseLabel(state.game.phase);
+    els.phaseProgress.append(phase);
   }
 
   function renderGame() {
@@ -3504,6 +3696,7 @@
     document.body.classList.toggle("mp-has-puzzle", boardVisible);
     document.body.classList.toggle("mp-phase-final", state.game?.phase === "final_results");
     document.body.classList.toggle("mp-phase-discussion", state.game?.phase === "scoring_discussion");
+    document.body.classList.toggle("mp-phase-initial-proposals", state.game?.phase === "initial_proposals" || state.game?.phase === "collaborative_construction");
     document.body.classList.toggle("mp-collaborative-puzzle", usesCollaborativePuzzleBoard());
     els.sharedPuzzleLayout?.classList.toggle("mp-shared-puzzle-live", usesCollaborativePuzzleBoard());
     renderBoardBanner();
@@ -3514,22 +3707,47 @@
     }
     if (!state.game) {
       els.workspace.hidden = true;
+      // Hide the puzzle/board navigation when no game is open.
+      if (els.showPuzzleButton) {
+        els.showPuzzleButton.hidden = true;
+      }
       state.pendingCollaborativeMove = null;
       syncCollaborativeMoveSubmitButton();
-      if (els.backToMenuButton) els.backToMenuButton.hidden = true;
-      if (els.phaseControlRow) els.phaseControlRow.hidden = true;
+      if (els.backToMenuButton) {
+        els.backToMenuButton.hidden = true;
+      }
+      if (els.phaseControlRow) {
+        els.phaseControlRow.hidden = true;
+      }
       document.body.classList.remove("mp-chat-docked");
       document.body.classList.remove("mp-chat-collapsed");
       document.body.classList.remove("mp-collaborative-puzzle");
-      els.sharedPuzzleLayout?.classList.remove("mp-shared-puzzle-live");
-      if (els.resetConstructionButton) els.resetConstructionButton.hidden = true;
+      els.sharedPuzzleLayout?.classList.remove(
+        "mp-shared-puzzle-live"
+      );
+      if (els.resetConstructionButton) {
+        els.resetConstructionButton.hidden = true;
+      }
       syncSubmitPuzzleButton();
       syncHighlightGuide();
       return;
     }
-
+    // A game is open.
+    // Hide the Home and My Games views.
+    if (els.homeView) {
+      els.homeView.hidden = true;
+    }
+    if (els.myGamesView) {
+      els.myGamesView.hidden = true;
+    }
+    // Neither Home nor My Games is selected while playing.
+    els.homeNavButton?.classList.remove("active");
+    els.myGamesNavButton?.classList.remove("active");
+    // Show the existing game workspace.
     els.workspace.hidden = false;
-    if (els.backToMenuButton) els.backToMenuButton.hidden = false;
+    if (els.backToMenuButton) {
+      els.backToMenuButton.hidden = false;
+    }
     els.gameTitle.textContent = state.game.title;
     els.joinCode.textContent = state.game.joinCode;
     renderPhaseProgress();
@@ -3539,14 +3757,18 @@
     if (els.phaseControlRow) els.phaseControlRow.hidden = !roleIsTeacher() || !(prevPhase || nextPhase);
     els.nextPhaseButton.hidden = !roleIsTeacher() || !nextPhase;
     if (nextPhase) {
-      els.nextPhaseButton.textContent = `Next phase: ${phaseLabel(nextPhase)} →`;
+      els.nextPhaseButton.textContent = `Start ${phaseLabel(nextPhase)} →`;
     }
     els.prevPhaseButton.hidden = !roleIsTeacher() || !prevPhase;
     if (prevPhase) {
-      els.prevPhaseButton.textContent = `← Previous phase: ${phaseLabel(prevPhase)}`;
+      els.prevPhaseButton.textContent =
+        `← ${phaseLabel(prevPhase)}`;
+
+      els.prevPhaseButton.title =
+        `Go back to ${phaseLabel(prevPhase)}`;
     }
     els.showPuzzleButton.hidden = !state.game.puzzleData?.events?.length;
-    els.showPuzzleButton.textContent = usesPuzzleBoardSharedGraph() ? "Show shared board" : "Show puzzle";
+    els.showPuzzleButton.textContent = usesPuzzleBoardSharedGraph() ? "Shared board" : "View puzzle";
     syncSubmitPuzzleButton();
     // The shared puzzle board is only built from Collaborative Construction onward,
     // and turns only exist in the two round-robin phases.
@@ -3574,7 +3796,7 @@
     // Students read the story on their board, so the duplicated source text is
     // teacher-only (kept for students in graph-only games where it is the only
     // copy of their assigned texts).
-    els.assignedTexts.hidden = !roleIsTeacher() && boardVisible;
+    //els.assignedTexts.hidden = !roleIsTeacher() && boardVisible;
     if (els.proposalsPanel && els.belowBoard && proposalsHome) {
       if (els.proposalsPanel.parentElement === els.belowBoard) {
         proposalsHome.insertBefore(els.proposalsPanel, els.scoringPanel);
@@ -3907,7 +4129,18 @@
 
   function renderAssignments() {
     els.playerList.innerHTML = "";
-    state.game.players.forEach((user) => {
+    const students =
+    state.game.players.filter(
+      (user) => user.role === "student"
+    );
+    const studentCount =
+      document.querySelector("#mpStudentCount");
+    if (studentCount) {
+      studentCount.textContent = students.length;
+    }
+    state.game.players
+      .filter((user) => user.role === "student")
+      .forEach((user) => {
       const chip = document.createElement("span");
       chip.className = "mp-chip mp-player-chip";
       chip.style.setProperty("--player-color", playerColor(user.id));
@@ -3919,11 +4152,8 @@
       const name = document.createElement("span");
       name.textContent = user.username;
 
-      const role = document.createElement("small");
-      role.textContent = user.role;
-
-      chip.append(marker, name, role);
-      if (roleIsTeacher() && user.role === "student") {
+      chip.append(marker, name);
+      if (roleIsTeacher() && state.game.phase === "setup") {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "mp-remove-player-button";
@@ -3987,62 +4217,505 @@
   }
 
   function renderProposals() {
-    const usePuzzleProposal = canSubmitProposal() && Boolean(state.game.puzzleData?.events?.length);
+    const usePuzzleProposal =
+      canSubmitProposal() &&
+      Boolean(state.game.puzzleData?.events?.length);
     els.puzzleProposalTools.hidden = true;
-    els.proposalForm.hidden = !canSubmitProposal() || usePuzzleProposal;
+    els.proposalForm.hidden =
+      !canSubmitProposal() || usePuzzleProposal;
     els.proposalList.innerHTML = "";
 
-    const visibleProposals = state.game.proposals || [];
+    const visibleProposals =
+      state.game.proposals || [];
     renderComparisonView(visibleProposals);
-    if (!visibleProposals.length && !roleIsTeacher()) {
-      const boardPointer = document.body.classList.contains("mp-has-puzzle")
-        ? " Build it on the proposal board above and click “Submit initial proposal”."
-        : "";
-      els.proposalList.innerHTML = state.game.phase === "initial_proposals"
-        ? `<p>You have not yet submitted a proposal.${boardPointer}</p>`
-        : "<p>You did not submit a proposal during Initial Proposals.</p>";
+
+    /* =====================================================
+      TEACHER + INITIAL PROPOSALS
+      New master-detail review layout
+      ===================================================== */
+      if (roleIsTeacher() && state.game.phase !== "setup") {
+        // Hide/clear the old proposal review UI.
+        if (els.proposalReview) {
+          els.proposalReview.hidden = true;
+          els.proposalReview.innerHTML = "";
+        }
+        // Remove any layout classes left behind by the old review system.
+        els.proposalsPanel?.classList.remove(
+          "with-selected-proposal",
+          "with-board-review"
+        );
+        els.proposalReview?.parentElement?.classList.remove(
+          "with-review",
+          "puzzle-board-review"
+        );
+        els.proposalsPanel?.classList.add(
+          "teacher-proposal-workspace"
+        );
+        // Render the new permanent master-detail workspace.
+        renderTeacherProposalWorkspace(visibleProposals);
+        return;
+      }
+
+    /* =====================================================
+      EXISTING STUDENT / OTHER PHASE BEHAVIOR
+      ===================================================== */
+
+    if (
+      !visibleProposals.length &&
+      !roleIsTeacher()
+    ) {
+      const boardPointer =
+        document.body.classList.contains("mp-has-puzzle")
+          ? " Build it on the proposal board above and click “Submit initial proposal”."
+          : "";
+
+      els.proposalList.innerHTML =
+        state.game.phase === "initial_proposals"
+          ? `<p>You have not yet submitted a proposal.${boardPointer}</p>`
+          : "<p>You did not submit a proposal during Initial Proposals.</p>";
+
       return;
     }
-
     const playersToShow = roleIsTeacher()
-      ? state.game.players.filter((player) => player.role === "student")
-      : [{ id: state.user.id, username: state.user.username, role: state.user.role }];
-
+      ? state.game.players.filter(
+          (player) => player.role === "student"
+        )
+      : [
+          {
+            id: state.user.id,
+            username: state.user.username,
+            role: state.user.role
+          }
+        ];
     playersToShow.forEach((player) => {
-      const playerProposals = visibleProposals.filter((proposal) => proposal.playerId === player.id);
-      const section = document.createElement("section");
+      const playerProposals =
+        visibleProposals.filter(
+          (proposal) =>
+            proposal.playerId === player.id
+        );
+      const section =
+        document.createElement("section");
       section.className = "mp-student-work";
-      const heading = document.createElement("div");
-      heading.className = "mp-student-work-heading";
+      const heading =
+        document.createElement("div");
+      heading.className =
+        "mp-student-work-heading";
       heading.innerHTML = `
         <strong>${escapeHtml(player.username)}</strong>
-        <span>${playerProposals.length} proposal${playerProposals.length === 1 ? "" : "s"}</span>
+        <span>
+          ${playerProposals.length}
+          proposal${playerProposals.length === 1 ? "" : "s"}
+        </span>
       `;
-
-      const scoreTarget = latestScorableProposal(playerProposals);
+      const scoreTarget =
+        latestScorableProposal(playerProposals);
       if (roleIsTeacher() && scoreTarget) {
-        const scoreButton = document.createElement("button");
+        const scoreButton =
+          document.createElement("button");
         scoreButton.type = "button";
         scoreButton.className = "secondary";
-        scoreButton.textContent = scoreTarget.score ? "Rescore submission" : "Score submission";
-        scoreButton.addEventListener("click", () => scoreProposal(scoreTarget.id, player.username).catch((error) => setStatus(error.message, true)));
+        scoreButton.textContent =
+          scoreTarget.score
+            ? "Rescore submission"
+            : "Score submission";
+        scoreButton.addEventListener(
+          "click",
+          () =>
+            scoreProposal(
+              scoreTarget.id,
+              player.username
+            ).catch((error) =>
+              setStatus(error.message, true)
+            )
+        );
         heading.append(scoreButton);
       }
       section.append(heading);
-
       if (!playerProposals.length) {
-        const empty = document.createElement("p");
-        empty.textContent = "No proposals submitted yet.";
+        const empty =
+          document.createElement("p");
+        empty.textContent =
+          "No proposals submitted yet.";
         section.append(empty);
       } else {
-        playerProposals.forEach((proposal) => section.append(createProposalCard(proposal)));
+        playerProposals.forEach(
+          (proposal) =>
+            section.append(
+              createProposalCard(proposal)
+            )
+        );
       }
-
       els.proposalList.append(section);
     });
     renderProposalReview(visibleProposals);
   }
+  function renderTeacherProposalWorkspace(visibleProposals) {
+    const students =
+      state.game.players.filter(
+        (player) => player.role === "student"
+      );
 
+    const submittedStudents =
+      students.filter((student) =>
+        visibleProposals.some(
+          (proposal) =>
+            proposal.playerId === student.id
+        )
+      );
+
+    /* -----------------------------------------
+      Select first submitted student initially
+      ----------------------------------------- */
+
+    const selectedStillExists =
+      submittedStudents.some(
+        (student) =>
+          student.id ===
+          selectedTeacherProposalPlayerId
+      );
+
+    if (!selectedStillExists) {
+      selectedTeacherProposalPlayerId =
+        submittedStudents[0]?.id || null;
+    }
+
+    const selectedStudent =
+      students.find(
+        (student) =>
+          student.id ===
+          selectedTeacherProposalPlayerId
+      );
+
+    const selectedProposals =
+      selectedStudent
+        ? visibleProposals.filter(
+            (proposal) =>
+              proposal.playerId ===
+              selectedStudent.id
+          )
+        : [];
+
+    const selectedProposal =
+      latestScorableProposal(
+        selectedProposals
+      ) ||
+      selectedProposals[
+        selectedProposals.length - 1
+      ];
+
+    /* -----------------------------------------
+      Main layout
+      ----------------------------------------- */
+
+    const workspace =
+      document.createElement("div");
+
+    workspace.className =
+      "mp-proposals-review-layout";
+
+    /* =========================================
+      LEFT SIDE
+      ========================================= */
+
+    const studentPanel =
+      document.createElement("aside");
+
+    studentPanel.className =
+      "mp-proposal-student-panel";
+
+    const studentPanelHeader =
+      document.createElement("div");
+
+    studentPanelHeader.className =
+      "mp-proposal-list-header";
+
+    studentPanelHeader.innerHTML = `
+      <div>
+        <span class="mp-proposal-panel-kicker">
+          STUDENTS
+        </span>
+        <strong>Submissions</strong>
+      </div>
+
+      <span class="mp-proposal-count">
+        ${submittedStudents.length}/${students.length}
+      </span>
+    `;
+
+    studentPanel.append(
+      studentPanelHeader
+    );
+
+    const studentList =
+      document.createElement("div");
+
+    studentList.className =
+      "mp-proposal-student-list";
+
+    students.forEach((student) => {
+      const proposals =
+        visibleProposals.filter(
+          (proposal) =>
+            proposal.playerId === student.id
+        );
+
+      const latest =
+        latestScorableProposal(proposals) ||
+        proposals[proposals.length - 1];
+
+      const hasSubmitted =
+        Boolean(latest);
+
+      const row =
+        document.createElement("div");
+
+      row.className =
+        "mp-proposal-student-row";
+
+      if (
+        student.id ===
+        selectedTeacherProposalPlayerId
+      ) {
+        row.classList.add("selected");
+      }
+
+      if (!hasSubmitted) {
+        row.classList.add("not-submitted");
+      }
+
+      const info =
+        document.createElement("div");
+
+      info.className =
+        "mp-proposal-student-info";
+
+      const name =
+        document.createElement("p");
+
+      name.className =
+        "mp-proposal-student-name";
+
+      name.textContent =
+        student.username;
+
+      const meta =
+        document.createElement("div");
+
+      meta.className =
+        "mp-proposal-student-meta";
+
+      if (hasSubmitted) {
+        meta.innerHTML = `
+          <span class="mp-proposal-submitted">
+            <span
+              class="mp-proposal-submitted-dot"
+              aria-hidden="true"
+            ></span>
+            Submitted
+          </span>
+        `;
+      } else {
+        meta.textContent =
+          "Not submitted";
+      }
+
+      info.append(name, meta);
+      row.append(info);
+
+      if (hasSubmitted) {
+        const viewButton =
+          document.createElement("button");
+
+        viewButton.type = "button";
+
+        viewButton.className =
+          "mp-proposal-view-button";
+
+        viewButton.textContent =
+          student.id ===
+          selectedTeacherProposalPlayerId
+            ? "Viewing"
+            : "View →";
+
+        viewButton.addEventListener(
+          "click",
+          (event) => {
+            event.stopPropagation();
+
+            selectedTeacherProposalPlayerId =
+              student.id;
+
+            renderProposals();
+          }
+        );
+
+        row.append(viewButton);
+
+        row.addEventListener(
+          "click",
+          () => {
+            selectedTeacherProposalPlayerId =
+              student.id;
+
+            renderProposals();
+          }
+        );
+      }
+
+      studentList.append(row);
+    });
+
+    studentPanel.append(studentList);
+
+    /* Progress */
+
+    const progress =
+      document.createElement("div");
+
+    progress.className =
+      "mp-proposal-progress";
+
+    const percent =
+      students.length
+        ? (
+            submittedStudents.length /
+            students.length
+          ) * 100
+        : 0;
+
+    progress.innerHTML = `
+      <div class="mp-proposal-progress-row">
+        <span>Submission progress</span>
+        <strong>
+          ${submittedStudents.length} of
+          ${students.length}
+        </strong>
+      </div>
+
+      <div class="mp-proposal-progress-track">
+        <div
+          class="mp-proposal-progress-bar"
+          style="width:${percent}%"
+        ></div>
+      </div>
+    `;
+
+    studentPanel.append(progress);
+
+    /* =========================================
+      RIGHT SIDE
+      ========================================= */
+    const detailPanel =
+      document.createElement("section");
+
+    detailPanel.className =
+      "mp-selected-proposal-panel";
+    if (
+      !selectedStudent ||
+      !selectedProposal
+    ) {
+      detailPanel.innerHTML = `
+        <div class="mp-proposal-empty-review">
+          <div class="mp-proposal-empty-icon">
+            ○
+          </div>
+
+          <strong>
+            No proposals submitted yet
+          </strong>
+
+          <p>
+            Student proposals will appear here
+            after they are submitted.
+          </p>
+        </div>
+      `;
+    } else {
+      const header =
+        document.createElement("div");
+      header.className =
+        "mp-selected-proposal-header";
+      const title =
+        document.createElement("div");
+      title.className =
+        "mp-selected-proposal-title";
+      title.innerHTML = `
+        <span class="mp-proposal-panel-kicker">
+          SELECTED PROPOSAL
+        </span>
+        <h3>
+          ${escapeHtml(
+            selectedStudent.username
+          )}'s proposal
+        </h3>
+        <p>
+          Review the student's submitted
+          event graph.
+        </p>
+      `;
+      const actions =
+        document.createElement("div");
+      actions.className =
+        "mp-selected-proposal-actions";
+      const submittedBadge =
+        document.createElement("span");
+      submittedBadge.className =
+        "mp-selected-submitted-badge";
+      submittedBadge.textContent =
+        "✓ Submitted";
+      actions.append(submittedBadge);
+      const scoreTarget =
+        latestScorableProposal(
+          selectedProposals
+        );
+      if (scoreTarget) {
+        const scoreButton =
+          document.createElement("button");
+        scoreButton.type = "button";
+        scoreButton.className =
+          "mp-selected-score-button";
+        scoreButton.textContent =
+          scoreTarget.score
+            ? "Rescore submission"
+            : "Score submission";
+
+        scoreButton.addEventListener(
+          "click",
+          () =>
+            scoreProposal(
+              scoreTarget.id,
+              selectedStudent.username
+            ).catch((error) =>
+              setStatus(
+                error.message,
+                true
+              )
+            )
+        );
+        actions.append(scoreButton);
+      }
+      header.append(title, actions);
+      detailPanel.append(header);
+      /* -----------------------------------------
+        IMPORTANT:
+        reuse your existing proposal card
+        ----------------------------------------- */
+
+      const graphWrapper =
+        document.createElement("div");
+      graphWrapper.className =
+        "mp-selected-proposal-graph";
+      const proposalCard =
+        createProposalCard(
+          selectedProposal
+        );
+      proposalCard.classList.add("mp-proposal-card-selected");
+      graphWrapper.append(proposalCard);
+      detailPanel.append(graphWrapper);
+    }
+    workspace.append(studentPanel,detailPanel);
+    els.proposalList.append(workspace);
+  }
   function latestScorableProposal(proposals) {
     return proposals
       .filter((proposal) => proposal.status === "submitted" || proposal.status === "executed")
@@ -4115,10 +4788,11 @@
     }
 
     const isPuzzleBoardReview = Boolean(proposal.metadata?.type === "puzzle-board" && proposal.metadata?.puzzle?.events?.length);
-    layout?.classList.add("with-review");
-    layout?.classList.toggle("puzzle-board-review", isPuzzleBoardReview);
-    els.proposalsPanel?.classList.add("with-selected-proposal");
-    els.proposalsPanel?.classList.toggle("with-board-review", isPuzzleBoardReview);
+    layout?.classList.remove("with-review", "puzzle-board-review");
+    els.proposalsPanel?.classList.remove(
+      "with-selected-proposal",
+      "with-board-review"
+    );
     els.proposalReview.hidden = false;
     els.proposalReview.innerHTML = "";
 

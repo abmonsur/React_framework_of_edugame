@@ -8,21 +8,93 @@
 </head>
 <body class="pre-auth">
   <header class="app-header">
+
+    <!-- MOSAIC BRAND -->
     <div class="app-header-brand">
       <div class="app-header-logo-wrap">
-        <img class="app-header-logo" src="./Mosaiclogo1.png" alt="MOSAIC Game logo">
+        <img
+          class="app-header-logo"
+          src="./Mosaiclogo1.png"
+          alt="MOSAIC Game logo">
       </div>
+
       <h1>MOSAIC GAME</h1>
     </div>
-    <div class="header-actions">
-      <button id="toggleSetupButton" type="button" class="secondary" aria-controls="setupPanel" aria-expanded="true">Hide upload</button>
-      <button id="toggleOptionsButton" type="button" class="secondary" aria-controls="optionsPanel" aria-expanded="true">Hide options</button>
-      <button id="mpSubmitPuzzleHeaderButton" type="button">Submit initial proposal</button>
-      <div class="scoreboard" aria-live="polite">
-        <span id="score">0</span>
-        <small>score</small>
+    <!-- MULTIPLAYER NAVIGATION -->
+    <div class="mp-header-navigation">
+      <nav
+        id="mpMainNavigation"
+        class="mp-navbar-navigation"
+        aria-label="Main navigation">
+        <button
+          id="mpHomeNavButton"
+          type="button"
+          class="mp-nav-button active">
+          Home
+        </button>
+        <button
+          id="mpMyGamesNavButton"
+          type="button"
+          class="mp-nav-button">
+          My Games
+        </button>
+        <button
+          id="mpShowPuzzleButton"
+          type="button"
+          class="mp-nav-button"
+          hidden>
+          View Puzzle
+        </button>
+      </nav>
+      <div class="mp-navbar-actions">
+        <button
+          id="mpRefreshButton"
+          type="button"
+          class="mp-navbar-utility"
+          title="Refresh">
+          ↻
+          <span>Refresh</span>
+        </button>
+        <span
+          id="mpUserBadge"
+          class="mp-user-badge">
+        </span>
+        <button
+          id="mpLogoutButton"
+          type="button"
+          class="mp-navbar-logout">
+          Log out
+        </button>
       </div>
-      <div class="timer-clock" aria-live="polite" aria-label="Puzzle timer">
+    </div>
+    <!-- EXISTING PUZZLE CONTROLS -->
+    <div class="header-actions">
+      <button
+        id="toggleSetupButton"
+        type="button"
+        class="secondary"
+        aria-controls="setupPanel"
+        aria-expanded="true">
+        Hide upload
+      </button>
+      <button
+        id="toggleOptionsButton"
+        type="button"
+        class="secondary"
+        aria-controls="optionsPanel"
+        aria-expanded="true">
+        Hide options
+      </button>
+      <button
+        id="mpSubmitPuzzleHeaderButton"
+        type="button"
+        hidden>
+        Submit initial proposal
+      </button>
+      <div
+        class="timer-clock"
+        aria-live="polite"
+        aria-label="Puzzle timer">
         <span id="timerClock">00:00</span>
         <small>time</small>
       </div>
@@ -30,19 +102,6 @@
   </header>
 
   <section id="multiplayerApp" class="multiplayer-shell" aria-label="Multiplayer prototype">
-    <div class="multiplayer-heading">
-      <div>
-        <p class="eyebrow">MULTIPLAYER PROTOTYPE</p>
-      </div>
-      <div class="mp-session-actions">
-        <span id="mpUserBadge" class="mp-badge">Not signed in</span>
-        <button id="mpShowPuzzleButton" type="button" class="secondary" hidden>Show puzzle</button>
-        <button id="mpRefreshButton" type="button" class="secondary">Refresh</button>
-        <button id="mpBackToMenuButton" type="button" class="secondary" hidden>&larr; Back to main menu</button>
-        <button id="mpLogoutButton" type="button" class="secondary" hidden>Log out</button>
-      </div>
-    </div>
-
     <p id="mpStatus" class="status-line" role="status"></p>
 
     <div id="mpAuthView" class="mp-landing">
@@ -111,76 +170,279 @@
     </dialog>
 
     <div id="mpSessionView" hidden>
-      <div class="mp-lobby-grid">
-        <form id="mpCreateGameForm" class="mp-form" hidden>
-          <h3>Start a new game</h3>
-          <label>
-            <span>Title</span>
-            <input name="title" value="MOSAIC GAME">
-          </label>
-          <label>
-            <span>Game file (SIM ZIP)</span>
-            <input name="zipFile" type="file" accept="application/zip,.zip" required>
-          </label>
-          <button type="submit">Create game</button>
-        </form>
 
-        <form id="mpJoinGameForm" class="mp-form" hidden>
-          <h3>Join game</h3>
-          <label>
-            <span>Join code</span>
-            <input name="joinCode" placeholder="RIVER7">
-          </label>
-          <button type="submit">Join</button>
-        </form>
-
-        <div class="mp-form">
-          <h3 id="mpGameListTitle">Your games</h3>
-          <div id="mpGameList" class="mp-game-list"></div>
+      <!-- =====================================================
+          HOME VIEW
+          ===================================================== -->
+      <section id="mpHomeView" class="mp-page-view">
+        <div class="mp-home-hero">
+          <p class="eyebrow" id="mpHomeEyebrow">MOSAIC GAME</p>
+          <h1 id="mpHomeTitle">Welcome to MOSAIC</h1>
+          <p id="mpHomeSubtitle">Create or join a collaborative learning experience.</p>
         </div>
+        <div class="mp-home-action-wrapper">
+          <!-- TEACHER: CREATE GAME -->
+          <form
+            id="mpCreateGameForm"
+            class="mp-home-action-card mp-create-game-card"
+            hidden>
+            <div class="mp-home-action-icon" aria-hidden="true">+</div>
+            <div class="mp-home-action-heading">
+              <p>GET STARTED</p>
+              <h2>Create a New Game</h2>
+              <span>
+                Start a new collaborative MOSAIC session
+                for your students.
+              </span>
+            </div>
 
-        <div class="mp-form" id="mpPastGamesPanel">
-          <h3>Past games</h3>
-          <div id="mpPastGamesList" class="mp-game-list">
-            <p>No past games.</p>
+            <div class="mp-home-form-fields">
+              <label>
+                <span>Game title</span>
+                <input
+                  name="title"
+                  value="MOSAIC GAME"
+                  placeholder="Enter game title">
+              </label>
+              <label>
+                <span>Game file</span>
+                <div class="mp-home-upload">
+                  <div class="mp-home-upload-icon">↑</div>
+                  <strong>Upload SIM ZIP</strong>
+                  <small>
+                    Select the ZIP file containing your MOSAIC game.
+                  </small>
+                  <input
+                    name="zipFile"
+                    type="file"
+                    accept="application/zip,.zip"
+                    required>
+                </div>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              class="mp-home-primary-action">
+              + Create Game
+            </button>
+
+          </form>
+          <!-- STUDENT: JOIN GAME -->
+          <form
+            id="mpJoinGameForm"
+            class="mp-home-action-card mp-join-game-card"
+            hidden>
+
+            <div class="mp-home-action-icon" aria-hidden="true">→</div>
+            <div class="mp-home-action-heading">
+              <p>READY TO PLAY?</p>
+              <h2>Join a Game</h2>
+              <span>
+                Enter the game code provided by your teacher
+                to join your MOSAIC session.
+              </span>
+            </div>
+            <div class="mp-home-form-fields">
+              <label>
+                <span>Game code</span>
+                <input
+                  name="joinCode"
+                  class="mp-join-code-input"
+                  placeholder="RIVER7"
+                  autocomplete="off">
+              </label>
+            </div>
+            <button
+              type="submit"
+              class="mp-home-primary-action">
+              Join Game →
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- =====================================================
+          MY GAMES VIEW
+          ===================================================== -->
+      <section id="mpMyGamesView" class="mp-page-view" hidden>
+        <div class="mp-my-games-header">
+          <div>
+            <p class="eyebrow">MY GAMES</p>
+            <h1>Your MOSAIC Games</h1>
+            <p>
+              Continue an active game or revisit a completed session.
+            </p>
           </div>
         </div>
-      </div>
+
+        <!-- ACTIVE GAMES -->
+        <section class="mp-games-section">
+          <div class="mp-section-heading">
+            <div>
+              <p class="mp-section-kicker">
+                CURRENT SESSIONS
+              </p>
+              <h2 id="mpGameListTitle">
+                Active Games
+              </h2>
+            </div>
+            <span
+              id="mpActiveGameCount"
+              class="mp-count-badge"
+              hidden>
+            </span>
+          </div>
+          <div
+            id="mpGameList"
+            class="mp-game-list">
+          </div>
+        </section>
+        <!-- COMPLETED / PAST GAMES -->
+        <section
+          id="mpPastGamesPanel"
+          class="mp-games-section mp-completed-games-section">
+          <div class="mp-section-heading">
+            <div>
+              <p class="mp-section-kicker">
+                HISTORY
+              </p>
+              <h2>
+                Completed Games
+              </h2>
+            </div>
+          </div>
+          <div
+            id="mpPastGamesList"
+            class="mp-game-list mp-past-game-list">
+            <div class="mp-games-empty">
+              <div
+                class="mp-games-empty-icon"
+                aria-hidden="true">
+                ✓
+              </div>
+              <strong>
+                No completed games yet
+              </strong>
+              <p>
+                Completed MOSAIC sessions will appear here.
+              </p>
+            </div>
+          </div>
+        </section>
+      </section>
 
       <section id="mpGameWorkspace" class="mp-workspace" hidden>
-        <div class="mp-phase-bar">
-          <div class="mp-game-info">
-            <div class="mp-game-info-row">
-              <span class="mp-game-info-label">Game name:</span>
-              <strong id="mpGameTitle">Game</strong>
-            </div>
-            <div class="mp-game-info-row">
-              <span class="mp-game-info-label">Join code:</span>
+        <div class="mp-game-header">
+          <!-- LEFT: GAME -->
+          <div class="mp-game-header-title">
+            <span class="mp-game-header-label">GAME TITLE</span>
+            <strong id="mpGameTitle">Game</strong>
+          </div>
+          <!-- CURRENT PHASE -->
+          <div class="mp-game-header-phase">
+            <span class="mp-game-header-label">CURRENT PHASE</span>
+            <span
+              id="mpPhaseProgress"
+              class="mp-current-phase">
+            </span>
+          </div>
+          <!-- CENTER: JOIN CODE -->
+          <div class="mp-game-header-code">
+            <span class="mp-game-header-label">JOIN CODE</span>
+            <div class="mp-join-code-display">
               <strong id="mpJoinCode" class="mp-code"></strong>
+              <button
+                id="mpCopyJoinCodeButton"
+                type="button"
+                class="mp-copy-code-button"
+                title="Copy join code">
+                ⧉
+              </button>
             </div>
-            <div class="mp-game-info-row mp-progress-row">
-              <span class="mp-game-info-label">Game progress:</span>
-              <div id="mpPhaseProgress" class="mp-phase-progress" aria-label="Game progress"></div>
-            </div>
-            <div id="mpPhaseControlRow" class="mp-game-info-row mp-phase-control-row" hidden>
-              <span class="mp-game-info-label">Control phase:</span>
-              <div class="mp-phase-controls">
-                <button id="mpPrevPhaseButton" type="button" class="secondary" hidden>Previous phase</button>
-                <button id="mpNextPhaseButton" type="button" hidden>Next phase</button>
-              </div>
-            </div>
+          </div>
+          <div class="mp-game-header-item mp-game-score-item">
+          <span class="mp-game-header-label">
+            SCORE
+          </span>
+
+          <div class="mp-game-score">
+            <strong id="score">0</strong>
+            <span>points</span>
+          </div>
+        </div>
+          <!-- TEACHER PHASE CONTROLS -->
+          <div
+            id="mpPhaseControlRow"
+            class="mp-game-header-controls"
+            hidden>
+            <button
+              id="mpPrevPhaseButton"
+              type="button"
+              class="secondary"
+              hidden>
+              ← Previous
+            </button>
+            <button
+              id="mpNextPhaseButton"
+              type="button"
+              class="mp-next-phase-button"
+              hidden>
+              Start Initial Proposals →
+            </button>
           </div>
         </div>
 
-        <div class="mp-main-grid">
-          <section class="mp-panel mp-player-panel">
-            <h3>Players and Assignments</h3>
-            <div id="mpPlayerList" class="mp-chip-list"></div>
-            <div id="mpAssignedTexts" class="mp-stack"></div>
-            <details class="mp-node-assignments">
-              <summary>Node assignments</summary>
-              <div id="mpAssignedNodes" class="mp-chip-list"></div>
-            </details>
+        <div class="mp-main-grid mp-setup-main-grid">
+          <section class="mp-panel mp-player-panel mp-setup-assignments">
+            <h3 class="mp-setup-section-title">
+              Players and Assignments
+            </h3>
+            <div class="mp-assignment-layout">
+              <!-- LEFT: STUDENTS -->
+              <aside class="mp-student-column">
+                <div class="mp-student-column-heading">
+                  <h4>Players</h4>
+                  <span
+                    id="mpStudentCount"
+                    class="mp-student-count">
+                    0
+                  </span>
+                </div>
+                <div
+                  id="mpPlayerList"
+                  class="mp-student-list">
+                </div>
+              </aside>
+              <!-- RIGHT -->
+              <div class="mp-assignment-content">
+                <!-- SOURCE TEXT -->
+                <section class="mp-source-text-panel">
+                  <div class="mp-assignment-panel-heading">
+                    <h4>Source Text</h4>
+                  </div>
+                  <div
+                    id="mpAssignedTexts"
+                    class="mp-source-text-content">
+                  </div>
+                </section>
+                <!-- NODE ASSIGNMENTS -->
+                <section class="mp-node-assignment-panel">
+                  <div class="mp-assignment-panel-heading">
+                    <h4>Node Assignments</h4>
+                  </div>
+                  <details class="mp-node-assignments">
+                    <summary>
+                      Show node assignments
+                    </summary>
+                    <div
+                      id="mpAssignedNodes"
+                      class="mp-chip-list">
+                    </div>
+                  </details>
+                </section>
+              </div>
+            </div>
           </section>
         </div>
 
