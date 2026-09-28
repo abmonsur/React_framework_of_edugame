@@ -6335,3 +6335,20 @@ body.mp-teacher .mp-player-color-dot {
   background: #0b735f !important;
   border-color: #0b735f !important;
 }
+
+/* Student — Submit Move button */
+body.mp-student #mpSubmitCollaborativeMoveButton {
+  background-color: #2563a6 !important;
+  border-color: #2563a6 !important;
+  color: #ffffff !important;
+}
+
+body.mp-student #mpSubmitCollaborativeMoveButton:hover:not(:disabled) {
+  background-color: #1d4f87 !important;
+  border-color: #1d4f87 !important;
+}
+
+body.mp-student #mpSubmitCollaborativeMoveButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
