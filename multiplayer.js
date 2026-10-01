@@ -37,6 +37,11 @@
       description: "Displays model structure and the predictions that follow from each alternative.",
     },
     {
+      id: "event",
+      label: "Event lens",
+      description: "Explore how players connected story elements to a selected event."
+    },
+    {
       id: "source",
       label: "Source lens",
       description: "Highlights relationships between model components and links to teacher-provided passages, figures, or data.",
@@ -84,6 +89,8 @@
     chatCollapsed: false,
     lastDiscussionFocusEventId: "",
     pollId: null,
+    games: [],
+    completedGames: []
   };
 
   const els = {
@@ -92,7 +99,13 @@
     status: document.querySelector("#mpStatus"),
     userBadge: document.querySelector("#mpUserBadge"),
     buildBadge: document.querySelector("#mpBuildBadge"),
-    showPuzzleButton: document.querySelector("#mpShowPuzzleButton"),
+    // showPuzzleButton: document.querySelector("#mpShowPuzzleButton"),
+    solutionBoardAction: document.querySelector("#mpSolutionBoardAction"),
+    solutionBoardButton:document.querySelector("#mpSolutionBoardButton"),
+    proposalInstructions: document.querySelector("#mpProposalInstructions"),
+    proposalInfoButton: document.querySelector("#mpProposalInfoButton"),
+    proposalInfoCard: document.querySelector("#mpProposalInfoCard"),
+    proposalInfoGotIt: document.querySelector("#mpProposalInfoGotIt"),
     submitPuzzleButton: document.querySelector("#mpSubmitPuzzleButton"),
     submitPuzzleHeaderButton: document.querySelector("#mpSubmitPuzzleHeaderButton"),
     logoutButton: document.querySelector("#mpLogoutButton"),
@@ -114,11 +127,19 @@
     gameListTitle: document.querySelector("#mpGameListTitle"),
     workspace: document.querySelector("#mpGameWorkspace"),
     gameTitle: document.querySelector("#mpGameTitle"),
+    headerPlayersWrapper: document.querySelector("#mpHeaderPlayersWrapper"),
+    headerPlayersButton: document.querySelector("#mpHeaderPlayersButton"),
+    headerPlayerCount: document.querySelector("#mpHeaderPlayerCount"),
+    headerPlayersCard: document.querySelector("#mpHeaderPlayersCard"),
+    headerPlayersList: document.querySelector("#mpHeaderPlayersList"),
+    headerPlayerAvatars: document.querySelector("#mpHeaderPlayerAvatars"),
+    headerPlayersSubtitle: document.querySelector("#mpHeaderPlayersSubtitle"),
     joinCode: document.querySelector("#mpJoinCode"),
     phaseProgress: document.querySelector("#mpPhaseProgress"),
     phaseControlRow: document.querySelector("#mpPhaseControlRow"),
     nextPhaseButton: document.querySelector("#mpNextPhaseButton"),
     prevPhaseButton: document.querySelector("#mpPrevPhaseButton"),
+    endGameButton: document.querySelector("#mpEndGameButton"),
     playerList: document.querySelector("#mpPlayerList"),
     assignedTexts: document.querySelector("#mpAssignedTexts"),
     assignedNodes: document.querySelector("#mpAssignedNodes"),
@@ -181,8 +202,61 @@
     myGamesView: document.querySelector("#mpMyGamesView"),
     homeNavButton: document.querySelector("#mpHomeNavButton"),
     myGamesNavButton: document.querySelector("#mpMyGamesNavButton"),
+    pastGamesList: document.querySelector("#mpPastGamesList")
   };
 
+  const PHASE_HELP = {
+    setup: {
+      title: "Setup",
+      description: "Prepare for the activity and review the source material.",
+      teacher: "Review the game setup, make sure players are ready, then begin Initial Proposals.",
+      student: "Review the source material and assignments. Wait for the teacher to begin Initial Proposals."
+    },
+
+    initial_proposals: {
+      title: "Initial Proposals",
+      description: "Each player creates their own interpretation of the story.",
+      teacher: "Monitor student submissions. When everyone has submitted their proposal, move the group to Collaborative Construction.",
+      student: "Build your own story graph by connecting story elements to events, then submit your proposal."
+    },
+
+    collaborative_construction: {
+      title: "Collaborative Construction",
+      description: "Compare ideas and work together to create a shared story graph.",
+      teacher: "Guide the group as students compare proposals and construct their shared graph.",
+      student: "Compare proposals, discuss different connections, and work with your group to build the shared story graph."
+    },
+
+    scoring_discussion: {
+      title: "Scoring & Discussion",
+      description: "Review the shared graph and discuss the group's reasoning.",
+      teacher: "Review the group's result and guide discussion around the connections and scoring.",
+      student: "Review the shared graph, discuss the group's choices, and explain the reasoning behind the connections."
+    },
+
+    corrections: {
+      title: "Corrections",
+      description: "Review the results and improve the story graph.",
+      teacher: "Guide students as they review their results and make final corrections.",
+      student: "Use the feedback and discussion to identify mistakes and correct the shared story graph."
+    },
+
+    final_results: {
+      title: "Final Results",
+      description: "Review the completed activity and final results.",
+      teacher: "Review the final graph and results with the group and discuss what they learned.",
+      student: "Review the final graph, your group's results, and how the completed story compares with your earlier ideas."
+    }
+  };
+
+  const DEFAULT_PHASE_TAB = {
+    setup: "source",
+    initial_proposals: "proposals",
+    collaborative_construction: "shared",
+    scoring_discussion: "results",
+    corrections: "corrections",
+    final_results: "results"
+  };
   let toastTimer = null;
   function showToast(message) {
     if (!els.toast) return;
@@ -200,6 +274,12 @@
   let activeSubmissionBoardPan = null;
   let activeSharedGraphPan = null;
   let selectedTeacherProposalPlayerId = null;
+  let activeWorkspaceTab = null;
+  let previousWorkspacePhase = null;
+  let privateBoardMode = null;
+  let phaseIntroStep = 0;
+  let selectedComparisonEventId = "";
+  let lastPhaseHelpPhase = null;
   function setStatus(message, isError = false) {
     els.status.textContent = message || "";
     els.status.classList.toggle("error", isError);
@@ -212,7 +292,129 @@
         }
       });
   }
+function getAvailableWorkspaceTabs() {
+  const phase = state.game?.phase;
 
+  if (!phase) return [];
+
+  /* ============================
+     TEACHER
+     ============================ */
+
+  if (roleIsTeacher()) {
+    switch (phase) {
+      case "setup":
+        return [
+          "source",
+          "players",
+          "solution"
+        ];
+
+      case "initial_proposals":
+        return [
+          "source",
+          "proposals",
+          "solution"
+        ];
+
+      case "collaborative_construction":
+        return [
+          "source",
+          "proposals",
+          "shared",
+          "lenses"
+        ];
+
+      case "scoring_discussion":
+        return [
+          "source",
+          "proposals",
+          "shared",
+          "lenses",
+          "results"
+        ];
+
+      case "corrections":
+        return [
+          "source",
+          "proposals",
+          "shared",
+          "lenses",
+          "results",
+          "corrections"
+        ];
+
+      case "final_results":
+        return [
+          "source",
+          "proposals",
+          "shared",
+          "lenses",
+          "results"
+        ];
+
+      default:
+        return [];
+    }
+  }
+
+  /* ============================
+     STUDENT
+     ============================ */
+
+  switch (phase) {
+    case "setup":
+      return [
+        "source",
+        "players"
+      ];
+
+    case "initial_proposals":
+      return [
+        "source",
+        "proposals"
+      ];
+
+    case "collaborative_construction":
+      return [
+        "source",
+        "proposals",
+        "shared",
+        "lenses"
+      ];
+
+    case "scoring_discussion":
+      return [
+        "source",
+        "proposals",
+        "shared",
+        "lenses",
+        "results"
+      ];
+
+    case "corrections":
+      return [
+        "source",
+        "proposals",
+        "shared",
+        "lenses",
+        "results",
+        "corrections"
+      ];
+
+    case "final_results":
+      return [
+        "source",
+        "proposals",
+        "shared",
+        "lenses",
+        "results"
+      ];
+
+    default:
+      return [];
+  }
+}
   function isStorageQuotaError(error) {
     return error?.name === "QuotaExceededError"
       || error?.name === "NS_ERROR_DOM_QUOTA_REACHED"
@@ -441,11 +643,14 @@
 
   function usesPrivatePuzzleBoard() {
     return Boolean(
-      state.game?.puzzleData?.events?.length
-      && (
-        state.game.phase === "initial_proposals"
-        || (roleIsTeacher() && state.game.phase === "setup")
-      ),
+      state.game?.puzzleData?.events?.length &&
+      (
+        state.game.phase === "initial_proposals" ||
+        (
+          roleIsTeacher() &&
+          state.game.phase === "setup"
+        )
+      )
     );
   }
 
@@ -466,23 +671,112 @@
         : "Initial proposals can be submitted by students during the Initial Proposals phase.";
     });
   }
+ function renderHeaderPlayers() {
+  if (!els.headerPlayersWrapper || !state.game) return;
 
-  function renderBoardBanner() {
-    if (!els.boardBanner) return;
-    const hasPuzzle = Boolean(state.user && usesPrivatePuzzleBoard());
-    els.boardBanner.hidden = !hasPuzzle;
-    if (!hasPuzzle) return;
-    if (roleIsTeacher()) {
-      els.boardBannerTitle.textContent = "Solution board (teacher only)";
-      els.boardBannerHint.textContent =
-        "Ground-truth graph from the imported game file. Students see a puzzle version with missing pieces.";
-    } else {
-      els.boardBannerTitle.textContent = "Your proposal board";
-      els.boardBannerHint.textContent =
-        "Build your event graph below using the story and images, then click \"Submit initial proposal\". "
-        + "You can resubmit until the phase ends; only your latest submission counts.";
+  const shouldShow =
+    Boolean(state.user) &&
+    state.game.phase !== "setup";
+
+  els.headerPlayersWrapper.hidden = !shouldShow;
+
+  if (!shouldShow) {
+    if (els.headerPlayersCard) {
+      els.headerPlayersCard.hidden = true;
     }
+    return;
   }
+
+  /*
+   * IMPORTANT:
+   * Use the same player collection that your existing
+   * Players panel uses if yours is stored somewhere else.
+   */
+  const allPlayers = state.game.players || [];
+
+  // Students only — do not include teacher/facilitator.
+  const players = allPlayers.filter(player => {
+    const role = String(player.role || "").toLowerCase();
+
+    return (
+      role !== "teacher" &&
+      role !== "facilitator"
+    );
+  });
+
+  const count = players.length;
+
+  if (els.headerPlayerCount) {
+    els.headerPlayerCount.textContent = players.length;
+  }
+
+  if (els.headerPlayersSubtitle) {
+    els.headerPlayersSubtitle.textContent =
+      `${count} ${count === 1 ? "student" : "students"} in this game`;
+  }
+
+  /*
+   * Small overlapping avatars in header.
+   */
+  if (els.headerPlayerAvatars) {
+    els.headerPlayerAvatars.innerHTML = "";
+
+    players.slice(0, 3).forEach(player => {
+      const name =
+        player.name ||
+        player.username ||
+        "Player";
+
+      const avatar = document.createElement("span");
+      avatar.className = "mp-header-mini-avatar";
+      avatar.textContent = name.charAt(0).toUpperCase();
+
+      els.headerPlayerAvatars.appendChild(avatar);
+    });
+  }
+
+  /*
+   * Roster card.
+   */
+  if (els.headerPlayersList) {
+    els.headerPlayersList.innerHTML = "";
+
+    players.forEach(player => {
+      const name =
+        player.name ||
+        player.username ||
+        "Player";
+
+      const row = document.createElement("div");
+      row.className = "mp-header-player-row";
+
+      const avatar = document.createElement("div");
+      avatar.className = "mp-header-player-avatar";
+      avatar.textContent = name.charAt(0).toUpperCase();
+
+      const details = document.createElement("div");
+      details.className = "mp-header-player-details";
+
+      const playerName = document.createElement("strong");
+      playerName.textContent = name;
+
+      const status = document.createElement("span");
+      status.textContent = "Student";
+
+      details.append(playerName, status);
+      row.append(avatar, details);
+
+      els.headerPlayersList.appendChild(row);
+    });
+  }
+}
+    function renderBoardBanner() {
+      if (!els.boardBanner) return;
+
+      // Old board banner is no longer used.
+      // Board access is handled through workspace tabs.
+      els.boardBanner.hidden = true;
+    }
 
   function canExecuteProposal(proposal) {
     return state.user?.role === "student"
@@ -2714,6 +3008,49 @@
         clientY: event.clientY,
       });
     }, { passive: false });
+    els.proposalInfoButton?.addEventListener("click", () => {
+    const opening = els.proposalInfoCard.hidden;
+    els.proposalInfoCard.hidden = !opening;
+    els.proposalInfoButton.setAttribute(
+      "aria-expanded",
+      String(opening)
+    );
+  });
+  els.proposalInfoGotIt?.addEventListener("click", () => {
+    els.proposalInfoCard.hidden = true;
+
+    els.proposalInfoButton.setAttribute(
+      "aria-expanded",
+      "false"
+    );
+  });
+  els.proposalInfoButton?.addEventListener("click", () => {
+  const opening = els.proposalInfoCard.hidden;
+  els.proposalInfoCard.hidden = !opening;
+  els.proposalInfoButton.setAttribute(
+    "aria-expanded",
+    String(opening)
+  );
+});
+
+/* Open proposal instructions on hover */
+els.proposalInfoButton?.addEventListener("mouseenter", () => {
+  if (els.proposalInfoButton.hidden) return;
+
+  els.proposalInfoCard.hidden = false;
+  els.proposalInfoButton.setAttribute(
+    "aria-expanded",
+    "true"
+  );
+});
+
+els.proposalInfoGotIt?.addEventListener("click", () => {
+  els.proposalInfoCard.hidden = true;
+  els.proposalInfoButton.setAttribute(
+    "aria-expanded",
+    "false"
+  );
+});
     els.graph?.addEventListener("pointerdown", startSharedGraphPan);
     els.sharedGraphZoomOutButton?.addEventListener("click", () => {
       setSharedGraphZoom(sharedGraphZoom() - SHARED_GRAPH_ZOOM_STEP);
@@ -2842,7 +3179,15 @@
       renderAuthState();
       setStatus("Logged out.");
     });
-
+    els.headerPlayersButton?.addEventListener("click", event => {
+      event.stopPropagation();
+      const isOpen = !els.headerPlayersCard.hidden;
+      els.headerPlayersCard.hidden = isOpen;
+      els.headerPlayersButton.setAttribute(
+        "aria-expanded",
+        String(!isOpen)
+      );
+    });
     els.backToMenuButton?.addEventListener("click", () => {
       closeGameView();
       loadGames().catch((error) => setStatus(error.message, true));
@@ -2870,6 +3215,136 @@
         setStatus("Could not copy the join code.", true);
       }
     });
+    document.addEventListener("click", event => {
+      if (
+        !els.headerPlayersCard ||
+        els.headerPlayersCard.hidden
+      ) {
+        return;
+      }
+      if (
+        !event.target.closest(".mp-header-players-wrapper")
+      ) {
+        els.headerPlayersCard.hidden = true;
+        els.headerPlayersButton?.setAttribute(
+          "aria-expanded",
+          "false"
+        );
+      }
+    });
+    document
+      .querySelector("#mpMissionToggleButton")
+      ?.addEventListener("click", () => {
+        const body = document.querySelector("#mpMissionBody");
+        const button =
+          document.querySelector("#mpMissionToggleButton");
+
+        if (!body || !button) return;
+
+        body.hidden = !body.hidden;
+
+        button.textContent = body.hidden
+          ? "Show details"
+          : "Hide details";
+
+        button.setAttribute(
+          "aria-expanded",
+          String(!body.hidden)
+        );
+      });
+    document
+      .querySelector("#mpWorkspaceTabs")
+      ?.addEventListener("click", event => {
+
+        const button =
+          event.target.closest("[data-workspace-tab]");
+
+        if (!button || button.hidden) return;
+
+        activeWorkspaceTab =
+          button.dataset.workspaceTab;
+
+        renderWorkspaceTabs();
+        renderWorkspacePanels();
+      });
+    document.addEventListener("click", (event) => {
+      /* ============================
+        PHASE INFO
+        ============================ */
+        if (event.target.closest("#mpPhaseInfoButton")) {
+          const popover = document.querySelector("#mpPhaseHelpPopover");
+          if (!popover) return;
+
+          if (popover.hidden) {
+            openPhaseHelp();
+          } else {
+            closePhaseHelp();
+          }
+          return;
+        }
+      /* ============================
+        CLOSE PHASE INFO
+        ============================ */
+      const phaseHelpPopover = document.querySelector("#mpPhaseHelpPopover");
+
+      if (
+        phaseHelpPopover &&
+        !phaseHelpPopover.hidden &&
+        !event.target.closest(".mp-phase-help-wrap")
+      ) {
+        phaseHelpPopover.hidden = true;
+        document
+          .querySelector("#mpPhaseInfoButton")
+          ?.setAttribute("aria-expanded", "false");
+      }
+      /* ============================
+        PHASE DROPDOWN
+        ============================ */
+
+      const phaseDropdownButton =
+        event.target.closest("#mpPhaseDropdownButton");
+
+      const phaseDropdown =
+        document.querySelector("#mpPhaseDropdown");
+
+      if (phaseDropdownButton && phaseDropdown) {
+        const opening = phaseDropdown.hidden;
+
+        phaseDropdown.hidden = !opening;
+
+        phaseDropdownButton.setAttribute(
+          "aria-expanded",
+          String(opening)
+        );
+
+        return;
+      }
+      /* ============================
+        CLOSE PHASE DROPDOWN
+        WHEN CLICKING OUTSIDE
+        ============================ */
+      if (
+        phaseDropdown &&
+        !phaseDropdown.hidden &&
+        !event.target.closest(".mp-game-header-phase")
+      ) {
+        phaseDropdown.hidden = true;
+
+        document
+          .querySelector("#mpPhaseDropdownButton")
+          ?.setAttribute(
+            "aria-expanded",
+            "false"
+          );
+      }
+    });
+    const phaseHelpWrap = document.querySelector(".mp-phase-help-wrap");
+    phaseHelpWrap?.addEventListener("mouseenter", () => {
+      openPhaseHelp();
+    });
+    phaseHelpWrap?.addEventListener("mouseleave", () => {
+      closePhaseHelp();
+    });
     els.homeNavButton?.addEventListener("click", () => {
       showHomeView();
     });
@@ -2878,9 +3353,16 @@
       showMyGamesView();
     });
     els.refreshButton.addEventListener("click", () => refreshSession());
-    els.showPuzzleButton.addEventListener("click", () => {
-      const target = usesPuzzleBoardSharedGraph() ? els.sharedGraphPanel : document.querySelector(".game-panel");
-      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // els.showPuzzleButton.addEventListener("click", () => {
+    //   const target = usesPuzzleBoardSharedGraph() ? els.sharedGraphPanel : document.querySelector(".game-panel");
+    //   target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // });
+    els.solutionBoardButton?.addEventListener("click", () => {
+      const target = document.querySelector(".game-panel");
+      target?.scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
     });
     els.comparisonToggleButton?.addEventListener("click", () => {
       toggleComparisonHost("graph", preferredPuzzleComparisonLens());
@@ -2988,7 +3470,32 @@
       const index = PHASE_ORDER.indexOf(state.game?.phase);
       changePhase(index > 0 ? PHASE_ORDER[index - 1] : null, els.prevPhaseButton);
     });
+    els.endGameButton?.addEventListener("click", async () => {
+      if (!state.game || state.game.phase !== "final_results") {
+        return;
+      }
 
+      const confirmed = window.confirm(
+        "End this game? It will be moved to Completed Games."
+      );
+
+      if (!confirmed) return;
+
+      try {
+
+        const result = await api(`/api/games/${state.game.id}/end`, {
+          method: "POST"
+        });
+
+        closeGameView();
+
+        await loadGames();
+
+        showHomeView();
+      } catch (error) {
+      }
+    });
+    
     els.resetConstructionButton?.addEventListener("click", () => {
       resetConstruction().catch((error) => setStatus(error.message, true));
     });
@@ -3089,7 +3596,19 @@
       setStatus(error.message, true);
     }
   }
+  function maybeOpenPhaseHelpForPhase() {
+    const phase = state.game?.phase;
+    if (!phase || phase === lastPhaseHelpPhase) return;
 
+    lastPhaseHelpPhase = phase;
+
+    requestAnimationFrame(() => {
+      openPhaseHelp();
+      setTimeout(() => {
+        closePhaseHelp();
+      }, 5000);
+    });
+  }
   function localStoredUserForCredentials(body) {
     try {
       const localStore = JSON.parse(safeStorageGet(LOCAL_STORE_KEY) || "null");
@@ -3358,8 +3877,13 @@
   async function loadGames() {
     if (!state.user) return;
     const payload = await api("/api/games");
-    state.games = payload.games || [];
+    const games = payload.games || [];
+
+    state.games = games.filter((game) => !game.completedAt);
+    state.completedGames = games.filter((game) => game.completedAt);
+
     renderGameList();
+    renderCompletedGameList();
 
     if (state.selectedGameId && !state.games.some((game) => game.id === state.selectedGameId)) {
       closeGameView();
@@ -3521,10 +4045,10 @@
     if (els.workspace) {
       els.workspace.hidden = true;
     }
-    // Puzzle/Shared Board only belongs inside a game.
-    if (els.showPuzzleButton) {
-      els.showPuzzleButton.hidden = true;
-    }
+    // // Puzzle/Shared Board only belongs inside a game.
+    // if (els.showPuzzleButton) {
+    //   els.showPuzzleButton.hidden = true;
+    // }
     // Navigation state.
     els.homeNavButton?.classList.add("active");
     els.myGamesNavButton?.classList.remove("active");
@@ -3546,10 +4070,10 @@
     if (els.workspace) {
       els.workspace.hidden = true;
     }
-    // Puzzle/Shared Board only belongs inside a game.
-    if (els.showPuzzleButton) {
-      els.showPuzzleButton.hidden = true;
-    }
+    // // Puzzle/Shared Board only belongs inside a game.
+    // if (els.showPuzzleButton) {
+    //   els.showPuzzleButton.hidden = true;
+    // }
     // Navigation state.
     els.homeNavButton?.classList.remove("active");
     els.myGamesNavButton?.classList.add("active");
@@ -3677,7 +4201,103 @@
       els.gameList.append(card);
     });
   }
+    function renderCompletedGameList() {
+      if (!els.pastGamesList) return;
 
+      els.pastGamesList.innerHTML = "";
+      const games = state.completedGames || [];
+
+      if (!games.length) {
+        const empty = document.createElement("div");
+        empty.className = "mp-games-empty";
+        empty.innerHTML = `
+          <div class="mp-games-empty-icon" aria-hidden="true">✓</div>
+          <strong>No completed games yet</strong>
+          <p>Completed MOSAIC sessions will appear here.</p>
+        `;
+        els.pastGamesList.append(empty);
+        return;
+      }
+
+      games
+        .slice()
+        .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt))
+        .forEach((game) => {
+          const card = document.createElement("article");
+          card.className = "mp-game-card mp-completed-game-card";
+
+          const content = document.createElement("div");
+          content.className = "mp-game-card-content";
+
+          const heading = document.createElement("div");
+          heading.className = "mp-game-card-heading";
+
+          const titleGroup = document.createElement("div");
+          titleGroup.className = "mp-game-card-title-group";
+
+          const title = document.createElement("h4");
+          title.textContent = game.title || "MOSAIC Game";
+
+          const phase = document.createElement("p");
+          phase.className = "mp-game-card-phase";
+          phase.textContent = "Final Results";
+
+          titleGroup.append(title, phase);
+
+          const status = document.createElement("span");
+          status.className = "mp-game-status mp-game-status-completed";
+
+          const statusDot = document.createElement("span");
+          statusDot.className = "mp-game-status-dot";
+          statusDot.setAttribute("aria-hidden", "true");
+
+          const statusText = document.createElement("span");
+          statusText.textContent = "Completed";
+
+          status.append(statusDot, statusText);
+          heading.append(titleGroup, status);
+
+          const footer = document.createElement("div");
+          footer.className = "mp-game-card-footer";
+
+          const helper = document.createElement("span");
+          helper.className = "mp-game-card-helper";
+
+          const completedDate = new Date(game.completedAt);
+
+          helper.textContent = Number.isNaN(completedDate.getTime())
+            ? "Completed session"
+            : `Completed ${completedDate.toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+                year: "numeric"
+              })}`;
+
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "mp-open-game-button";
+          button.textContent = "View Results →";
+
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            button.classList.add("mp-btn-loading");
+
+            try {
+              await loadGame(game.id);
+            } catch (error) {
+              setStatus(error.message, true);
+            } finally {
+              button.classList.remove("mp-btn-loading");
+              button.disabled = false;
+            }
+          });
+
+          footer.append(helper, button);
+          content.append(heading, footer);
+          card.append(content);
+          els.pastGamesList.append(card);
+        });
+    }
   function renderPhaseProgress() {
     if (!els.phaseProgress) return;
     els.phaseProgress.innerHTML = "";
@@ -3688,6 +4308,144 @@
     els.phaseProgress.append(phase);
   }
 
+  // function renderMissionGuide() {
+  //   const guide = document.querySelector("#mpMissionGuide");
+  //   if (!guide) return;
+  //   const phase = state.game?.phase;
+  //   const role = roleIsTeacher() ? "teacher" : "student";
+  //   const mission = PHASE_MISSIONS[phase]?.[role];
+  //   // Only phases with configured missions display the guide.
+  //   if (!state.game || !mission) {
+  //     guide.hidden = true;
+  //     return;
+  //   }
+  //   guide.hidden = false;
+  //   document.querySelector("#mpMissionEyebrow").textContent =mission.eyebrow;
+  //   document.querySelector("#mpMissionTitle").textContent =mission.title;
+  //   document.querySelector("#mpMissionDescription").textContent =mission.description;
+  //   document.querySelector("#mpMissionNextText").textContent = mission.next;
+  //   const stepsContainer = document.querySelector("#mpMissionSteps");
+  //   stepsContainer.replaceChildren();
+  //   mission.steps.forEach((step, index) => {
+  //     const item = document.createElement("article");
+  //     item.className = "mp-mission-step";
+  //     const icon = document.createElement("span");
+  //     icon.className = "mp-mission-step-icon";
+  //     icon.setAttribute("aria-hidden", "true");
+  //     icon.textContent = step.icon;
+  //     const content = document.createElement("div");
+
+  //     const title = document.createElement("strong");
+  //     title.textContent = `${index + 1}. ${step.title}`;
+  //     const description = document.createElement("p");
+  //     description.textContent = step.description;
+  //     content.append(title, description);
+  //     item.append(icon, content);
+  //     stepsContainer.append(item);
+  //   });
+  // }
+  function renderPhaseDropdown() {
+    const dropdown =
+      document.querySelector("#mpPhaseDropdown");
+
+    if (!dropdown || !state.game) {
+      return;
+    }
+
+    const currentPhaseIndex =
+      PHASE_ORDER.indexOf(state.game.phase);
+
+    dropdown.innerHTML = PHASE_ORDER
+      .map((phase, index) => {
+
+        const isCurrent =
+          phase === state.game.phase;
+
+        const isCompleted =
+          index < currentPhaseIndex;
+
+        const statusClass =
+          isCurrent
+            ? "current"
+            : isCompleted
+              ? "completed"
+              : "upcoming";
+
+        const statusIcon =
+          isCompleted
+            ? "✓"
+            : isCurrent
+              ? "●"
+              : "○";
+
+        return `
+          <div
+            class="mp-phase-dropdown-item ${statusClass}">
+
+            <span class="mp-phase-dropdown-status">
+              ${statusIcon}
+            </span>
+
+            <div class="mp-phase-dropdown-item-content">
+              <span class="mp-phase-dropdown-number">
+                Phase ${index + 1}
+              </span>
+
+              <strong>
+                ${escapeHtml(phaseLabel(phase))}
+              </strong>
+            </div>
+
+            ${
+              isCurrent
+                ? `<span class="mp-phase-current-label">Current</span>`
+                : ""
+            }
+
+          </div>
+        `;
+      })
+      .join("");
+  }
+  function renderPhaseHelp() {
+  const help = PHASE_HELP[state.game?.phase];
+  if (!help) return;
+
+  const title = document.querySelector("#mpPhaseHelpTitle");
+  const description = document.querySelector("#mpPhaseHelpDescription");
+  const roleLabel = document.querySelector("#mpPhaseHelpRoleLabel");
+  const roleText = document.querySelector("#mpPhaseHelpRoleText");
+
+  if (title) title.textContent = help.title;
+  if (description) description.textContent = help.description;
+
+  if (roleIsTeacher()) {
+    if (roleLabel) roleLabel.textContent = "Teacher guidance";
+    if (roleText) roleText.textContent = help.teacher;
+  } else {
+    if (roleLabel) roleLabel.textContent = "Your task";
+    if (roleText) roleText.textContent = help.student;
+  }
+}
+
+function openPhaseHelp() {
+  const popover = document.querySelector("#mpPhaseHelpPopover");
+  const button = document.querySelector("#mpPhaseInfoButton");
+  if (!popover || !button) return;
+
+  renderPhaseHelp();
+  popover.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+}
+
+function closePhaseHelp() {
+  const popover = document.querySelector("#mpPhaseHelpPopover");
+  const button = document.querySelector("#mpPhaseInfoButton");
+  if (!popover || !button) return;
+
+  popover.hidden = true;
+  button.setAttribute("aria-expanded", "false");
+}
   function renderGame() {
     document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game));
     // The lower puzzle shell is private: teachers use it for setup preview,
@@ -3700,6 +4458,11 @@
     document.body.classList.toggle("mp-collaborative-puzzle", usesCollaborativePuzzleBoard());
     els.sharedPuzzleLayout?.classList.toggle("mp-shared-puzzle-live", usesCollaborativePuzzleBoard());
     renderBoardBanner();
+    renderHeaderPlayers();
+    const showSolutionBoard = roleIsTeacher() && ["setup", "initial_proposals"].includes(state.game?.phase);
+    if (els.solutionBoardAction) {
+      els.solutionBoardAction.hidden = !showSolutionBoard;
+    }
     // Students must not sit on the Review tab (the answer key) during live play.
     if (state.user?.role === "student" && state.game && state.game.phase !== "final_results") {
       const reviewActive = document.querySelector("#reviewMode")?.classList.contains("active");
@@ -3707,10 +4470,10 @@
     }
     if (!state.game) {
       els.workspace.hidden = true;
-      // Hide the puzzle/board navigation when no game is open.
-      if (els.showPuzzleButton) {
-        els.showPuzzleButton.hidden = true;
-      }
+      // // Hide the puzzle/board navigation when no game is open.
+      // if (els.showPuzzleButton) {
+      //   els.showPuzzleButton.hidden = true;
+      // }
       state.pendingCollaborativeMove = null;
       syncCollaborativeMoveSubmitButton();
       if (els.backToMenuButton) {
@@ -3719,6 +4482,11 @@
       if (els.phaseControlRow) {
         els.phaseControlRow.hidden = true;
       }
+      // const missionGuide = document.querySelector("#mpMissionGuide");
+
+      // if (missionGuide) {
+      //   missionGuide.hidden = true;
+      // }
       document.body.classList.remove("mp-chat-docked");
       document.body.classList.remove("mp-chat-collapsed");
       document.body.classList.remove("mp-collaborative-puzzle");
@@ -3751,30 +4519,37 @@
     els.gameTitle.textContent = state.game.title;
     els.joinCode.textContent = state.game.joinCode;
     renderPhaseProgress();
+    renderPhaseDropdown();
+    //renderMissionGuide();
+    renderWorkspaceTabs();
     const phaseIndex = PHASE_ORDER.indexOf(state.game.phase);
     const nextPhase = PHASE_ORDER[phaseIndex + 1];
     const prevPhase = phaseIndex > 0 ? PHASE_ORDER[phaseIndex - 1] : null;
     if (els.phaseControlRow) els.phaseControlRow.hidden = !roleIsTeacher() || !(prevPhase || nextPhase);
     els.nextPhaseButton.hidden = !roleIsTeacher() || !nextPhase;
     if (nextPhase) {
-      els.nextPhaseButton.textContent = `Start ${phaseLabel(nextPhase)} →`;
+      els.nextPhaseButton.textContent = `Next Phase →`;
     }
     els.prevPhaseButton.hidden = !roleIsTeacher() || !prevPhase;
     if (prevPhase) {
-      els.prevPhaseButton.textContent =
-        `← ${phaseLabel(prevPhase)}`;
+      els.prevPhaseButton.textContent =`← Prev Phase`;
 
-      els.prevPhaseButton.title =
-        `Go back to ${phaseLabel(prevPhase)}`;
+      els.prevPhaseButton.title =`Go back to ${phaseLabel(prevPhase)}`;
     }
-    els.showPuzzleButton.hidden = !state.game.puzzleData?.events?.length;
-    els.showPuzzleButton.textContent = usesPuzzleBoardSharedGraph() ? "Shared board" : "View puzzle";
+    if (els.endGameButton) {
+      els.endGameButton.hidden = !(
+          roleIsTeacher() &&
+          state.game?.phase === "final_results"
+        );
+      }
+    // els.showPuzzleButton.hidden = !state.game.puzzleData?.events?.length;
+    // els.showPuzzleButton.textContent = usesPuzzleBoardSharedGraph() ? "Shared board" : "View puzzle";
     syncSubmitPuzzleButton();
-    // The shared puzzle board is only built from Collaborative Construction onward,
-    // and turns only exist in the two round-robin phases.
-    if (els.sharedGraphPanel) {
-      els.sharedGraphPanel.hidden = ["setup", "initial_proposals"].includes(state.game.phase);
-    }
+    // // The shared puzzle board is only built from Collaborative Construction onward,
+    // // and turns only exist in the two round-robin phases.
+    // if (els.sharedGraphPanel) {
+    //   els.sharedGraphPanel.hidden = ["setup", "initial_proposals"].includes(state.game.phase);
+    // }
     if (els.resetConstructionButton) {
       const collaborativePhase = state.game.phase === "collaborative_construction";
       const teacherReset = roleIsTeacher();
@@ -3788,21 +4563,21 @@
     }
     syncCollaborativeMoveSubmitButton();
     syncHighlightGuide();
-    if (els.proposalsPanel) {
-      // Teacher-only proposal review/scoring. Students submit from the board
-      // controls and execute later from node detail in the puzzle board.
-      els.proposalsPanel.hidden = state.game.phase === "setup" || !roleIsTeacher();
-    }
+    // if (els.proposalsPanel) {
+    //   // Teacher-only proposal review/scoring. Students submit from the board
+    //   // controls and execute later from node detail in the puzzle board.
+    //   els.proposalsPanel.hidden = state.game.phase === "setup" || !roleIsTeacher();
+    // }
     // Students read the story on their board, so the duplicated source text is
     // teacher-only (kept for students in graph-only games where it is the only
     // copy of their assigned texts).
     //els.assignedTexts.hidden = !roleIsTeacher() && boardVisible;
-    if (els.proposalsPanel && els.belowBoard && proposalsHome) {
-      if (els.proposalsPanel.parentElement === els.belowBoard) {
-        proposalsHome.insertBefore(els.proposalsPanel, els.scoringPanel);
-      }
-      els.belowBoard.hidden = true;
-    }
+    // if (els.proposalsPanel && els.belowBoard && proposalsHome) {
+    //   if (els.proposalsPanel.parentElement === els.belowBoard) {
+    //     proposalsHome.insertBefore(els.proposalsPanel, els.scoringPanel);
+    //   }
+    //   els.belowBoard.hidden = true;
+    // }
     if (els.proposalsTitle) {
       els.proposalsTitle.textContent = "Proposals";
     }
@@ -3829,8 +4604,265 @@
     renderScoring();
     renderCorrections();
     renderChat();
+    renderWorkspacePanels();
+    maybeOpenPhaseHelpForPhase();
   }
+  function setPrivateBoardMode(mode) {
+      privateBoardMode = mode;
 
+      const isProposal = mode === "proposal";
+      const isSolution = mode === "solution";
+
+      const submitButton = document.querySelector("#mpSubmitPuzzleButton");
+      const infoButton = document.querySelector("#mpProposalInfoButton");
+      const checkButton = document.querySelector("#checkPuzzleButton");
+      const title = document.querySelector("#puzzleModeTitle");
+
+
+      /* Student proposal */
+      if (isProposal) {
+        const canEdit =
+          state.game?.phase === "initial_proposals";
+
+        if (title) {
+          title.textContent = canEdit
+            ? "Complete the whole story graph"
+            : "Your submitted proposal";
+        }
+
+        if (submitButton) {
+          submitButton.hidden = !canEdit;
+        }
+
+        if (infoButton) {
+          infoButton.hidden = !canEdit;
+        }
+
+        if (checkButton) {
+          checkButton.hidden = true;
+        }
+
+        return;
+      }
+      /* Teacher solution */
+      if (isSolution) {
+        if (title) {
+          title.textContent = "Solution Board";
+        }
+        if (submitButton) {
+          submitButton.hidden = true;
+        }
+        if (infoButton) {
+          infoButton.hidden = true;
+        }
+        if (checkButton) {
+          checkButton.hidden = false;
+        }
+        return;
+      }
+      /* Panel not being used */
+      if (submitButton) submitButton.hidden = true;
+      if (infoButton) infoButton.hidden = true;
+      if (checkButton) checkButton.hidden = true;
+    }
+
+  function renderWorkspaceTabs() {
+    const tabBar = document.querySelector("#mpWorkspaceTabs");
+    if (!tabBar || !state.game) {
+      if (tabBar) {
+        tabBar.hidden = true;
+      }
+      return;
+    }
+    const phase = state.game.phase;
+    const availableTabs = getAvailableWorkspaceTabs();
+    if (!availableTabs.length) {
+      tabBar.hidden = true;
+      return;
+    }
+    tabBar.hidden = false;
+    /*
+    * Only choose the phase's default tab when the phase
+    * actually changes.
+    */
+    if ( previousWorkspacePhase !== phase || !availableTabs.includes(activeWorkspaceTab)) {
+      activeWorkspaceTab = DEFAULT_PHASE_TAB[phase] || availableTabs[0];
+      previousWorkspacePhase = phase;
+    }
+    tabBar
+      .querySelectorAll("[data-workspace-tab]")
+      .forEach(button => {
+        const tabName = button.dataset.workspaceTab;
+        const available = availableTabs.includes(tabName);
+        button.hidden = !available;
+        const active =
+          available &&
+          tabName === activeWorkspaceTab;
+        button.classList.toggle(
+          "active",
+          active
+        );
+        button.setAttribute(
+          "aria-selected",
+          String(active)
+        );
+      });
+  }
+  function renderWorkspacePanels() {
+    if (!state.game) return;
+    const assignmentsWorkspace = document.querySelector("#mpAssignmentsWorkspace");
+    const playersWorkspace = document.querySelector("#mpPlayersWorkspace");
+    const sourceWorkspace = document.querySelector("#mpSourceWorkspace");
+    const proposalsPanel = document.querySelector("#mpProposalsPanel");
+    const sharedPanel = document.querySelector("#mpSharedGraphPanel");
+    const scoringPanel = document.querySelector("#mpScoringPanel");
+    const lensesPanel = document.querySelector("#mpLensesPanel");
+    const correctionsPanel = document.querySelector("#mpCorrectionsPanel");
+    const privateBoardPanel = document.querySelector("#mpPrivateBoardPanel");
+    const assignmentsTitle = document.querySelector("#mpAssignmentsWorkspaceTitle");
+    document.body.classList.toggle("mp-solution-workspace-active", activeWorkspaceTab === "solution");
+    /* ============================
+      HIDE ALL WORKSPACES
+      ============================ */
+    if (lensesPanel)
+       lensesPanel.hidden = true;
+    if (assignmentsWorkspace)
+      assignmentsWorkspace.hidden = true;
+    if (playersWorkspace)
+      playersWorkspace.hidden = true;
+    if (sourceWorkspace)
+      sourceWorkspace.hidden = true;
+    if (proposalsPanel)
+      proposalsPanel.hidden = true;
+    if (sharedPanel)
+      sharedPanel.hidden = true;
+    if (scoringPanel)
+      scoringPanel.hidden = true;
+    if (correctionsPanel)
+      correctionsPanel.hidden = true;
+    if (privateBoardPanel)
+      privateBoardPanel.hidden = true;
+
+    setPrivateBoardMode(null);
+
+
+    /* ============================
+      SOURCE
+      ============================ */
+
+    if (activeWorkspaceTab === "source") {
+      if (assignmentsWorkspace)
+        assignmentsWorkspace.hidden = false;
+
+      if (sourceWorkspace)
+        sourceWorkspace.hidden = false;
+
+      if (assignmentsTitle) {
+        assignmentsTitle.hidden = false;
+        assignmentsTitle.textContent =
+          "Source & Assignments";
+      }
+
+      return;
+    }
+    /* ============================
+      PLAYERS
+      ============================ */
+
+    if (activeWorkspaceTab === "players") {
+      if (assignmentsWorkspace)
+        assignmentsWorkspace.hidden = false;
+
+      if (playersWorkspace)
+        playersWorkspace.hidden = false;
+
+      if (assignmentsTitle)
+        assignmentsTitle.hidden = true;
+
+      return;
+    }
+    /* ============================
+      PROPOSALS
+      ============================ */
+
+      if (activeWorkspaceTab === "proposals") {
+
+        /* Teacher: review student submissions */
+        if (roleIsTeacher()) {
+          if (proposalsPanel) {
+            proposalsPanel.hidden = false;
+          }
+          return;
+        }
+
+        /* Student: actively building proposal */
+        if (state.game.phase === "initial_proposals") {
+          const host = document.querySelector("#mpWorkspacePanelHost");
+
+          if (privateBoardPanel && host) {
+            host.appendChild(privateBoardPanel);
+            privateBoardPanel.hidden = false;
+          }
+
+          setPrivateBoardMode("proposal");
+          return;
+        }
+
+        /*
+        * Student: proposal phase is over.
+        * Show their saved submission instead.
+        */
+        if (proposalsPanel) {
+          proposalsPanel.hidden = false;
+        }
+
+        return;
+      }
+    if (activeWorkspaceTab === "shared") {
+      if (sharedPanel)
+        sharedPanel.hidden = false;
+
+      return;
+    }
+
+    /* ============================
+    LENSES
+    ============================ */
+    if (activeWorkspaceTab === "lenses") {
+      if (lensesPanel) {
+        lensesPanel.hidden = false;
+      }
+
+      renderComparisonView(
+        state.game?.proposals || []
+      );
+
+      return;
+    }
+    if (activeWorkspaceTab === "solution" && roleIsTeacher()) {
+      const host = document.querySelector("#mpWorkspacePanelHost");
+
+      if (privateBoardPanel && host) {
+        host.appendChild(privateBoardPanel);
+        privateBoardPanel.hidden = false;
+      }
+
+      setPrivateBoardMode("solution");
+      return;
+    }
+    if (activeWorkspaceTab === "results") {
+      if (scoringPanel)
+        scoringPanel.hidden = false;
+
+      return;
+    }
+    if (activeWorkspaceTab === "corrections") {
+      if (correctionsPanel)
+        correctionsPanel.hidden = false;
+
+      return;
+    }
+  }
   function syncImportedPuzzleBoard() {
     const puzzleData = state.game?.puzzleData;
     if (!puzzleData?.events?.length) return;
@@ -4300,13 +5332,19 @@
         document.createElement("div");
       heading.className =
         "mp-student-work-heading";
-      heading.innerHTML = `
-        <strong>${escapeHtml(player.username)}</strong>
-        <span>
-          ${playerProposals.length}
-          proposal${playerProposals.length === 1 ? "" : "s"}
-        </span>
-      `;
+      if (roleIsTeacher()) {
+        heading.innerHTML = `
+          <strong>${escapeHtml(player.username)}</strong>
+          <span>
+            ${playerProposals.length}
+            proposal${playerProposals.length === 1 ? "" : "s"}
+          </span>
+        `;
+      } else {
+        heading.innerHTML = `
+          <strong>Your submitted proposal</strong>
+        `;
+      }
       const scoreTarget =
         latestScorableProposal(playerProposals);
       if (roleIsTeacher() && scoreTarget) {
@@ -4338,12 +5376,13 @@
           "No proposals submitted yet.";
         section.append(empty);
       } else {
-        playerProposals.forEach(
-          (proposal) =>
+          const latestProposal =
+            playerProposals[playerProposals.length - 1];
+          if (latestProposal) {
             section.append(
-              createProposalCard(proposal)
-            )
-        );
+              createProposalCard(latestProposal)
+            );
+          }
       }
       els.proposalList.append(section);
     });
@@ -4848,119 +5887,282 @@
     }
   }
 
-  function renderComparisonView(visibleProposals = state.game?.proposals || []) {
-    if (!els.comparisonPanel && !els.proposalComparisonPanel) return;
-    const alternatives = comparisonAlternatives(visibleProposals);
-    const proposalAlternatives = latestSubmissionAlternatives(alternatives.filter((alternative) => alternative.type === "proposal"));
-    const sharedGraphVisible = Boolean(state.game && !["setup", "initial_proposals"].includes(state.game.phase));
-    const graphShow = Boolean(sharedGraphVisible && alternatives.length >= 2);
-    const proposalShow = Boolean(roleIsTeacher() && proposalAlternatives.length >= 2);
-    const anyShow = graphShow || proposalShow;
-    if (state.comparisonHost === "proposals" && !proposalShow && graphShow) state.comparisonHost = "graph";
-    if (state.comparisonHost === "graph" && !graphShow && proposalShow) state.comparisonHost = "proposals";
-    const graphOpen = Boolean(anyShow && graphShow && state.comparisonOverlayOpen && state.comparisonHost === "graph");
-    const proposalOpen = Boolean(anyShow && proposalShow && state.comparisonOverlayOpen && state.comparisonHost === "proposals");
+  function renderComparisonView(
+    visibleProposals = state.game?.proposals || []
+  ) {
+    const lensesPanel =
+      document.querySelector("#mpLensesPanel");
 
-    if (els.comparisonToggleButton) {
-      els.comparisonToggleButton.hidden = !graphShow;
-      els.comparisonToggleButton.textContent = graphOpen ? "Close comparison" : "Compare";
-      els.comparisonToggleButton.setAttribute("aria-expanded", String(graphOpen));
-    }
-    if (els.proposalComparisonToggleButton) {
-      els.proposalComparisonToggleButton.hidden = !proposalShow;
-      els.proposalComparisonToggleButton.textContent = proposalOpen ? "Close comparison" : "Compare submissions";
-      els.proposalComparisonToggleButton.setAttribute("aria-expanded", String(proposalOpen));
-    }
-    els.sharedGraphPanel?.classList.toggle("with-comparison-overlay", graphOpen);
-    [els.comparisonPanel, els.proposalComparisonPanel].forEach((panel) => {
-      if (!panel) return;
-      panel.innerHTML = "";
-      panel.classList.remove("mp-comparison-puzzle-modal");
-      panel.classList.remove("mp-comparison-fullscreen");
-      panel.hidden = true;
-    });
+    if (!lensesPanel) return;
 
-    if (!anyShow) {
-      state.comparisonOverlayOpen = false;
+    /*
+    * Only render the comparison UI while the
+    * Lenses workspace tab is active.
+    */
+    if (activeWorkspaceTab !== "lenses") {
+      lensesPanel.innerHTML = "";
+      lensesPanel.classList.remove("graph-lens-active");
       return;
     }
 
-    if (state.activeComparisonLens === "submissions" && proposalAlternatives.length < 2) {
+    const alternatives =
+      comparisonAlternatives(visibleProposals);
+
+    const proposalAlternatives =
+      latestSubmissionAlternatives(
+        alternatives.filter(
+          (alternative) => alternative.type === "proposal"
+        )
+      );
+
+    const sharedGraphVisible = Boolean(
+      state.game &&
+      !["setup", "initial_proposals"].includes(state.game.phase)
+    );
+
+    /*
+    * Both teacher and student can use comparison lenses.
+    */
+    const graphShow =
+      sharedGraphVisible &&
+      alternatives.length >= 2;
+
+    const submissionsShow =
+      proposalAlternatives.length >= 2;
+
+    const anyShow =
+      graphShow || submissionsShow;
+
+    /*
+    * Lenses is now a workspace, not an overlay.
+    */
+    state.comparisonHost = "lenses";
+    state.comparisonOverlayOpen = true;
+
+    /*
+    * Clear previous lens content before rebuilding.
+    */
+    lensesPanel.innerHTML = "";
+
+      if (!anyShow) {
+        const empty = document.createElement("div");
+        empty.className = "mp-comparison-empty";
+        empty.innerHTML = `
+          <div>
+            <span>Comparison Lenses</span>
+            <h4>Comparison unavailable</h4>
+            <p>At least two alternatives are required before comparison lenses are available.</p>
+          </div>
+        `;
+        lensesPanel.append(empty);
+        return;
+      }
+
+    /*
+    * Make sure the currently selected lens
+    * is actually available.
+    */
+    if (
+      state.activeComparisonLens === "submissions" &&
+      (!roleIsTeacher() || !submissionsShow)
+    ) {
       state.activeComparisonLens = "graph";
     }
 
-    const panel = state.comparisonHost === "proposals" ? els.proposalComparisonPanel : els.comparisonPanel;
-    const panelOpen = state.comparisonHost === "proposals" ? proposalOpen : graphOpen;
-    if (!state.comparisonOverlayOpen || !panelOpen || !panel) {
-      return;
-    }
-    panel.classList.toggle("mp-comparison-puzzle-modal", state.activeComparisonLens === "submissions");
-    panel.classList.toggle("mp-comparison-fullscreen", ["graph", "source"].includes(state.activeComparisonLens));
-    panel.hidden = false;
-
-    let left = null;
-    let right = null;
-    if (state.activeComparisonLens !== "submissions") {
-      syncComparisonSelection(alternatives);
-      ({ left, right } = selectedComparisonAlternatives(alternatives));
-      state.comparisonLeftId = left.id;
-      state.comparisonRightId = right.id;
+    if (
+      ["graph", "event", "source"].includes(state.activeComparisonLens) &&
+      !graphShow
+    ) {
+      state.activeComparisonLens = "submissions";
     }
 
-    const heading = document.createElement("div");
-    heading.className = "mp-comparison-heading";
-    heading.innerHTML = `
-      <div>
-        <span>Comparison Lenses</span>
-        <h4 id="mpComparisonTitle">Compare Alternatives</h4>
-      </div>
-    `;
-    const headingActions = document.createElement("div");
-    headingActions.className = "mp-comparison-heading-actions";
-
-    const lensTabs = document.createElement("div");
-    lensTabs.className = "mp-lens-tabs";
+    /*
+    * Prediction lens was previously removed from the UI.
+    */
     if (state.activeComparisonLens === "prediction") {
-      state.activeComparisonLens = "graph";
+      state.activeComparisonLens =
+        submissionsShow ? "submissions" : "graph";
     }
-    if (!COMPARISON_LENSES.some((lens) => lens.id === state.activeComparisonLens)) {
-      state.activeComparisonLens = COMPARISON_LENSES[0].id;
+
+    /*
+    * Validate against the configured lenses.
+    */
+    if (
+      !COMPARISON_LENSES.some(
+        (lens) => lens.id === state.activeComparisonLens
+      )
+    ) {
+      state.activeComparisonLens =
+        submissionsShow ? "submissions" : COMPARISON_LENSES[0].id;
     }
+
+      let left = null;
+      let right = null;
+
+      if (state.activeComparisonLens === "source") {
+        syncComparisonSelection(alternatives);
+        ({left, right} = selectedComparisonAlternatives(alternatives));
+
+        if (!left || !right) return;
+
+        state.comparisonLeftId = left.id;
+        state.comparisonRightId = right.id;
+      }
+
+    /* ============================
+      HEADING
+      ============================ */
+
+      const heading = document.createElement("div");
+      heading.className = "mp-comparison-heading";
+
+      const comparisonTitle =
+        state.activeComparisonLens === "graph"
+          ? "How Players Connected the Story"
+          : state.activeComparisonLens === "event"
+            ? "Explore Connections by Event"
+            : state.activeComparisonLens === "submissions"
+              ? "Player Submissions"
+              : "Compare Alternatives";
+
+      const comparisonDescription =
+        state.activeComparisonLens === "graph"
+          ? "See how each player connected story elements in their proposal. Each player's connections are shown in a different color."
+          : state.activeComparisonLens === "event"
+            ? "Select an event to see how each player connected story elements to it. Colors identify each player's connections."
+            : "";
+
+      heading.innerHTML = `
+        <div class="mp-lens-heading-content">
+          <span class="mp-lens-eyebrow">Comparison Lenses</span>
+          <h4 id="mpComparisonTitle">${comparisonTitle}</h4>
+          ${comparisonDescription ? `<p class="mp-lens-description">${comparisonDescription}</p>` : ""}
+        </div>
+      `;
+
+    const headingActions =
+      document.createElement("div");
+
+    headingActions.className =
+      "mp-comparison-heading-actions";
+
+    /* ============================
+      LENS TABS
+      ============================ */
+
+    const lensTabs =
+      document.createElement("div");
+
+    lensTabs.className =
+      "mp-lens-tabs";
+
     COMPARISON_LENSES.forEach((lens) => {
+      if (lens.id === "submissions" && (!roleIsTeacher() || !submissionsShow)) return;
+      if (["graph", "event","source"].includes(lens.id) && !graphShow) return;
+
       const tab = document.createElement("button");
+
       tab.type = "button";
-      tab.className = state.activeComparisonLens === lens.id ? "active" : "";
+
+      tab.className =
+        state.activeComparisonLens === lens.id
+          ? "active"
+          : "";
+
       tab.textContent = lens.label;
+
       tab.title = lens.description;
-      tab.setAttribute("aria-label", `${lens.label}: ${lens.description}`);
-      tab.setAttribute("aria-pressed", String(state.activeComparisonLens === lens.id));
+
+      tab.setAttribute(
+        "aria-label",
+        `${lens.label}: ${lens.description}`
+      );
+
+      tab.setAttribute(
+        "aria-pressed",
+        String(
+          state.activeComparisonLens === lens.id
+        )
+      );
+
       tab.addEventListener("click", () => {
         state.activeComparisonLens = lens.id;
-        renderComparisonView(visibleProposals);
+
+        renderComparisonView(
+          state.game?.proposals || []
+        );
       });
+
       lensTabs.append(tab);
     });
 
-    const closeButton = document.createElement("button");
-    closeButton.type = "button";
-    closeButton.className = "secondary mp-comparison-close";
-    closeButton.textContent = "Close";
-    closeButton.addEventListener("click", () => {
-      state.comparisonOverlayOpen = false;
-      renderComparisonView(visibleProposals);
-    });
-    headingActions.append(lensTabs, closeButton);
+    /*
+    * No Close button anymore.
+    * The user leaves Lenses by selecting
+    * another workspace tab.
+    */
+    headingActions.append(lensTabs);
     heading.append(headingActions);
 
-    const body = document.createElement("div");
-    body.className = "mp-comparison-body";
+    /* ============================
+      BODY
+      ============================ */
 
-    if (state.activeComparisonLens === "submissions") {
+    const body =
+      document.createElement("div");
+
+    body.className =
+      "mp-comparison-body";
+
+    /* ============================
+      ALL SUBMISSIONS
+      ============================ */
+
+    if (
+      state.activeComparisonLens === "submissions"
+    ) {
       body.classList.add("single-board");
-      body.append(createAllSubmissionsComparisonPreview(proposalAlternatives));
-      panel.append(heading, body);
+
+      body.append(
+        createAllSubmissionsComparisonPreview(
+          proposalAlternatives
+        )
+      );
+
+      lensesPanel.append(
+        heading,
+        body
+      );
+
       return;
     }
+    /* ============================
+      GRAPH LENS
+      ============================ */
+
+    if (state.activeComparisonLens === "graph") {
+      lensesPanel.classList.add("graph-lens-active");
+      body.classList.add("single-board", "mp-graph-lens-body");
+      body.append(createGraphicalLens(proposalAlternatives));
+      lensesPanel.append(heading, body);
+      return;
+    }
+    /* ============================
+      EVENT LENS
+    ============================ */
+    if (state.activeComparisonLens === "event") {
+      lensesPanel.classList.add("event-lens-active");
+      body.classList.add("single-board", "mp-event-lens-body");
+      body.append(createEventLens(proposalAlternatives));
+      lensesPanel.append(heading, body);
+      return;
+    }
+
+    lensesPanel.classList.remove("graph-lens-active", "event-lens-active");
+
+    /* ============================
+      SOURCE LENS
+      ============================ */
 
     const base = document.createElement("div");
     base.className = "mp-comparison-base-row";
@@ -4968,10 +6170,10 @@
 
     body.append(
       createComparisonAlternativeList(alternatives, left.id, right.id),
-      createComparisonPreview(left, right),
+      createComparisonPreview(left, right)
     );
 
-    panel.append(heading, base, body);
+    lensesPanel.append(heading, base, body);
   }
 
   function comparisonAlternatives(visibleProposals = []) {
@@ -4989,7 +6191,10 @@
       .slice()
       .sort((left, right) => userName(left.playerId).localeCompare(userName(right.playerId)))
       .forEach((proposal) => {
-        const edges = comparisonEdges(graphEdgesFromChange(proposal.change), proposal.id);
+        const rawEdges = proposal.metadata?.type === "puzzle-board"
+          ? graphEdgesFromPuzzleSubmission(proposal)
+          : graphEdgesFromChange(proposal.change);
+        const edges = comparisonEdges(rawEdges, proposal.id);
         const scoreText = proposal.score ? ` · F1 ${Math.round(Number(proposal.score.f1 || 0) * 100)}%` : "";
         const filled = Number(proposal.metadata?.puzzle?.filledCount || proposal.metadata?.filledCount || 0);
         const total = Number(proposal.metadata?.puzzle?.totalSlots || proposal.metadata?.totalSlots || 0);
@@ -5167,25 +6372,23 @@
     const preview = document.createElement("div");
     preview.className = "mp-comparison-preview";
 
-    const summary = document.createElement("div");
-    summary.className = "mp-comparison-summary";
-    summary.innerHTML = [
-      comparisonStat("Exact matches", analysis.sameEdgeCount),
-      comparisonStat("Base differs", analysis.leftDifferentEdgeCount),
-      comparisonStat("Alternative differs", analysis.rightDifferentEdgeCount),
-      comparisonStat("Changed nodes", analysis.differentNodeCount),
-    ].join("");
-
-    preview.append(summary);
     if (state.activeComparisonLens === "source") {
-      preview.append(createSourceLens(left, right, analysis));
-    } else {
-      preview.append(
-        createComparisonLegend(),
-        createGraphicalLens(left, right, analysis),
-        createPredictionLens(left, right, analysis),
-      );
+      const summary = document.createElement("div");
+      summary.className = "mp-comparison-summary";
+      summary.innerHTML = [
+        comparisonStat("Exact matches", analysis.sameEdgeCount),
+        comparisonStat("Base differs", analysis.leftDifferentEdgeCount),
+        comparisonStat("Alternative differs", analysis.rightDifferentEdgeCount),
+        comparisonStat("Changed nodes", analysis.differentNodeCount),
+      ].join("");
+      preview.append(summary, createSourceLens(left, right, analysis));
+      return preview;
     }
+
+    const alternatives = latestSubmissionAlternatives(
+      comparisonAlternatives(state.game?.proposals || []).filter((alternative) => alternative.type === "proposal")
+    );
+    preview.append(createGraphicalLens(alternatives));
     return preview;
   }
 
@@ -6076,68 +7279,611 @@
     `;
     return legend;
   }
+  function createPlayerGraphNode(nodeId) {
+    const node = document.createElement("div");
+    node.className = "mp-player-graph-node";
 
-  function createGraphicalLens(left, right, analysis) {
-    const lens = document.createElement("div");
-    lens.className = "mp-graphical-lens mp-combined-graph-lens";
+    const event = comparisonEventForNode(nodeId);
+    const scene = event ? sceneForSubmittedEvent(event) : null;
+    const imageSrc = scene?.image_data_url || scene?.image_url || "";
 
-    const heading = document.createElement("div");
-    heading.className = "mp-combined-graph-heading";
-    heading.innerHTML = `
-      <span><i style="--player-color: ${comparisonAlternativeColor(left)}"></i>${escapeHtml(left.label)}</span>
-      <span><i style="--player-color: ${comparisonAlternativeColor(right)}"></i>${escapeHtml(right.label)}</span>
+    if (imageSrc) {
+      const img = document.createElement("img");
+      img.src = imageSrc;
+      img.alt = scene?.title || nodeLabel(nodeId);
+      node.append(img);
+    }
+
+    const content = document.createElement("div");
+    content.className = "mp-player-graph-node-content";
+
+    const title = document.createElement("strong");
+    title.textContent = event?.trigger || nodeLabel(nodeId);
+
+    const type = document.createElement("span");
+    type.textContent = event ? "Action" : "Node";
+
+    content.append(title, type);
+    node.append(content);
+    return node;
+  }
+function createGraphicalLens(alternatives) {
+  const lens = document.createElement("div");
+  lens.className = "mp-unified-player-lens";
+
+  const legendBar = document.createElement("div");
+  legendBar.className = "mp-player-legend-bar";
+
+  const legendLabel = document.createElement("span");
+  legendLabel.className = "mp-player-legend-label";
+  legendLabel.textContent = "Player colors";
+
+  const legend = document.createElement("div");
+  legend.className = "mp-unified-player-legend";
+
+  alternatives.forEach(alternative => {
+    const edges = comparisonEdges(alternative.edges, alternative.id);
+    const playerName = alternative.label.replace(/\s+submission$/i, "");
+    const item = document.createElement("span");
+    item.className = "mp-unified-player-legend-item";
+    item.innerHTML = `
+      <i style="--player-color:${comparisonAlternativeColor(alternative)}"></i>
+      <strong>${escapeHtml(playerName)}</strong>
+      <small>${edges.length} ${edges.length === 1 ? "connection" : "connections"}</small>
     `;
+    legend.append(item);
+  });
 
-    const graphWrapper = document.createElement("div");
-    graphWrapper.className = "mp-comparison-graph mp-combined-comparison-graph";
+  legendBar.append(legendLabel, legend);
 
-    const zoomControls = document.createElement("div");
-    zoomControls.className = "mp-comparison-zoom-controls";
-    zoomControls.setAttribute("aria-label", "Graph lens zoom controls");
-    const zoomOut = document.createElement("button");
-    zoomOut.type = "button";
-    zoomOut.className = "secondary icon-button";
-    zoomOut.textContent = "−";
-    zoomOut.setAttribute("aria-label", "Zoom out graph lens");
-    zoomOut.addEventListener("click", () => {
-      state.comparisonGraphZoom = clampNumber((state.comparisonGraphZoom || 1) - 0.1, 0.5, 2.4);
-      renderComparisonView(state.game?.proposals || []);
-    });
-    const zoomIn = document.createElement("button");
-    zoomIn.type = "button";
-    zoomIn.className = "secondary icon-button";
-    zoomIn.textContent = "+";
-    zoomIn.setAttribute("aria-label", "Zoom in graph lens");
-    zoomIn.addEventListener("click", () => {
-      state.comparisonGraphZoom = clampNumber((state.comparisonGraphZoom || 1) + 0.1, 0.5, 2.4);
-      renderComparisonView(state.game?.proposals || []);
-    });
-    const zoomReset = document.createElement("button");
-    zoomReset.type = "button";
-    zoomReset.className = "secondary";
-    zoomReset.textContent = "Reset zoom";
-    zoomReset.addEventListener("click", () => {
-      state.comparisonGraphZoom = 1;
-      renderComparisonView(state.game?.proposals || []);
-    });
-    const zoomValue = document.createElement("span");
-    zoomValue.textContent = `${Math.round((state.comparisonGraphZoom || 1) * 100)}%`;
-    zoomControls.append(zoomOut, zoomIn, zoomReset, zoomValue);
+  const graph = createPlayerConnectionsSvg(alternatives);
 
-    const viewport = document.createElement("div");
-    viewport.className = "mp-comparison-graph-viewport";
-    const svg = createCombinedComparisonSvg(left, right, analysis);
-    const zoom = clampNumber(state.comparisonGraphZoom || 1, 0.5, 2.4);
-    svg.style.width = `${analysis.layout.width * zoom}px`;
-    svg.style.height = `${analysis.layout.height * zoom}px`;
-    svg.style.minWidth = "0";
-    svg.style.maxWidth = "none";
-    viewport.append(svg);
-    graphWrapper.append(zoomControls, viewport);
-    lens.append(heading, graphWrapper);
+  const viewport = document.createElement("div");
+  viewport.className = "mp-unified-player-graph-viewport";
+  viewport.append(graph.svg);
+
+  const graphWrapper = document.createElement("div");
+  graphWrapper.className = "mp-unified-player-graph";
+  graphWrapper.append(viewport);
+
+  lens.append(legendBar, graphWrapper);
+  return lens;
+}
+function createEventLens(alternatives) {
+  const lens = document.createElement("div");
+  lens.className = "mp-event-lens";
+
+  const puzzle = alternatives
+    .map(alternative => alternative.proposal?.metadata?.puzzle)
+    .find(candidate => candidate?.events?.length);
+
+  const events = puzzle?.events || [];
+
+  if (!events.length) {
+    lens.innerHTML = `<div class="mp-comparison-empty">No events are available for this puzzle.</div>`;
     return lens;
   }
 
+  if (!selectedComparisonEventId || !events.some(event => event.id === selectedComparisonEventId)) {
+    selectedComparisonEventId = events[0].id;
+  }
+
+  const sidebar = document.createElement("aside");
+  sidebar.className = "mp-event-lens-sidebar";
+
+  const sidebarHeading = document.createElement("div");
+  sidebarHeading.className = "mp-event-lens-sidebar-heading";
+  sidebarHeading.innerHTML = `
+    <strong>Events</strong>
+    <span>Select an event</span>
+  `;
+  sidebar.append(sidebarHeading);
+
+  const eventList = document.createElement("div");
+  eventList.className = "mp-event-lens-list";
+
+  events
+    .slice()
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
+    .forEach(event => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = event.id === selectedComparisonEventId ? "active" : "";
+
+      const eventNumber = Number(event.order || 0) + 1;
+      const eventName = event.trigger || event.sceneLabel || `Event ${eventNumber}`;
+
+      const connectionCount = alternatives.reduce((total, alternative) => {
+        return total + (alternative.edges || []).filter(edge =>
+          edge.eventId === event.id
+        ).length;
+      }, 0);
+
+      button.innerHTML = `
+        <span class="mp-event-lens-number">${eventNumber}</span>
+        <span class="mp-event-lens-event-text">
+          <strong>${escapeHtml(eventName)}</strong>
+          <small>Event ${eventNumber}</small>
+        </span>
+        <span class="mp-event-lens-count" title="${connectionCount} connection${connectionCount === 1 ? "" : "s"}">
+          ${connectionCount}
+        </span>
+      `;
+
+      button.addEventListener("click", () => {
+        selectedComparisonEventId = event.id;
+        renderComparisonView(state.game?.proposals || []);
+      });
+
+      eventList.append(button);
+    });
+
+  sidebar.append(eventList);
+
+  const content = document.createElement("div");
+  content.className = "mp-event-lens-content";
+
+  const selectedEvent = events.find(event => event.id === selectedComparisonEventId);
+
+  const title = document.createElement("div");
+  title.className = "mp-event-lens-selected-heading";
+  title.innerHTML = `
+    <div>
+      <span>Selected event</span>
+      <strong>${escapeHtml(selectedEvent?.trigger || selectedEvent?.sceneLabel || "Event")}</strong>
+    </div>
+  `;
+
+const filteredAlternatives = alternatives.map(alternative => ({
+  ...alternative,
+  edges: (alternative.edges || [])
+    .filter(edge => edge.eventId === selectedComparisonEventId)
+    .map(edge => ({
+      ...edge,
+      event: selectedEvent
+    }))
+}));
+
+  content.append(
+    title,
+    createEventConnectionsGraph(filteredAlternatives, selectedEvent)
+  );
+
+  lens.append(sidebar, content);
+  return lens;
+}
+  function createEventConnectionsGraph(alternatives, selectedEvent) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "mp-event-connections";
+
+    const alternativesWithConnections = alternatives.filter(alternative =>
+      (alternative.edges || []).length > 0
+    );
+
+    if (!alternativesWithConnections.length) {
+      wrapper.innerHTML = `
+        <div class="mp-event-lens-empty">
+          <strong>No connections for this event</strong>
+          <span>No player connected story elements to this event in their proposal.</span>
+        </div>
+      `;
+      return wrapper;
+    }
+
+    const legend = document.createElement("div");
+    legend.className = "mp-player-legend-bar";
+
+    const legendLabel = document.createElement("strong");
+    legendLabel.className = "mp-player-legend-label";
+    legendLabel.textContent = "Player colors";
+
+    const legendItems = document.createElement("div");
+    legendItems.className = "mp-unified-player-legend";
+
+    alternativesWithConnections.forEach(alternative => {
+      const item = document.createElement("span");
+      item.className = "mp-unified-player-legend-item";
+      const count = alternative.edges.length;
+
+      item.innerHTML = `
+        <i style="--player-color:${comparisonAlternativeColor(alternative)}"></i>
+        <strong>${escapeHtml(alternative.label.replace(/\s+submission$/i, ""))}</strong>
+        <small>${count} connection${count === 1 ? "" : "s"}</small>
+      `;
+
+      legendItems.append(item);
+    });
+
+    legend.append(legendLabel, legendItems);
+
+    const graphWrapper = document.createElement("div");
+    graphWrapper.className = "mp-unified-player-graph mp-event-player-graph";
+
+    const viewport = document.createElement("div");
+    viewport.className = "mp-unified-player-graph-viewport mp-event-graph-viewport";
+
+    viewport.append(
+      createEventConnectionsSvg(alternativesWithConnections, selectedEvent)
+    );
+
+    graphWrapper.append(viewport);
+    wrapper.append(legend, graphWrapper);
+
+    return wrapper;
+  }
+  function createEventConnectionsSvg(alternatives, selectedEvent) {
+  const width = 1000;
+  const height = Math.max(420, alternatives.reduce((count, alternative) => count + alternative.edges.length, 0) * 130 + 160);
+
+  const svg = createSvgElement("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    role: "img",
+    "aria-label": `Connections for ${selectedEvent?.trigger || "selected event"}`
+  });
+
+  const scene = selectedEvent ? sceneForSubmittedEvent(selectedEvent) : null;
+  const imageSrc = scene?.image_data_url || scene?.image_url || "";
+  const eventLabel = selectedEvent?.trigger || selectedEvent?.sceneLabel || "Event";
+  const eventNumber = Number(selectedEvent?.order || 0) + 1;
+
+  const defs = createSvgElement("defs");
+  alternatives.forEach((alternative, index) => {
+    appendSvgArrowMarker(
+      defs,
+      `event-player-${index}`,
+      comparisonAlternativeColor(alternative)
+    );
+  });
+  svg.append(defs);
+
+  const eventX = 250;
+  const eventY = height / 2;
+  const eventWidth = 260;
+  const eventHeight = imageSrc ? 190 : 120;
+
+  const eventGroup = createSvgElement("g", {
+    class: "mp-unified-player-node mp-event-image-node",
+    transform: `translate(${eventX} ${eventY})`
+  });
+
+  eventGroup.append(createSvgElement("rect", {
+    x: -eventWidth / 2,
+    y: -eventHeight / 2,
+    width: eventWidth,
+    height: eventHeight,
+    rx: 12
+  }));
+
+  if (imageSrc) {
+    eventGroup.append(createSvgElement("image", {
+      class: "mp-event-node-image",
+      x: -eventWidth / 2 + 10,
+      y: -eventHeight / 2 + 10,
+      width: eventWidth - 20,
+      height: 105,
+      href: imageSrc,
+      preserveAspectRatio: "xMidYMid slice"
+    }));
+  }
+
+  const eventTitle = createSvgElement("text", {
+    class: "mp-unified-player-node-title",
+    x: 0,
+    y: imageSrc ? 52 : -5,
+    "text-anchor": "middle"
+  });
+  eventTitle.textContent = eventLabel;
+
+  const eventType = createSvgElement("text", {
+    class: "mp-unified-player-node-type",
+    x: 0,
+    y: imageSrc ? 72 : 20,
+    "text-anchor": "middle"
+  });
+  eventType.textContent = `EVENT ${eventNumber}`;
+
+  eventGroup.append(eventTitle, eventType);
+  svg.append(eventGroup);
+
+  const connections = [];
+
+  alternatives.forEach((alternative, playerIndex) => {
+    alternative.edges.forEach(edge => {
+      connections.push({
+        edge,
+        alternative,
+        playerIndex
+      });
+    });
+  });
+
+  const targetX = 750;
+  const spacing = height / (connections.length + 1);
+
+  connections.forEach((connection, index) => {
+    const { edge, alternative, playerIndex } = connection;
+    const color = comparisonAlternativeColor(alternative);
+    const targetY = spacing * (index + 1);
+    const targetWidth = 260;
+    const targetHeight = 100;
+
+    const startX = eventX + eventWidth / 2;
+    const endX = targetX - targetWidth / 2;
+
+    const path = createSvgElement("path", {
+      class: "mp-unified-player-edge",
+      d: `M ${startX} ${eventY} C ${startX + 100} ${eventY}, ${endX - 100} ${targetY}, ${endX} ${targetY}`,
+      "marker-end": `url(#event-player-${playerIndex})`,
+      style: `stroke:${color};`
+    });
+
+    svg.append(path);
+
+    const edgeLabel = createSvgElement("text", {
+      class: "mp-unified-player-edge-label",
+      x: (startX + endX) / 2,
+      y: (eventY + targetY) / 2 - 8,
+      "text-anchor": "middle",
+      style: `fill:${color};`
+    });
+    edgeLabel.textContent = edge.label || "relates to";
+    svg.append(edgeLabel);
+
+    const targetGroup = createSvgElement("g", {
+      class: "mp-unified-player-node",
+      transform: `translate(${targetX} ${targetY})`
+    });
+
+    targetGroup.append(createSvgElement("rect", {
+      x: -targetWidth / 2,
+      y: -targetHeight / 2,
+      width: targetWidth,
+      height: targetHeight,
+      rx: 10
+    }));
+
+    const targetTitle = createSvgElement("text", {
+      class: "mp-unified-player-node-title",
+      x: 0,
+      y: -3,
+      "text-anchor": "middle"
+    });
+
+    targetTitle.textContent = edge.target;
+
+    const targetType = createSvgElement("text", {
+      class: "mp-unified-player-node-type",
+      x: 0,
+      y: 21,
+      "text-anchor": "middle"
+    });
+    targetType.textContent = "STORY ELEMENT";
+
+    targetGroup.append(targetTitle, targetType);
+    svg.append(targetGroup);
+  });
+
+  return svg;
+}
+
+  function createPlayerProposalGraph(alternative, edges) {
+    const card = document.createElement("section");
+    card.className = "mp-player-proposal-graph";
+    card.style.setProperty("--player-color", comparisonAlternativeColor(alternative));
+
+    const header = document.createElement("div");
+    header.className = "mp-player-proposal-graph-header";
+    header.innerHTML = `<span><i></i><strong>${escapeHtml(alternative.label)}</strong></span><small>${edges.length} connection${edges.length === 1 ? "" : "s"}</small>`;
+
+    const graph = document.createElement("div");
+    graph.className = "mp-player-proposal-graph-body";
+
+    edges.forEach(edge => {
+      const row = document.createElement("div");
+      row.className = "mp-player-connection-row";
+
+      const source = createPlayerGraphNode(edge.source);
+      const relationship = document.createElement("div");
+      relationship.className = "mp-player-relationship";
+      relationship.innerHTML = `<span>${escapeHtml(edge.label || "relates to")}</span><div class="mp-player-edge-line"></div>`;
+
+      const target = createPlayerGraphNode(edge.target);
+      row.append(source, relationship, target);
+      graph.append(row);
+    });
+
+    card.append(header, graph);
+    return card;
+  }
+function createPlayerConnectionsSvg(alternatives) {
+  const players = alternatives.map((alternative, playerIndex) => ({
+    alternative,
+    playerIndex,
+    color: comparisonAlternativeColor(alternative),
+    edges: comparisonEdges(alternative.edges, alternative.id)
+  }));
+
+  const connections = players.flatMap(player =>
+    player.edges.map(edge => ({...edge, player}))
+  );
+
+  const width = 1200;
+  const rowHeight = 280;
+  const height = Math.max(560, connections.length * rowHeight + 100);
+
+  const svg = createSvgElement("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    role: "img",
+    "aria-label": "Player proposal connections"
+  });
+
+  const defs = createSvgElement("defs");
+  players.forEach(player =>
+    appendSvgArrowMarker(defs, `player-edge-${player.playerIndex}`, player.color)
+  );
+  svg.append(defs);
+
+  if (!connections.length) {
+    const empty = createSvgElement("text", {
+      x: width / 2,
+      y: height / 2,
+      "text-anchor": "middle",
+      class: "mp-comparison-empty-text"
+    });
+    empty.textContent = "No player connections submitted yet";
+    svg.append(empty);
+    return {svg, layout: {width, height}};
+  }
+
+  connections.forEach((connection, index) => {
+    const y = 160 + index * rowHeight;
+    const sourceX = 280;
+    const targetX = 920;
+
+    const event = findGraphConnectionEvent(connection);
+    appendGraphEventNode(svg, connection.source, event, sourceX, y);
+
+    const path = createSvgElement("path", {
+      d: `M 420 ${y} C 560 ${y - 35}, 640 ${y + 35}, 780 ${y}`,
+      class: "mp-unified-player-edge",
+      "marker-end": `url(#player-edge-${connection.player.playerIndex})`,
+      style: `stroke:${connection.player.color}`
+    });
+
+    const pathTitle = createSvgElement("title");
+    pathTitle.textContent = `${connection.player.alternative.label}: ${connection.label}`;
+    path.append(pathTitle);
+    svg.append(path);
+
+    const label = createSvgElement("text", {
+      x: 600,
+      y: y - 14,
+      "text-anchor": "middle",
+      class: "mp-unified-player-edge-label",
+      style: `fill:${connection.player.color}`
+    });
+    label.textContent = connection.label;
+    svg.append(label);
+
+    appendUnifiedPlayerNode(svg, connection.target, targetX, y);
+  });
+
+  return {svg, layout: {width, height}};
+}
+function findGraphConnectionEvent(connection) {
+  const eventId = String(connection.eventId || "").trim();
+  if (!eventId) return null;
+
+  const puzzle = connection.player?.alternative?.proposal?.metadata?.puzzle;
+  return (puzzle?.events || []).find(event =>
+    String(event.id || "") === eventId
+  ) || null;
+}
+function appendGraphEventNode(svg, fallbackLabel, event, x, y) {
+  if (!event) {
+    appendUnifiedPlayerNode(svg, fallbackLabel, x, y);
+    return;
+  }
+
+  const scene = sceneForSubmittedEvent(event);
+  const imageSrc = scene?.image_data_url || scene?.image_url || "";
+  const width = 280;
+  const height = imageSrc ? 200 : 120;
+
+  const group = createSvgElement("g", {
+    class: "mp-unified-player-node mp-graph-event-node",
+    transform: `translate(${x} ${y})`
+  });
+
+  group.append(createSvgElement("rect", {
+    x: -width / 2,
+    y: -height / 2,
+    width,
+    height,
+    rx: 12
+  }));
+
+  if (imageSrc) {
+    group.append(createSvgElement("image", {
+      class: "mp-graph-event-node-image",
+      x: -width / 2 + 10,
+      y: -height / 2 + 10,
+      width: width - 20,
+      height: 110,
+      href: imageSrc,
+      preserveAspectRatio: "xMidYMid slice"
+    }));
+  }
+
+  const title = createSvgElement("text", {
+    x: 0,
+    y: imageSrc ? 55 : -5,
+    "text-anchor": "middle",
+    class: "mp-unified-player-node-title"
+  });
+  title.textContent = event.trigger || event.sceneLabel || fallbackLabel;
+
+  const type = createSvgElement("text", {
+    x: 0,
+    y: imageSrc ? 76 : 20,
+    "text-anchor": "middle",
+    class: "mp-unified-player-node-type"
+  });
+  type.textContent = `EVENT ${Number(event.order || 0) + 1}`;
+
+  group.append(title, type);
+  svg.append(group);
+}
+function appendUnifiedPlayerNode(svg, nodeId, x, y) {
+  const event = comparisonEventForNode(nodeId);
+  const scene = event ? sceneForSubmittedEvent(event) : null;
+  const imageSrc = scene?.image_data_url || scene?.image_url || "";
+  const width = 220;
+  const height = imageSrc ? 150 : 100;
+
+  const group = createSvgElement("g", {
+    class: "mp-unified-player-node",
+    transform: `translate(${x} ${y})`
+  });
+
+  group.append(createSvgElement("rect", {
+    x: -width / 2,
+    y: -height / 2,
+    width,
+    height,
+    rx: 12
+  }));
+
+  if (imageSrc) {
+    group.append(createSvgElement("image", {
+      x: -width / 2 + 8,
+      y: -height / 2 + 8,
+      width: width - 16,
+      height: 76,
+      href: imageSrc,
+      preserveAspectRatio: "xMidYMid slice"
+    }));
+  }
+
+  const title = createSvgElement("text", {
+    x: 0,
+    y: imageSrc ? 35 : -4,
+    "text-anchor": "middle",
+    class: "mp-unified-player-node-title"
+  });
+  title.textContent = event?.trigger || nodeLabel(nodeId);
+
+  const type = createSvgElement("text", {
+    x: 0,
+    y: imageSrc ? 55 : 20,
+    "text-anchor": "middle",
+    class: "mp-unified-player-node-type"
+  });
+  type.textContent = event ? "ACTION" : "NODE";
+
+  group.append(title, type);
+  svg.append(group);
+}
   function createCombinedComparisonSvg(left, right, analysis) {
     const layout = analysis.layout;
     const svg = createSvgElement("svg", {
@@ -7894,6 +9640,46 @@
     }
     return [];
   }
+function graphEdgesFromPuzzleSubmission(proposal) {
+  const puzzle = proposal.metadata?.puzzle;
+  const progress = submittedPuzzleProgress(proposal);
+  if (!puzzle?.events?.length || !progress) return [];
+
+  const pieceInfoById = submittedPieceInfoById(puzzle, progress);
+  const slotProgressById = new Map(progress.slots.map(slot => [slot.slotId, slot]));
+  const loosePieceIds = new Set(progress.loosePieces.map(piece => piece.pieceId));
+  const edges = [];
+
+  puzzle.events.forEach(event => {
+    const actionId = String(event.trigger || event.id || "").trim();
+
+    sortedSubmissionSlots(event.slots || []).forEach(slot => {
+      const progressSlot = slotProgressById.get(slot.slotId);
+      if (!progressSlot) return;
+
+      const slotState = submittedSlotState(slot, {pieceInfoById, slotProgressById, loosePieceIds});
+      const pieceId = String(slotState.connectedPieceId || slotState.placedArgumentId || "").trim();
+      const pieceInfo = pieceInfoById.get(pieceId) || {};
+      const pieceNodeId = String(pieceInfo.value || slotState.placedValue || pieceId).trim();
+
+      if (!slotState.filled || !pieceId || !pieceNodeId) return;
+
+      const role = String(slotState.role || slotState.placedRole || pieceInfo.role || "").trim().toLowerCase();
+      const label = String(slotState.relation || slotState.label || role || "relates to").trim();
+
+      edges.push({
+        id: `${proposal.id}-${progressSlot.slotId}`,
+        source: event.trigger || event.id,
+        target: pieceNodeId,
+        eventId: event.id,
+        sourceEventId: event.id,
+        label: slotState.relation || slotState.label || slotState.role || "relates to"
+      });
+    });
+  });
+
+  return edges;
+}
 
   function createSvgElement(tag, attrs = {}) {
     const node = document.createElementNS("http://www.w3.org/2000/svg", tag);

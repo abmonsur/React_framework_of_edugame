@@ -38,13 +38,13 @@
           class="mp-nav-button">
           My Games
         </button>
-        <button
+        <!-- <button
           id="mpShowPuzzleButton"
           type="button"
           class="mp-nav-button"
           hidden>
           View Puzzle
-        </button>
+        </button> -->
       </nav>
       <div class="mp-navbar-actions">
         <button
@@ -105,6 +105,12 @@
     <p id="mpStatus" class="status-line" role="status"></p>
 
     <div id="mpAuthView" class="mp-landing">
+      <div class="mp-auth-welcome">
+        <p class="mp-auth-eyebrow">MOSAIC GAME</p>
+        <h1>Welcome to MOSAIC</h1>
+        <p>Build, connect, and explore stories through collaborative learning.</p>
+      </div>
+
       <div class="mp-landing-actions">
         <button id="mpShowLoginButton" type="button">Log in</button>
         <button id="mpShowRegisterButton" type="button" class="secondary">Register</button>
@@ -171,111 +177,64 @@
 
     <div id="mpSessionView" hidden>
 
-      <!-- =====================================================
-          HOME VIEW
-          ===================================================== -->
-      <section id="mpHomeView" class="mp-page-view">
-        <div class="mp-home-hero">
-          <p class="eyebrow" id="mpHomeEyebrow">MOSAIC GAME</p>
-          <h1 id="mpHomeTitle">Welcome to MOSAIC</h1>
-          <p id="mpHomeSubtitle">Create or join a collaborative learning experience.</p>
-        </div>
-        <div class="mp-home-action-wrapper">
-          <!-- TEACHER: CREATE GAME -->
-          <form
-            id="mpCreateGameForm"
-            class="mp-home-action-card mp-create-game-card"
-            hidden>
-            <div class="mp-home-action-icon" aria-hidden="true">+</div>
-            <div class="mp-home-action-heading">
-              <p>GET STARTED</p>
-              <h2>Create a New Game</h2>
-              <span>
-                Start a new collaborative MOSAIC session
-                for your students.
-              </span>
-            </div>
+    <!-- =====================================================
+        HOME VIEW
+        ===================================================== -->
+    <section id="mpHomeView" class="mp-page-view">
+      <div class="mp-home-action-wrapper">
 
-            <div class="mp-home-form-fields">
-              <label>
-                <span>Game title</span>
-                <input
-                  name="title"
-                  value="MOSAIC GAME"
-                  placeholder="Enter game title">
-              </label>
-              <label>
-                <span>Game file</span>
-                <div class="mp-home-upload">
-                  <div class="mp-home-upload-icon">↑</div>
+        <!-- TEACHER: CREATE GAME -->
+        <form id="mpCreateGameForm" class="mp-home-action-card mp-create-game-card" hidden>
+          <div class="mp-home-action-heading">
+            <h2>Create a New Game</h2>
+            <span>Set up a collaborative MOSAIC session for your students.</span>
+          </div>
+
+          <div class="mp-home-form-fields">
+            <label>
+              <span>Game title</span>
+              <input name="title" value="MOSAIC GAME" placeholder="Enter game title">
+            </label>
+
+            <label>
+              <span>Game file</span>
+              <div class="mp-home-upload">
+                <div class="mp-home-upload-icon">↑</div>
+                <div class="mp-home-upload-text">
                   <strong>Upload SIM ZIP</strong>
-                  <small>
-                    Select the ZIP file containing your MOSAIC game.
-                  </small>
-                  <input
-                    name="zipFile"
-                    type="file"
-                    accept="application/zip,.zip"
-                    required>
+                  <small>Select the ZIP file containing your MOSAIC game.</small>
                 </div>
-              </label>
-            </div>
+                <input name="zipFile" type="file" accept="application/zip,.zip" required>
+              </div>
+            </label>
+          </div>
 
-            <button
-              type="submit"
-              class="mp-home-primary-action">
-              + Create Game
-            </button>
+          <button type="submit" class="mp-home-primary-action">+ Create Game</button>
+        </form>
 
-          </form>
-          <!-- STUDENT: JOIN GAME -->
-          <form
-            id="mpJoinGameForm"
-            class="mp-home-action-card mp-join-game-card"
-            hidden>
+        <!-- STUDENT: JOIN GAME -->
+        <form id="mpJoinGameForm" class="mp-home-action-card mp-join-game-card" hidden>
+          <div class="mp-home-action-heading">
+            <h2>Join a Game</h2>
+            <span>Enter the game code provided by your teacher.</span>
+          </div>
 
-            <div class="mp-home-action-icon" aria-hidden="true">→</div>
-            <div class="mp-home-action-heading">
-              <p>READY TO PLAY?</p>
-              <h2>Join a Game</h2>
-              <span>
-                Enter the game code provided by your teacher
-                to join your MOSAIC session.
-              </span>
-            </div>
-            <div class="mp-home-form-fields">
-              <label>
-                <span>Game code</span>
-                <input
-                  name="joinCode"
-                  class="mp-join-code-input"
-                  placeholder="RIVER7"
-                  autocomplete="off">
-              </label>
-            </div>
-            <button
-              type="submit"
-              class="mp-home-primary-action">
-              Join Game →
-            </button>
-          </form>
-        </div>
-      </section>
+          <div class="mp-home-form-fields">
+            <label>
+              <span>Game code</span>
+              <input name="joinCode" class="mp-join-code-input" placeholder="RIVER7" autocomplete="off">
+            </label>
+          </div>
 
+          <button type="submit" class="mp-home-primary-action">Join Game →</button>
+        </form>
+
+      </div>
+    </section>
       <!-- =====================================================
           MY GAMES VIEW
           ===================================================== -->
       <section id="mpMyGamesView" class="mp-page-view" hidden>
-        <div class="mp-my-games-header">
-          <div>
-            <p class="eyebrow">MY GAMES</p>
-            <h1>Your MOSAIC Games</h1>
-            <p>
-              Continue an active game or revisit a completed session.
-            </p>
-          </div>
-        </div>
-
         <!-- ACTIVE GAMES -->
         <section class="mp-games-section">
           <div class="mp-section-heading">
@@ -337,15 +296,108 @@
           <!-- LEFT: GAME -->
           <div class="mp-game-header-title">
             <span class="mp-game-header-label">GAME TITLE</span>
-            <strong id="mpGameTitle">Game</strong>
+            <div class="mp-game-title-row">
+              <strong id="mpGameTitle">Game</strong>
+              <div
+                id="mpHeaderPlayersWrapper"
+                class="mp-header-players-wrapper"
+                hidden>
+                <button
+                  id="mpHeaderPlayersButton"
+                  type="button"
+                  class="mp-header-players-button"
+                  aria-expanded="false"
+                  aria-label="View players">
+                  <span class="mp-header-single-person" aria-hidden="true"></span>
+                  <span>Players</span>
+                  <span
+                    id="mpHeaderPlayerCount"
+                    class="mp-header-player-count">
+                    0
+                  </span>
+                  <span
+                    class="mp-header-players-chevron"
+                    aria-hidden="true">
+                  </span>
+                </button>
+                <div
+                  id="mpHeaderPlayersCard"
+                  class="mp-header-players-card"
+                  hidden>
+                  <div class="mp-header-players-card-header">
+                    <div>
+                      <span id="mpHeaderPlayersSubtitle">
+                        0 students in this game
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    id="mpHeaderPlayersList"
+                    class="mp-header-players-list">
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
           <!-- CURRENT PHASE -->
           <div class="mp-game-header-phase">
             <span class="mp-game-header-label">CURRENT PHASE</span>
-            <span
-              id="mpPhaseProgress"
-              class="mp-current-phase">
-            </span>
+
+            <div class="mp-current-phase-row">
+              <button
+                id="mpPhaseDropdownButton"
+                type="button"
+                class="mp-phase-dropdown-button"
+                aria-expanded="false"
+                aria-haspopup="true">
+
+                <span
+                  id="mpPhaseProgress"
+                  class="mp-current-phase">
+                </span>
+
+                <span
+                  class="mp-phase-dropdown-chevron"
+                  aria-hidden="true">
+                </span>
+              </button>
+
+              <div class="mp-phase-help-wrap">
+                <button
+                  id="mpPhaseInfoButton"
+                  type="button"
+                  class="mp-phase-info-button"
+                  title="About this phase"
+                  aria-label="About this phase"
+                  aria-expanded="false"
+                  aria-controls="mpPhaseHelpPopover">
+                  <span aria-hidden="true">ⓘ</span>
+                </button>
+
+                <div
+                  id="mpPhaseHelpPopover"
+                  class="mp-phase-help-popover"
+                  role="dialog"
+                  aria-labelledby="mpPhaseHelpTitle"
+                  hidden>
+
+                  <span class="mp-phase-help-label">CURRENT PHASE</span>
+                  <strong id="mpPhaseHelpTitle"></strong>
+                  <p id="mpPhaseHelpDescription"></p>
+
+                  <div class="mp-phase-help-role">
+                    <span id="mpPhaseHelpRoleLabel"></span>
+                    <p id="mpPhaseHelpRoleText"></p>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                id="mpPhaseDropdown"
+                class="mp-phase-dropdown"
+                hidden>
+              </div>
+            </div>
           </div>
           <!-- CENTER: JOIN CODE -->
           <div class="mp-game-header-code">
@@ -381,26 +433,158 @@
               type="button"
               class="secondary"
               hidden>
-              ← Previous
+              ← Prev Phase
             </button>
+            <button id="mpEndGameButton" type="button" class="mp-end-game-button" hidden>End Game</button>
             <button
               id="mpNextPhaseButton"
               type="button"
               class="mp-next-phase-button"
               hidden>
-              Start Initial Proposals →
+              Next Phase →
             </button>
           </div>
         </div>
+          <!-- PHASE MISSION GUIDE
+          <section
+            id="mpMissionGuide"
+            class="mp-mission-guide"
+            aria-labelledby="mpMissionTitle"
+            hidden
+          >
+            <div class="mp-mission-heading">
+              <div class="mp-mission-icon" aria-hidden="true">✦</div>
 
-        <div class="mp-main-grid mp-setup-main-grid">
+              <div class="mp-mission-heading-text">
+                <span id="mpMissionEyebrow" class="mp-mission-eyebrow">
+                  PHASE 1 · YOUR MISSION
+                </span>
+                <h2 id="mpMissionTitle">Welcome to MOSAIC</h2>
+                <p id="mpMissionDescription"></p>
+              </div>
+
+              <button
+                id="mpMissionToggleButton"
+                type="button"
+                class="mp-mission-toggle"
+                aria-controls="mpMissionBody"
+                aria-expanded="true"
+              >
+                Hide details
+              </button>
+            </div>
+
+            <div id="mpMissionBody" class="mp-mission-body">
+              <div id="mpMissionSteps" class="mp-mission-steps"></div>
+
+              <div class="mp-mission-next">
+                <span>COMING NEXT</span>
+                <p id="mpMissionNextText"></p>
+              </div>
+            </div>
+          </section> -->
+          <div id="mpWorkspaceContainer" class="mp-workspace-container">
+          <!-- =====================================================
+          PHASE WORKSPACE TABS
+          ===================================================== -->
+            <nav
+              id="mpWorkspaceTabs"
+              class="mp-workspace-tabs"
+              aria-label="Game workspace"
+              hidden
+            >
+              <!-- SOURCE -->
+              <button
+                type="button"
+                class="mp-workspace-tab active"
+                data-workspace-tab="source"
+                aria-selected="true">
+                Source &amp; Assignments
+              </button>
+
+              <!-- PLAYERS -->
+              <button
+                type="button"
+                class="mp-workspace-tab"
+                data-workspace-tab="players"
+                aria-selected="false">
+                Players
+              </button>
+
+              <!-- PROPOSALS -->
+              <button
+                type="button"
+                class="mp-workspace-tab"
+                data-workspace-tab="proposals"
+                aria-selected="false">
+                Proposals
+              </button>
+
+              <!-- COMPARISON LENSES -->
+              <button
+                type="button"
+                class="mp-workspace-tab"
+                data-workspace-tab="lenses"
+                aria-selected="false"
+                hidden>
+                Lenses
+              </button>
+
+              <!-- COLLABORATIVE MOSAIC BOARD -->
+              <button
+                type="button"
+                class="mp-workspace-tab"
+                data-workspace-tab="shared"
+                aria-selected="false">
+                Collaborative Construct
+              </button>
+
+              <!-- RESULTS -->
+              <button
+                type="button"
+                class="mp-workspace-tab"
+                data-workspace-tab="results"
+                aria-selected="false">
+                Results
+              </button>
+
+              <!-- CORRECTIONS -->
+              <button
+                type="button"
+                class="mp-workspace-tab"
+                data-workspace-tab="corrections"
+                aria-selected="false">
+                Corrections
+              </button>
+
+              <!-- TEACHER-ONLY SOLUTION BOARD -->
+              <button
+                id="mpSolutionBoardTab"
+                type="button"
+                class="mp-workspace-tab"
+                data-workspace-tab="solution"
+                aria-selected="false"
+                hidden>
+                Solution Board
+              </button>
+            </nav>
+          <div id="mpWorkspacePanelHost" class="mp-workspace-panel-host"></div>
+        <div
+          id="mpAssignmentsWorkspace"
+          class="mp-main-grid mp-setup-main-grid"
+          data-workspace-panel="assignments"
+        >
           <section class="mp-panel mp-player-panel mp-setup-assignments">
-            <h3 class="mp-setup-section-title">
-              Players and Assignments
+            <h3 id="mpAssignmentsWorkspaceTitle" class="mp-setup-section-title">
+              Source &amp; Assignments
             </h3>
             <div class="mp-assignment-layout">
               <!-- LEFT: STUDENTS -->
-              <aside class="mp-student-column">
+              <aside
+                id="mpPlayersWorkspace"
+                class="mp-student-column"
+                data-workspace-panel="players"
+              >
                 <div class="mp-student-column-heading">
                   <h4>Players</h4>
                   <span
@@ -415,7 +599,11 @@
                 </div>
               </aside>
               <!-- RIGHT -->
-              <div class="mp-assignment-content">
+              <div
+                id="mpSourceWorkspace"
+                class="mp-assignment-content"
+                data-workspace-panel="source"
+              >
                 <!-- SOURCE TEXT -->
                 <section class="mp-source-text-panel">
                   <div class="mp-assignment-panel-heading">
@@ -445,8 +633,12 @@
             </div>
           </section>
         </div>
-
-        <section id="mpSharedGraphPanel" class="mp-panel">
+        <section
+          id="mpLensesPanel"
+          class="mp-workspace-panel mp-lenses-panel"
+          hidden>
+        </section>
+        <section id="mpSharedGraphPanel" class="mp-panel" data-workspace-panel="shared">
           <div id="mpSharedPuzzleLayout" class="puzzle-layout mp-shared-puzzle-layout">
             <aside id="mpSharedPuzzleEventPanel" class="puzzle-side-column puzzle-event-column" aria-labelledby="mpSharedPuzzleEventColumnTitle">
               <div class="puzzle-side-heading">
@@ -471,7 +663,7 @@
                   </div>
                   <button id="mpResetConstructionButton" type="button" class="secondary mp-reset-construction-button" hidden>Reset Board</button>
                   <button id="mpSubmitCollaborativeMoveButton" type="button" hidden>Submit move</button>
-                  <button id="mpComparisonToggleButton" type="button" class="secondary" aria-controls="mpComparisonPanel" aria-expanded="false" hidden>Compare</button>
+                 <!-- <button id="mpComparisonToggleButton" type="button" class="secondary" aria-controls="mpComparisonPanel" aria-expanded="false" hidden>Compare</button> -->
                   <button id="mpHighlightGuideButton" type="button" class="secondary" aria-controls="mpHighlightGuidePanel" aria-expanded="false" hidden>Highlights</button>
                   <span id="mpTurnSummary" class="mp-badge"></span>
                 </div>
@@ -552,11 +744,10 @@
           <div id="mpNodeDetail" class="mp-node-detail" hidden></div>
         </section>
 
-        <div class="mp-main-grid">
-          <section id="mpProposalsPanel" class="mp-panel">
+        <section id="mpProposalsPanel" class="mp-panel" data-workspace-panel="proposals">
             <div class="mp-proposals-heading">
               <h3 id="mpProposalsTitle">Proposals</h3>
-              <button id="mpProposalComparisonToggleButton" type="button" class="secondary" aria-controls="mpProposalComparisonPanel" aria-expanded="false" hidden>Compare submissions</button>
+              <!-- <button id="mpProposalComparisonToggleButton" type="button" class="secondary" aria-controls="mpProposalComparisonPanel" aria-expanded="false" hidden>Compare submissions</button> -->
             </div>
             <section id="mpProposalComparisonPanel" class="mp-comparison-panel mp-proposal-comparison-panel" aria-labelledby="mpComparisonTitle" hidden></section>
             <div id="mpPuzzleProposalTools" class="mp-puzzle-proposal-tools" hidden>
@@ -581,7 +772,9 @@
             </div>
           </section>
 
-          <section id="mpScoringPanel" class="mp-panel" hidden>
+        <div class="mp-main-grid">
+
+          <section id="mpScoringPanel" class="mp-panel" data-workspace-panel="results" hidden>
             <h3>Scoring and Results</h3>
             <div id="mpScoringSummary" class="mp-score-grid"></div>
             <div id="mpIssueList" class="mp-stack"></div>
@@ -590,7 +783,7 @@
         </div>
 
         <div class="mp-main-grid">
-          <section id="mpCorrectionsPanel" class="mp-panel" hidden>
+          <section id="mpCorrectionsPanel" class="mp-panel" data-workspace-panel="corrections" hidden>
             <h3>Corrections</h3>
             <label class="mp-check">
               <input id="mpHintToggle" type="checkbox">
@@ -608,7 +801,7 @@
               <div id="mpChatLog" class="mp-chat-log"></div>
               <form id="mpChatForm" class="mp-chat-form">
                 <input name="message" placeholder="Message">
-                <button type="submit">Send</button>
+                <button id="mpChatSendButton" type="submit">Send</button>
               </form>
             </div>
           </section>
@@ -670,8 +863,7 @@
       </div>
       <div id="optionsList" class="argument-piece-layer argument-options-list" aria-live="polite"></div>
     </section>
-
-    <section class="game-panel" aria-label="Story game">
+    <section id="mpPrivateBoardPanel" class="game-panel" aria-label="Story game">
       <nav class="mode-tabs" aria-label="Game modes">
         <button class="mode-tab active" type="button" data-mode="puzzle">Puzzle</button>
         <button class="mode-tab" type="button" data-mode="review">Review</button>
@@ -698,6 +890,44 @@
           <h2 id="puzzleModeTitle">Complete the whole story graph</h2>
           <div class="puzzle-actions">
             <button id="mpSubmitPuzzleButton" type="button">Submit initial proposal</button>
+            <div class="mp-proposal-submit-area">
+              <div class="mp-proposal-info-wrapper">
+                <button
+                  id="mpProposalInfoButton"
+                  type="button"
+                  class="mp-proposal-info-button"
+                  aria-label="Proposal instructions"
+                  aria-expanded="false"
+                  title="Proposal instructions">
+                  i
+                </button>
+
+                <div
+                  id="mpProposalInfoCard"
+                  class="mp-proposal-info-card"
+                  hidden>
+
+                  <strong>Building your proposal</strong>
+
+                  <p>
+                    Review the source text and your assigned nodes, then build
+                    connections that represent your understanding of the story.
+                  </p>
+
+                  <p>
+                    When your graph is ready, submit your proposal. You can
+                    resubmit until this phase ends; only your latest submission counts.
+                  </p>
+
+                  <button
+                    id="mpProposalInfoGotIt"
+                    type="button"
+                    class="mp-proposal-info-got-it">
+                    Got it
+                  </button>
+                </div>
+              </div>
+            </div>
             <button id="checkPuzzleButton" type="button">Check Puzzle</button>
             <span id="puzzleSubmitStatus" class="status-line puzzle-submit-status" role="status"></span>
           </div>
@@ -751,6 +981,7 @@
         <div id="reviewTimeline" class="review-timeline"></div>
       </section>
     </section>
+    </div>
   </main>
 
   <section id="mpBelowBoard" class="multiplayer-shell" aria-label="Your submitted proposal" hidden></section>
@@ -766,5 +997,62 @@
 
   <script src="./app.js?v=80"></script>
   <script src="./multiplayer.js?v=80"></script>
+    <div
+    id="mpPhaseIntroModal"
+    class="mp-phase-intro-backdrop"
+    hidden>
+    <section
+      class="mp-phase-intro-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mpPhaseIntroTitle">
+      <div class="mp-phase-intro-top">
+        <span
+          id="mpPhaseIntroStepLabel"
+          class="mp-phase-intro-label">
+          PHASE
+        </span>
+        <button
+          id="mpPhaseIntroClose"
+          type="button"
+          class="mp-phase-intro-close"
+          aria-label="Close phase instructions">
+          ×
+        </button>
+      </div>
+      <div class="mp-phase-intro-icon" aria-hidden="true">
+        i
+      </div>
+      <h2 id="mpPhaseIntroTitle"></h2>
+      <p
+        id="mpPhaseIntroDescription"
+        class="mp-phase-intro-description">
+      </p>
+      <div
+        id="mpPhaseIntroContent"
+        class="mp-phase-intro-content">
+      </div>
+      <div class="mp-phase-intro-footer">
+        <div
+          id="mpPhaseIntroDots"
+          class="mp-phase-intro-dots">
+        </div>
+        <div class="mp-phase-intro-actions">
+          <button
+            id="mpPhaseIntroBack"
+            type="button"
+            class="secondary"
+            hidden>
+            Back
+          </button>
+          <button
+            id="mpPhaseIntroNext"
+            type="button">
+            Next →
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
 </body>
 </html>

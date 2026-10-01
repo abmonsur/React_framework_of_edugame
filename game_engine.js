@@ -367,7 +367,23 @@ function listGamesForUser(store, userId) {
       phase: game.phase,
       teacherId: game.teacherId,
       playerCount: game.players.length,
+      completedAt: game.completedAt || null,
     }));
+}
+function endGame(store, userId, gameId) {
+  const user = requireUser(store, userId);
+  const game = store.games.find((game) => game.id === gameId);
+  if (!game) {
+    throw new Error("Game not found.");
+  }
+  if (game.teacherId !== user.id) {
+    throw new Error("Only the teacher can end this game.");
+  }
+  if (game.phase !== "final_results") {
+    throw new Error("The game can only be ended from Final Results.");
+  }
+  game.completedAt = new Date().toISOString();
+  return game;
 }
 
 function joinGame(store, userId, joinCode) {
@@ -2111,6 +2127,7 @@ module.exports = {
   importGameData,
   joinGame,
   listGamesForUser,
+  endGame,
   loginUser,
   logoutToken,
   publicUser,

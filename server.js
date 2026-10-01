@@ -239,6 +239,15 @@ async function handleApi(req, res, url) {
     sendJson(res, 201, { game });
     return;
   }
+  const endGameMatch = url.pathname.match(/^\/api\/games\/([^/]+)\/end$/);
+
+  if (method === "POST" && endGameMatch) {
+    const gameId = decodeURIComponent(endGameMatch[1]);
+    const game = engine.endGame(store, user.id, gameId);
+    saveStore();
+    sendJson(res, 200, { game });
+    return;
+  }
 
   if (method === "POST" && url.pathname === "/api/games/join") {
     const game = engine.joinGame(store, user.id, body.joinCode);
