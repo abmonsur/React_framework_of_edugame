@@ -1,0 +1,1818 @@
+/* =========================================================
+   TEACHER PLAYER COLORS
+   Keep all teacher-view player indicators green
+   ========================================================= */
+
+body.mp-teacher .mp-player-chip {
+  --player-color: #0b735f !important;
+  border-left-color: #0b735f !important;
+}
+
+body.mp-teacher .mp-player-color-dot {
+  background: #0b735f !important;
+  border-color: #0b735f !important;
+}
+
+/* Student — Submit Move button */
+body.mp-student #mpSubmitCollaborativeMoveButton {
+  background-color: #2563a6 !important;
+  border-color: #2563a6 !important;
+  color: #ffffff !important;
+}
+
+body.mp-student #mpSubmitCollaborativeMoveButton:hover:not(:disabled) {
+  background-color: #1d4f87 !important;
+  border-color: #1d4f87 !important;
+}
+
+body.mp-student #mpSubmitCollaborativeMoveButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   MOSAIC PHASE MISSION GUIDE
+   ========================================================= */
+
+.mp-mission-guide {
+  --mission-accent: #0b735f;
+  --mission-soft: #eaf6f2;
+  --mission-border: #cfe6dd;
+
+  margin: 16px 0 22px;
+  padding: 20px 22px;
+
+  border: 1px solid var(--mission-border);
+  border-radius: 15px;
+
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(24, 32, 42, 0.045);
+}
+
+.mp-mission-guide[hidden],
+.mp-mission-body[hidden] {
+  display: none !important;
+}
+
+/* Student theme */
+
+body.mp-student .mp-mission-guide {
+  --mission-accent: #2563a6;
+  --mission-soft: #edf4fc;
+  --mission-border: #cddff4;
+}
+
+/* Heading */
+
+.mp-mission-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.mp-mission-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+
+  width: 44px;
+  height: 44px;
+
+  border-radius: 12px;
+
+  color: var(--mission-accent);
+  background: var(--mission-soft);
+
+  font-size: 1.4rem;
+}
+
+.mp-mission-heading-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.mp-mission-eyebrow {
+  color: var(--mission-accent);
+  font-size: 0.68rem;
+  font-weight: 850;
+  letter-spacing: 0.1em;
+}
+
+.mp-mission-heading h2 {
+  margin: 5px 0 6px;
+  color: var(--ink);
+  font-size: 1.2rem;
+}
+
+.mp-mission-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+/* Expand / collapse */
+
+.mp-mission-toggle {
+  flex: 0 0 auto;
+
+  padding: 8px 12px;
+
+  border: 1px solid var(--mission-border);
+  border-radius: 8px;
+
+  color: var(--mission-accent);
+  background: var(--mission-soft);
+
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.mp-mission-toggle:hover {
+  filter: brightness(0.97);
+}
+
+/* Mission content */
+
+.mp-mission-body {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #e8ecea;
+}
+
+.mp-mission-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mp-mission-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+
+  min-width: 0;
+  padding: 15px;
+
+  border: 1px solid #e2e8e5;
+  border-radius: 11px;
+
+  background: #fbfcfc;
+}
+
+.mp-mission-step-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+
+  width: 34px;
+  height: 34px;
+
+  border-radius: 9px;
+
+  color: var(--mission-accent);
+  background: var(--mission-soft);
+
+  font-size: 1.1rem;
+}
+
+.mp-mission-step strong {
+  display: block;
+  margin-bottom: 5px;
+
+  color: var(--ink);
+  font-size: 0.84rem;
+}
+
+.mp-mission-step p {
+  margin: 0;
+
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+/* Next phase preview */
+
+.mp-mission-next {
+  margin-top: 14px;
+  padding: 12px 15px;
+
+  border-left: 3px solid var(--mission-accent);
+  border-radius: 0 9px 9px 0;
+
+  background: var(--mission-soft);
+}
+
+.mp-mission-next span {
+  color: var(--mission-accent);
+
+  font-size: 0.64rem;
+  font-weight: 850;
+  letter-spacing: 0.09em;
+}
+
+.mp-mission-next p {
+  margin: 5px 0 0;
+
+  color: var(--ink);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+/* Responsive */
+
+@media (max-width: 1000px) {
+  .mp-mission-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .mp-mission-guide {
+    padding: 16px;
+  }
+
+  .mp-mission-heading {
+    flex-wrap: wrap;
+  }
+
+  .mp-mission-toggle {
+    margin-left: 58px;
+  }
+}
+
+
+/* Hide the legacy puzzle action wrapper in multiplayer views */
+body.mp-in-game .app-header > .header-actions {
+  display: none !important;
+}
+
+/* Keep multiplayer navigation aligned to the right edge */
+.app-header > .mp-header-navigation {
+  margin-left: auto;
+  margin-right: 0;
+}
+
+
+
+/* =====================================================
+   DISCUSSION — TRUE FLOATING OVERLAY
+   ===================================================== */
+
+body.mp-chat-docked,
+body.mp-chat-docked:not(.mp-chat-collapsed),
+body.mp-chat-docked.mp-chat-collapsed {
+  padding-right:0 !important;
+}
+
+/* Discussion floats over the game without changing its layout */
+body.mp-chat-docked #mpChatPanel {
+  position:fixed !important;
+  right:20px !important;
+  bottom:20px !important;
+  left:auto !important;
+  width:360px !important;
+  height:300px !important;
+  max-height:calc(100vh - 100px);
+  margin:0 !important;
+  z-index:9999;
+  background:#fff;
+  box-shadow:0 14px 40px rgba(20,35,55,.22);
+}
+
+/* Respect hidden state */
+body.mp-chat-docked #mpChatPanel[hidden] {
+  display:none !important;
+}
+
+/* Messages scroll inside the floating window */
+body.mp-chat-docked #mpChatPanel .mp-chat-body {
+  flex:1;
+  min-height:0;
+}
+
+body.mp-chat-docked #mpChatPanel .mp-chat-log {
+  flex:1;
+  min-height:0;
+  overflow-y:auto;
+}
+
+body.mp-chat-docked #mpChatPanel .mp-chat-form {
+  flex-shrink:0;
+}
+
+/* Collapsed Discussion button */
+body.mp-chat-docked.mp-chat-collapsed #mpChatPanel {
+  right:14px !important;
+  bottom:16px !important;
+  width:52px !important;
+  height:52px !important;
+  min-height:52px !important;
+  max-height:52px !important;
+}
+
+body.mp-chat-docked.mp-chat-collapsed #mpChatPanel .mp-chat-body {
+  display:none !important;
+}
+
+@media (max-width:1100px) {
+  body.mp-chat-docked #mpChatPanel {
+    position:fixed !important;
+  }
+}
+
+@media (max-width:600px) {
+  body.mp-chat-docked #mpChatPanel {
+    right:12px !important;
+    bottom:12px !important;
+    width:calc(100vw - 24px) !important;
+  }
+
+  body.mp-chat-docked.mp-chat-collapsed #mpChatPanel {
+    width:52px !important;
+  }
+}
+/* =====================================================
+   PHASE WORKSPACE TABS
+   ===================================================== */
+
+.mp-workspace-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  margin: 0 0 18px;
+  padding: 6px;
+
+  width: fit-content;
+  max-width: 100%;
+
+  background: #f4f6f8;
+  border: 1px solid #e0e6eb;
+  border-radius: 12px;
+
+  overflow-x: auto;
+}
+
+.mp-workspace-tabs[hidden] {
+  display: none !important;
+}
+
+.mp-workspace-tab {
+  flex: 0 0 auto;
+
+  padding: 9px 15px;
+
+  border: 1px solid transparent;
+  border-radius: 8px;
+
+  background: transparent;
+  color: #5c6875;
+
+  font-size: 0.8rem;
+  font-weight: 750;
+
+  white-space: nowrap;
+
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.mp-workspace-tab:hover {
+  background: #fff;
+  color: var(--ink);
+}
+
+/* Student active tab */
+
+body.mp-student .mp-workspace-tab.active {
+  color: #1d4f87;
+  background: #fff;
+  border-color: #bfdbfe;
+
+  box-shadow: 0 2px 6px rgba(37, 99, 166, 0.08);
+}
+
+/* Teacher active tab */
+
+body.mp-teacher .mp-workspace-tab.active {
+  color: #075b4b;
+  background: #fff;
+  border-color: #bcded4;
+
+  box-shadow: 0 2px 6px rgba(11, 115, 95, 0.08);
+}
+
+.mp-workspace-tab[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 700px) {
+  .mp-workspace-tabs {
+    width: 100%;
+  }
+}
+/* Workspace visibility */
+[data-workspace-panel][hidden] {
+  display: none !important;
+}
+/* =========================================================
+   WORKSPACE TAB - SOURCE & ASSIGNMENTS
+   Expand source content when Players column is hidden
+   ========================================================= */
+
+#mpAssignmentsWorkspace .mp-assignment-layout:has(#mpPlayersWorkspace[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#mpAssignmentsWorkspace #mpSourceWorkspace {
+  width: 100%;
+  min-width: 0;
+}
+
+#mpAssignmentsWorkspace #mpSourceWorkspace:not([hidden]) {
+  grid-column: 1 / -1;
+}
+
+/* Make source/node panels use the full available width */
+#mpAssignmentsWorkspace .mp-source-text-panel,
+#mpAssignmentsWorkspace .mp-node-assignment-panel {
+  width: 100%;
+  max-width: none;
+}
+/* =====================================================
+   WORKSPACE TABS — CENTERED
+   ===================================================== */
+
+.mp-workspace-tabs {
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto 22px;
+  justify-content: center;
+}
+/* =========================================================
+   PLAYERS TAB — FINAL CENTERED LAYOUT
+   ========================================================= */
+
+/* When Players is the visible workspace, kill the old
+   Players + Assignments two-column grid completely */
+#mpAssignmentsWorkspace:has(#mpPlayersWorkspace:not([hidden]))
+.mp-assignment-layout {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+
+  width: 100%;
+  grid-template-columns: none !important;
+}
+
+/* Center the actual Players card */
+#mpAssignmentsWorkspace
+#mpPlayersWorkspace:not([hidden]) {
+  display: block !important;
+
+  width: min(520px, calc(100% - 48px)) !important;
+  max-width: 520px !important;
+
+  margin: 0 auto !important;
+
+  grid-column: auto !important;
+  grid-row: auto !important;
+  justify-self: center !important;
+  align-self: center !important;
+}
+
+/* Vertical player list */
+#mpPlayersWorkspace:not([hidden]) .mp-student-list {
+  display: flex !important;
+  flex-direction: column;
+  gap: 10px;
+
+  width: 100%;
+}
+/* Players tab — plain clean container */
+#mpPlayersWorkspace:not([hidden]) {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.mp-solution-board-action {
+  display: flex;
+  align-items: flex-end;
+}
+
+.mp-solution-board-action[hidden] {
+  display: none !important;
+}
+
+.mp-solution-board-button {
+  min-height: 42px;
+  padding: 9px 16px;
+  white-space: nowrap;
+}
+/* Submit + information icon */
+.mp-proposal-submit-area {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* Anchor for floating card */
+.mp-proposal-info-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Plain i — intentionally NOT styled like a button */
+.mp-proposal-info-button {
+  appearance: none;
+  -webkit-appearance: none;
+
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+
+  padding: 2px 5px;
+  margin: 0;
+
+  color: #64748b;
+  font-size: 18px;
+  font-family: Georgia, serif;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
+
+  cursor: pointer;
+}
+
+.mp-proposal-info-button:hover {
+  background: none !important;
+  border: none !important;
+  color: #1e293b;
+}
+
+.mp-proposal-info-button:focus {
+  background: none !important;
+  box-shadow: none !important;
+}
+
+.mp-proposal-info-button:focus-visible {
+  outline: 2px solid #94a3b8;
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+
+/* Floating information card */
+.mp-proposal-info-card {
+  position: absolute;
+
+  top: calc(100% + 12px);
+  right: 0;
+
+  width: 360px;
+  max-width: min(360px, 80vw);
+
+  padding: 18px;
+
+  background: #ffffff;
+  border: 1px solid #dbe3ec;
+  border-radius: 10px;
+
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.12),
+    0 3px 8px rgba(15, 23, 42, 0.06);
+
+  z-index: 100;
+}
+
+.mp-proposal-info-card[hidden] {
+  display: none;
+}
+
+.mp-proposal-info-card strong {
+  display: block;
+  margin-bottom: 8px;
+
+  font-size: 15px;
+  color: #172033;
+}
+
+.mp-proposal-info-card p {
+  margin: 0 0 10px;
+
+  font-size: 14px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.mp-proposal-info-card p:last-of-type {
+  margin-bottom: 14px;
+}
+
+.mp-proposal-info-got-it {
+  padding: 7px 14px;
+  border-radius: 6px;
+}
+/* Information icon — student blue */
+body.mp-student .mp-proposal-info-button {
+  color: #2563a6;
+}
+
+body.mp-student .mp-proposal-info-button:hover {
+  color: #1d4f87;
+  background: none !important;
+  border: none !important;
+}
+
+/* Got it button — student blue */
+body.mp-student .mp-proposal-info-got-it {
+  background: #2563a6;
+  border-color: #2563a6;
+  color: #fff;
+}
+
+body.mp-student .mp-proposal-info-got-it:hover {
+  background: #1d4f87;
+  border-color: #1d4f87;
+}
+.mp-game-title-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mp-header-players-wrapper {
+  position: relative;
+}
+
+.mp-header-players-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 5px 9px;
+
+  background: transparent;
+  border: 1px solid #d7dee7;
+  border-radius: 7px;
+
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+
+  cursor: pointer;
+}
+
+.mp-header-players-button:hover {
+  background: #f8fafc;
+}
+
+.mp-header-player-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+
+  border-radius: 10px;
+
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Teacher */
+body.mp-teacher .mp-header-player-count {
+  background: #e6f5f1;
+  color: #0b735f;
+}
+
+/* Student */
+body.mp-student .mp-header-player-count {
+  background: #edf4fc;
+  color: #2563a6;
+}
+
+
+/* Floating players card */
+
+.mp-header-players-card {
+  position: absolute;
+
+  top: calc(100% + 10px);
+  left: 0;
+
+  width: 240px;
+
+  padding: 14px;
+
+  background: #fff;
+  border: 1px solid #dbe3ec;
+  border-radius: 10px;
+
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.12),
+    0 3px 8px rgba(15, 23, 42, 0.06);
+
+  z-index: 200;
+}
+
+.mp-header-players-card[hidden] {
+  display: none;
+}
+
+.mp-header-players-card-title {
+  margin-bottom: 10px;
+
+  font-size: 13px;
+  font-weight: 700;
+  color: #172033;
+}
+
+.mp-header-player-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+
+  padding: 8px 4px;
+
+  border-bottom: 1px solid #eef2f6;
+
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-header-player-row:last-child {
+  border-bottom: none;
+}
+
+.mp-header-player-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+body.mp-teacher .mp-header-player-dot {
+  background: #0b735f;
+}
+
+body.mp-student .mp-header-player-dot {
+  background: #2563a6;
+}
+/* ================================
+   HEADER PLAYER ROSTER
+   ================================ */
+
+.mp-game-title-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.mp-header-players-wrapper {
+  position: relative;
+}
+
+
+/* Main roster trigger */
+
+.mp-header-players-button {
+  appearance: none;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+
+  padding: 7px 11px 7px 8px;
+
+  background: #fff;
+  border: 1px solid #d9e1e8;
+  border-radius: 10px;
+
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+
+  cursor: pointer;
+
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.mp-header-players-button:hover {
+  background: #fff;
+  border-color: #b8c4d0;
+
+  box-shadow:
+    0 3px 8px rgba(15, 23, 42, 0.08);
+
+  transform: translateY(-1px);
+}
+
+
+/* Overlapping player avatars */
+
+.mp-header-player-avatars {
+  display: flex;
+  align-items: center;
+
+  padding-left: 4px;
+}
+
+.mp-header-mini-avatar {
+  width: 25px;
+  height: 25px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  margin-left: -5px;
+
+  border: 2px solid #fff;
+  border-radius: 50%;
+
+  font-size: 10px;
+  font-weight: 800;
+}
+
+
+/* Teacher theme */
+
+body.mp-teacher .mp-header-mini-avatar {
+  background: #dff3ed;
+  color: #0b735f;
+}
+
+
+/* Student theme */
+
+body.mp-student .mp-header-mini-avatar {
+  background: #e2eefc;
+  color: #2563a6;
+}
+
+
+.mp-header-players-chevron {
+  margin-left: 2px;
+
+  color: #94a3b8;
+  font-size: 15px;
+
+  transition: transform 0.15s ease;
+}
+
+.mp-header-players-button[aria-expanded="true"]
+.mp-header-players-chevron {
+  transform: rotate(180deg);
+}
+
+
+/* ================================
+   ROSTER POPOVER
+   ================================ */
+
+.mp-header-players-card {
+  position: absolute;
+
+  top: calc(100% + 10px);
+  left: 0;
+
+  width: 280px;
+
+  padding: 0;
+
+  background: #fff;
+  border: 1px solid #dce3ea;
+  border-radius: 12px;
+
+  box-shadow:
+    0 14px 35px rgba(15, 23, 42, 0.14),
+    0 3px 8px rgba(15, 23, 42, 0.06);
+
+  overflow: hidden;
+
+  z-index: 300;
+}
+
+.mp-header-players-card[hidden] {
+  display: none;
+}
+
+
+/* Card heading */
+
+.mp-header-players-card-header {
+  padding: 15px 16px 12px;
+
+  border-bottom: 1px solid #edf1f5;
+}
+
+.mp-header-players-card-header strong {
+  display: block;
+
+  margin-bottom: 2px;
+
+  color: #172033;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.mp-header-players-card-header span {
+  color: #7b8798;
+  font-size: 12px;
+}
+
+
+/* Players */
+
+.mp-header-players-list {
+  padding: 6px;
+}
+
+.mp-header-player-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+
+  padding: 10px;
+
+  border-radius: 8px;
+}
+
+.mp-header-player-row:hover {
+  background: #f8fafc;
+}
+
+
+/* Larger roster avatar */
+
+.mp-header-player-avatar {
+  width: 34px;
+  height: 34px;
+
+  flex: 0 0 34px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border-radius: 50%;
+
+  font-size: 13px;
+  font-weight: 800;
+}
+
+body.mp-teacher .mp-header-player-avatar {
+  background: #e6f5f1;
+  color: #0b735f;
+}
+
+body.mp-student .mp-header-player-avatar {
+  background: #edf4fc;
+  color: #2563a6;
+}
+
+
+.mp-header-player-details {
+  min-width: 0;
+
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-header-player-details strong {
+  color: #1e293b;
+
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mp-header-player-details span {
+  margin-top: 1px;
+
+  color: #94a3b8;
+  font-size: 11px;
+}
+/* Single black person icon */
+.mp-header-single-person {
+  position: relative;
+  width: 16px;
+  height: 18px;
+  flex: 0 0 16px;
+}
+
+/* Head */
+.mp-header-single-person::before {
+  content: "";
+  position: absolute;
+
+  width: 7px;
+  height: 7px;
+
+  top: 1px;
+  left: 4.5px;
+
+  background: #334155;
+  border-radius: 50%;
+}
+
+/* Body */
+.mp-header-single-person::after {
+  content: "";
+  position: absolute;
+
+  width: 12px;
+  height: 8px;
+
+  left: 2px;
+  bottom: 1px;
+
+  background: #334155;
+  border-radius: 7px 7px 3px 3px;
+}
+
+
+/* Make sure chevron has space */
+.mp-header-players-chevron {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+
+  margin-left: 3px;
+  margin-right: 1px;
+  margin-top: -4px;
+
+  flex: 0 0 8px;
+
+  border-right: 2px solid #475569;
+  border-bottom: 2px solid #475569;
+
+  transform: rotate(45deg);
+
+  transition:
+    transform 0.18s ease,
+    margin-top 0.18s ease;
+}
+
+
+/* Arrow points upward when opened */
+.mp-header-players-button[aria-expanded="true"]
+.mp-header-players-chevron {
+  transform: rotate(225deg);
+  margin-top: 4px;
+}
+/* =========================================================
+   STUDENT — SUBMITTED PROPOSAL FULL-WIDTH VIEW
+   ========================================================= */
+
+body.mp-student #mpProposalsPanel {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+body.mp-student #mpProposalList {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+
+body.mp-student #mpProposalList .mp-student-work {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+body.mp-student #mpProposalList .mp-proposal-card {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.mp-phase-intro-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 24px;
+
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(3px);
+}
+
+.mp-phase-intro-backdrop[hidden] {
+  display: none;
+}
+
+.mp-phase-intro-modal {
+  width: min(560px, 100%);
+  padding: 30px;
+
+  background: #fff;
+  border: 1px solid #dbe4ee;
+  border-radius: 18px;
+
+  box-shadow:
+    0 24px 60px rgba(15, 23, 42, 0.22);
+}
+
+.mp-phase-intro-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mp-phase-intro-label {
+  color: var(--role-accent);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.mp-phase-intro-close {
+  border: 0;
+  background: transparent;
+
+  color: #64748b;
+  font-size: 26px;
+  line-height: 1;
+
+  cursor: pointer;
+}
+
+.mp-phase-intro-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 48px;
+  height: 48px;
+  margin-top: 22px;
+
+  border-radius: 14px;
+
+  background: var(--role-soft);
+  color: var(--role-accent);
+
+  font-size: 22px;
+}
+
+.mp-phase-intro-modal h2 {
+  margin: 18px 0 6px;
+  font-size: 25px;
+}
+
+.mp-phase-intro-description {
+  margin: 0;
+  color: #64748b;
+  line-height: 1.6;
+}
+
+.mp-phase-intro-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+
+  margin-top: 26px;
+  padding: 20px;
+
+  border: 1px solid #dbe4ee;
+  border-radius: 14px;
+
+  background: #f8fafc;
+}
+
+.mp-phase-intro-content strong {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 16px;
+}
+
+.mp-phase-intro-content p {
+  margin: 0;
+  color: #64748b;
+  line-height: 1.55;
+}
+
+.mp-phase-intro-step-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+
+  border-radius: 10px;
+
+  background: var(--role-soft);
+  color: var(--role-accent);
+
+  font-weight: 800;
+}
+
+.mp-phase-intro-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  margin-top: 26px;
+}
+
+.mp-phase-intro-dots {
+  display: flex;
+  gap: 7px;
+}
+
+.mp-phase-intro-dot {
+  width: 7px;
+  height: 7px;
+
+  border-radius: 50%;
+  background: #cbd5e1;
+}
+
+.mp-phase-intro-dot.active {
+  width: 20px;
+  border-radius: 999px;
+  background: var(--role-accent);
+}
+
+.mp-phase-intro-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.mp-phase-intro-actions #mpPhaseIntroNext {
+  background: var(--role-accent);
+  border-color: var(--role-accent);
+  color: #fff;
+}
+
+.mp-phase-info-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  border: 0;
+  background: transparent;
+
+  color: var(--role-accent);
+  font-weight: 700;
+
+  cursor: pointer;
+}
+.mp-phase-info-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 28px;
+  height: 28px;
+  padding: 0;
+
+  border: 0;
+  background: transparent;
+
+  color: var(--role-accent);
+  font-size: 18px;
+  font-weight: 700;
+
+  cursor: pointer;
+  border-radius: 7px;
+}
+
+.mp-phase-info-button:hover {
+  background: var(--role-soft);
+}
+.mp-current-phase-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.mp-phase-info-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 26px;
+  height: 26px;
+  padding: 0;
+
+  flex: 0 0 26px;
+
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+
+  color: var(--role-accent);
+  font-size: 17px;
+  line-height: 1;
+
+  cursor: pointer;
+}
+
+.mp-phase-info-button:hover {
+  background: var(--role-soft);
+}
+.mp-phase-intro-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 46px;
+  height: 46px;
+  margin-top: 22px;
+
+  border-radius: 50%;
+  background: var(--role-soft);
+  color: var(--role-accent);
+
+  font-size: 22px;
+  font-weight: 800;
+  font-family: Georgia, serif;
+  font-style: italic;
+}
+#mpChatSendButton {
+  background: var(--role-accent);
+  border-color: var(--role-accent);
+  color: #fff;
+}
+
+#mpChatSendButton:hover:not(:disabled) {
+  background: var(--role-accent-dark);
+  border-color: var(--role-accent-dark);
+}
+/* =========================================================
+   PHASE DROPDOWN
+   ========================================================= */
+
+.mp-game-header-phase {
+  position: relative;
+}
+
+.mp-current-phase-row {
+  position: relative;
+
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.mp-phase-dropdown-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+
+  padding: 0;
+  border: 0;
+  background: transparent;
+
+  cursor: pointer;
+}
+
+/* Keep your existing phase badge */
+.mp-phase-dropdown-button .mp-current-phase {
+  display: inline-flex;
+  align-items: center;
+}
+
+
+/* Chevron */
+.mp-phase-dropdown-chevron {
+  width: 7px;
+  height: 7px;
+
+  margin-top: -3px;
+
+  border-right: 2px solid #64748b;
+  border-bottom: 2px solid #64748b;
+
+  transform: rotate(45deg);
+
+  transition:
+    transform 0.18s ease,
+    margin-top 0.18s ease;
+}
+
+.mp-phase-dropdown-button[aria-expanded="true"]
+.mp-phase-dropdown-chevron {
+  transform: rotate(225deg);
+  margin-top: 4px;
+}
+
+
+/* Dropdown */
+.mp-phase-dropdown {
+  position: absolute;
+
+  top: calc(100% + 12px);
+  left: 0;
+
+  width: 330px;
+
+  padding: 10px;
+
+  background: #fff;
+
+  border: 1px solid #dbe4ee;
+  border-radius: 14px;
+
+  box-shadow:
+    0 14px 35px rgba(15, 23, 42, 0.14);
+
+  z-index: 1000;
+}
+
+.mp-phase-dropdown[hidden] {
+  display: none;
+}
+
+
+/* Phase row */
+.mp-phase-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  min-height: 54px;
+  padding: 9px 10px;
+
+  border-radius: 10px;
+}
+
+
+/* Current phase */
+.mp-phase-dropdown-item.current {
+  background: var(--role-soft);
+}
+
+
+/* Status icon */
+.mp-phase-dropdown-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+
+  color: #94a3b8;
+
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.mp-phase-dropdown-item.completed
+.mp-phase-dropdown-status,
+
+.mp-phase-dropdown-item.current
+.mp-phase-dropdown-status {
+  color: var(--role-accent);
+}
+
+
+/* Text */
+.mp-phase-dropdown-item-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+
+  min-width: 0;
+}
+
+.mp-phase-dropdown-number {
+  margin-bottom: 2px;
+
+  color: #94a3b8;
+
+  font-size: 10px;
+  font-weight: 800;
+
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mp-phase-dropdown-item-content strong {
+  color: #334155;
+  font-size: 13px;
+}
+
+
+/* Current label */
+.mp-phase-current-label {
+  padding: 4px 7px;
+
+  border-radius: 999px;
+
+  background: #fff;
+  color: var(--role-accent);
+
+  font-size: 10px;
+  font-weight: 800;
+
+  text-transform: uppercase;
+}
+body.mp-student #mpScoringPanel button {
+  background: #2563a6;
+  border-color: #2563a6;
+  color: #fff;
+}
+
+body.mp-student #mpScoringPanel button:hover:not(:disabled) {
+  background: #1d4f87;
+  border-color: #1d4f87;
+}
+body.mp-student #mpScoringPanel .mp-discussion-focus {
+  background: var(--role-soft);
+  border-color: var(--role-soft-strong);
+}
+/* =========================================================
+   CURRENT PHASE DROPDOWN TRIGGER
+   Clean hover state
+   ========================================================= */
+
+.mp-phase-dropdown-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 8px;
+
+  background: transparent;
+  box-shadow: none;
+
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Do NOT create a dark background on hover */
+.mp-phase-dropdown-button:hover,
+.mp-phase-dropdown-button:focus,
+.mp-phase-dropdown-button:focus-visible,
+.mp-phase-dropdown-button[aria-expanded="true"] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+
+/* Keep the actual current-phase badge intact */
+.mp-phase-dropdown-button .mp-current-phase {
+  background: var(--role-soft);
+  color: var(--role-accent-dark);
+
+  border-radius: 999px;
+}
+
+
+/* Only emphasize the chevron */
+.mp-phase-dropdown-button:hover .mp-phase-dropdown-chevron,
+.mp-phase-dropdown-button[aria-expanded="true"] .mp-phase-dropdown-chevron {
+  border-color: var(--role-accent);
+}
+/* Student - Active game badge */
+body.mp-student .mp-game-status {
+  background: #edf4fc;
+  color: #2563a6;
+}
+
+body.mp-student .mp-game-status-dot {
+  background: #2563a6;
+}
+/* Keep the completed-games list itself normal */
+body.mp-student #mpPastGamesList {
+  background: transparent;
+}
+
+/* Student - empty completed games card */
+body.mp-student #mpPastGamesList .mp-games-empty {
+  background: #f8fbff;
+  border-color: #dceafa;
+}
+
+/* Student - empty-state check icon */
+body.mp-student #mpPastGamesList .mp-games-empty-icon {
+  background: #edf4fc;
+  color: #2563a6;
+}
+/* ============================
+   UNIFIED PLAYER GRAPH LENS
+   ============================ */
+
+#mpLensesPanel.graph-lens-active {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+
+#mpLensesPanel.graph-lens-active .mp-comparison-heading {
+  width: 100%;
+  margin-bottom: 16px;
+}
+
+#mpLensesPanel.graph-lens-active .mp-comparison-body,
+#mpLensesPanel.graph-lens-active .mp-comparison-body.single-board,
+#mpLensesPanel.graph-lens-active .mp-graph-lens-body {
+  display: block !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.mp-unified-player-lens {
+  display: block;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.mp-player-legend-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #dbe3ec;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.mp-player-legend-label {
+  flex: 0 0 auto;
+  padding-right: 12px;
+  border-right: 1px solid #dbe3ec;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mp-unified-player-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 1px;
+}
+
+.mp-unified-player-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  background: #fff;
+  border: 1px solid #dbe3ec;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.mp-unified-player-legend-item i {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 50%;
+  background: var(--player-color);
+}
+
+.mp-unified-player-legend-item strong {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.mp-unified-player-legend-item small {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.mp-unified-player-graph {
+  display: block;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #dbe3ec;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.mp-unified-player-graph-viewport {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 560px;
+  overflow: auto;
+  background-image:
+    linear-gradient(#edf2f7 1px, transparent 1px),
+    linear-gradient(90deg, #edf2f7 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.mp-unified-player-graph-viewport svg {
+  display: block;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  height: auto;
+}
+
+.mp-unified-player-node rect {
+  fill: #fff;
+  stroke: #cbd5e1;
+  stroke-width: 2px;
+}
+
+.mp-unified-player-node-title {
+  font-size: 16px;
+  font-weight: 700;
+  fill: #1e293b;
+}
+
+.mp-unified-player-node-type {
+  font-size: 11px;
+  font-weight: 700;
+  fill: #64748b;
+}
+
+.mp-unified-player-edge {
+  fill: none;
+  stroke-width: 4px;
+}
+
+.mp-unified-player-edge-label {
+  font-size: 14px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 6px;
+  stroke-linejoin: round;
+}
+.mp-lens-description {
+  max-width: 680px;
+  margin: 5px 0 0;
+  color: #64748b;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.45;
+  text-transform: none;
+}
+.mp-lens-tabs button {
+  background: #fff;
+  border-color: #cbd5e1;
+  color: var(--role-accent);
+}
+
+.mp-lens-tabs button:hover {
+  background: var(--role-soft);
+  border-color: var(--role-accent);
+}
+
+.mp-lens-tabs button.active {
+  background: var(--role-accent);
+  border-color: var(--role-accent);
+  color: #fff;
+}
+
+.mp-workspace-tab[data-workspace-tab="lenses"][aria-selected="true"] {
+  background: var(--role-soft);
+  border-color: var(--role-accent);
+  color: var(--role-accent-dark);
+}
