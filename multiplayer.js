@@ -1,8 +1,27 @@
 "use strict";
 
+// The matching URL guarantees the puzzle entry runs before multiplayer,
+// including when both entries are requested independently by index.html.
+import "./app.js?v=80";
+import { createMultiplayerState } from "./client/core/state.js";
+import {
+  collectMultiplayerElements, cssEscape, escapeMultiplayerHtml as escapeHtml,
+} from "./client/core/dom.js";
+import {
+  LOCAL_STORE_KEY, safeStorageGet, safeStorageSet, safeStorageRemove,
+  clearLegacySessionStorage,
+} from "./client/core/storage.js";
+import {
+  createMultiplayerFeedback, sharedServerStatus,
+} from "./client/workspace/feedback.js";
+import {
+  submissionRectCenter, submissionMidpoint, submissionRectAnchor,
+  submissionConnectionAnchorPoint, submissionEdgeCurve, submissionPointOnCubic,
+  createSvgElement, appendSvgArrowMarker, clampNumber, pointInDomRect,
+} from "./client/graphs/geometry.js";
+
 (() => {
   const CLIENT_BUILD_ID = "shared-puzzle-board-v44";
-  const LOCAL_STORE_KEY = "mpLocalStoreV1";
   const SUBMISSION_BOARD_ZOOM_MIN = 0.5;
   const SUBMISSION_BOARD_ZOOM_MAX = 2.4;
   const SUBMISSION_BOARD_ZOOM_STEP = 0.1;
@@ -11,11 +30,6 @@
   const SHARED_GRAPH_ZOOM_FLOOR = 0.1;
   const SHARED_GRAPH_ZOOM_MAX = 2.4;
   const SHARED_GRAPH_ZOOM_STEP = 0.1;
-  // Login/session keys live in sessionStorage so each browser tab is its own
-  // login (multi-player testable from one window). Everything else (the local
-  // fallback game store) stays in localStorage.
-  const SESSION_STORAGE_KEYS = new Set(["mpToken", "mpGameId"]);
-
   const PHASE_LABELS = {
     setup: "Setup",
     initial_proposals: "Initial Proposals",
@@ -59,151 +73,9 @@
   ];
   const PREDICTION_MAX_DEPTH = 3;
 
-  const state = {
-    token: safeStorageGet("mpToken"),
-    apiBase: safeStorageGet("mpApiBase"),
-    apiInfo: null,
-    apiReady: false,
-    user: null,
-    games: [],
-    game: null,
-    localMode: false,
-    selectedGameId: safeStorageGet("mpGameId"),
-    selectedProposalId: "",
-    comparisonLeftId: "",
-    comparisonRightId: "",
-    comparisonGraphZoom: 1,
-    activeComparisonLens: "graph",
-    comparisonScenarioNodeId: "",
-    comparisonOverlayOpen: false,
-    comparisonHost: "graph",
-    highlightGuideOpen: false,
-    collaborativeMovePending: false,
-    pendingCollaborativeMove: null,
-    collaborativePuzzleRenderBaseline: null,
-    renderedPuzzleKey: "",
-    puzzleSaveTimer: null,
-    pendingPuzzleProgress: null,
-    submissionReviewZooms: {},
-    sharedGraphZoom: 1,
-    chatCollapsed: false,
-    lastDiscussionFocusEventId: "",
-    pollId: null,
-    games: [],
-    completedGames: []
-  };
-
-  const els = {
-    authView: document.querySelector("#mpAuthView"),
-    sessionView: document.querySelector("#mpSessionView"),
-    status: document.querySelector("#mpStatus"),
-    userBadge: document.querySelector("#mpUserBadge"),
-    buildBadge: document.querySelector("#mpBuildBadge"),
-    // showPuzzleButton: document.querySelector("#mpShowPuzzleButton"),
-    solutionBoardAction: document.querySelector("#mpSolutionBoardAction"),
-    solutionBoardButton:document.querySelector("#mpSolutionBoardButton"),
-    proposalInstructions: document.querySelector("#mpProposalInstructions"),
-    proposalInfoButton: document.querySelector("#mpProposalInfoButton"),
-    proposalInfoCard: document.querySelector("#mpProposalInfoCard"),
-    proposalInfoGotIt: document.querySelector("#mpProposalInfoGotIt"),
-    submitPuzzleButton: document.querySelector("#mpSubmitPuzzleButton"),
-    submitPuzzleHeaderButton: document.querySelector("#mpSubmitPuzzleHeaderButton"),
-    logoutButton: document.querySelector("#mpLogoutButton"),
-    refreshButton: document.querySelector("#mpRefreshButton"),
-    loginForm: document.querySelector("#mpLoginForm"),
-    registerForm: document.querySelector("#mpRegisterForm"),
-    loginDialog: document.querySelector("#mpLoginDialog"),
-    registerDialog: document.querySelector("#mpRegisterDialog"),
-    showLoginButton: document.querySelector("#mpShowLoginButton"),
-    showRegisterButton: document.querySelector("#mpShowRegisterButton"),
-    loginCancelButton: document.querySelector("#mpLoginCancelButton"),
-    registerCancelButton: document.querySelector("#mpRegisterCancelButton"),
-    loginDialogStatus: document.querySelector("#mpLoginDialogStatus"),
-    registerDialogStatus: document.querySelector("#mpRegisterDialogStatus"),
-    createGameForm: document.querySelector("#mpCreateGameForm"),
-    joinGameForm: document.querySelector("#mpJoinGameForm"),
-    backToMenuButton: document.querySelector("#mpBackToMenuButton"),
-    gameList: document.querySelector("#mpGameList"),
-    gameListTitle: document.querySelector("#mpGameListTitle"),
-    workspace: document.querySelector("#mpGameWorkspace"),
-    gameTitle: document.querySelector("#mpGameTitle"),
-    headerPlayersWrapper: document.querySelector("#mpHeaderPlayersWrapper"),
-    headerPlayersButton: document.querySelector("#mpHeaderPlayersButton"),
-    headerPlayerCount: document.querySelector("#mpHeaderPlayerCount"),
-    headerPlayersCard: document.querySelector("#mpHeaderPlayersCard"),
-    headerPlayersList: document.querySelector("#mpHeaderPlayersList"),
-    headerPlayerAvatars: document.querySelector("#mpHeaderPlayerAvatars"),
-    headerPlayersSubtitle: document.querySelector("#mpHeaderPlayersSubtitle"),
-    joinCode: document.querySelector("#mpJoinCode"),
-    phaseProgress: document.querySelector("#mpPhaseProgress"),
-    phaseControlRow: document.querySelector("#mpPhaseControlRow"),
-    nextPhaseButton: document.querySelector("#mpNextPhaseButton"),
-    prevPhaseButton: document.querySelector("#mpPrevPhaseButton"),
-    endGameButton: document.querySelector("#mpEndGameButton"),
-    playerList: document.querySelector("#mpPlayerList"),
-    assignedTexts: document.querySelector("#mpAssignedTexts"),
-    assignedNodes: document.querySelector("#mpAssignedNodes"),
-    turnSummary: document.querySelector("#mpTurnSummary"),
-    sharedGraphPanel: document.querySelector("#mpSharedGraphPanel"),
-    nodeDetail: document.querySelector("#mpNodeDetail"),
-    proposalsPanel: document.querySelector("#mpProposalsPanel"),
-    proposalsTitle: document.querySelector("#mpProposalsTitle"),
-    proposalComparisonToggleButton: document.querySelector("#mpProposalComparisonToggleButton"),
-    proposalComparisonPanel: document.querySelector("#mpProposalComparisonPanel"),
-    belowBoard: document.querySelector("#mpBelowBoard"),
-    sharedPuzzleLayout: document.querySelector("#mpSharedPuzzleLayout"),
-    sharedPuzzleEventPanel: document.querySelector("#mpSharedPuzzleEventPanel"),
-    sharedPuzzleEventColumn: document.querySelector("#mpSharedPuzzleEventColumn"),
-    sharedPuzzleArgumentPanel: document.querySelector("#mpSharedPuzzleArgumentPanel"),
-    sharedPuzzleArgumentColumn: document.querySelector("#mpSharedPuzzleArgumentColumn"),
-    toggleSharedPuzzleEventsButton: document.querySelector("#mpToggleSharedPuzzleEventsButton"),
-    toggleSharedPuzzleArgumentsButton: document.querySelector("#mpToggleSharedPuzzleArgumentsButton"),
-    sharedPuzzleBoardStage: document.querySelector("#mpSharedPuzzleBoardStage"),
-    sharedPuzzleBoard: document.querySelector("#mpSharedPuzzleBoard"),
-    graph: document.querySelector("#mpGraph"),
-    sharedGraphZoomControls: document.querySelector("#mpSharedGraphZoomControls"),
-    sharedGraphZoomOutButton: document.querySelector("#mpSharedGraphZoomOutButton"),
-    sharedGraphZoomInButton: document.querySelector("#mpSharedGraphZoomInButton"),
-    sharedGraphResetZoomButton: document.querySelector("#mpSharedGraphResetZoomButton"),
-    sharedGraphZoomSlider: document.querySelector("#mpSharedGraphZoomSlider"),
-    sharedGraphZoomValue: document.querySelector("#mpSharedGraphZoomValue"),
-    resetConstructionButton: document.querySelector("#mpResetConstructionButton"),
-    submitCollaborativeMoveButton: document.querySelector("#mpSubmitCollaborativeMoveButton"),
-    comparisonToggleButton: document.querySelector("#mpComparisonToggleButton"),
-    highlightGuideButton: document.querySelector("#mpHighlightGuideButton"),
-    highlightGuidePanel: document.querySelector("#mpHighlightGuidePanel"),
-    highlightGuideCloseButton: document.querySelector("#mpHighlightGuideCloseButton"),
-    puzzleProposalTools: document.querySelector("#mpPuzzleProposalTools"),
-    submitPuzzleProposalButton: document.querySelector("#mpSubmitPuzzleProposalButton"),
-    proposalForm: document.querySelector("#mpProposalForm"),
-    comparisonPanel: document.querySelector("#mpComparisonPanel"),
-    proposalList: document.querySelector("#mpProposalList"),
-    proposalReview: document.querySelector("#mpProposalReview"),
-    scoringPanel: document.querySelector("#mpScoringPanel"),
-    scoringSummary: document.querySelector("#mpScoringSummary"),
-    issueList: document.querySelector("#mpIssueList"),
-    finalResults: document.querySelector("#mpFinalResults"),
-    correctionsPanel: document.querySelector("#mpCorrectionsPanel"),
-    correctionList: document.querySelector("#mpCorrectionList"),
-    hintToggle: document.querySelector("#mpHintToggle"),
-    chatPanel: document.querySelector("#mpChatPanel"),
-    chatToggleButton: document.querySelector("#mpChatToggleButton"),
-    chatBody: document.querySelector("#mpChatBody"),
-    chatLog: document.querySelector("#mpChatLog"),
-    chatForm: document.querySelector("#mpChatForm"),
-    boardBanner: document.querySelector("#boardBanner"),
-    boardBannerTitle: document.querySelector("#boardBannerTitle"),
-    boardBannerHint: document.querySelector("#boardBannerHint"),
-    puzzleSubmitStatus: document.querySelector("#puzzleSubmitStatus"),
-    toast: document.querySelector("#mpToast"),
-    toastMessage: document.querySelector("#mpToastMessage"),
-    toastClose: document.querySelector("#mpToastClose"),
-    homeView: document.querySelector("#mpHomeView"),
-    myGamesView: document.querySelector("#mpMyGamesView"),
-    homeNavButton: document.querySelector("#mpHomeNavButton"),
-    myGamesNavButton: document.querySelector("#mpMyGamesNavButton"),
-    pastGamesList: document.querySelector("#mpPastGamesList")
-  };
+  const state = createMultiplayerState(safeStorageGet);
+  const els = collectMultiplayerElements();
+  const { setStatus, showToast, closeToast, updateBuildBadge } = createMultiplayerFeedback(els);
 
   const PHASE_HELP = {
     setup: {
@@ -257,14 +129,6 @@
     corrections: "corrections",
     final_results: "results"
   };
-  let toastTimer = null;
-  function showToast(message) {
-    if (!els.toast) return;
-    els.toastMessage.textContent = message;
-    els.toast.hidden = false;
-    if (toastTimer) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => { els.toast.hidden = true; }, 12000);
-  }
 
   if (!els.authView) return;
 
@@ -280,18 +144,6 @@
   let phaseIntroStep = 0;
   let selectedComparisonEventId = "";
   let lastPhaseHelpPhase = null;
-  function setStatus(message, isError = false) {
-    els.status.textContent = message || "";
-    els.status.classList.toggle("error", isError);
-    // The page status line is hidden behind an open auth modal, so mirror it there.
-    [[els.loginDialog, els.loginDialogStatus], [els.registerDialog, els.registerDialogStatus]]
-      .forEach(([dialog, line]) => {
-        if (dialog?.open && line) {
-          line.textContent = message || "";
-          line.classList.toggle("error", isError);
-        }
-      });
-  }
 function getAvailableWorkspaceTabs() {
   const phase = state.game?.phase;
 
@@ -415,88 +267,11 @@ function getAvailableWorkspaceTabs() {
       return [];
   }
 }
-  function isStorageQuotaError(error) {
-    return error?.name === "QuotaExceededError"
-      || error?.name === "NS_ERROR_DOM_QUOTA_REACHED"
-      || error?.code === 22
-      || error?.code === 1014;
-  }
+  clearLegacySessionStorage();
 
-  function storageFor(key) {
-    return SESSION_STORAGE_KEYS.has(key) ? window.sessionStorage : window.localStorage;
-  }
 
-  function safeStorageGet(key) {
-    try {
-      return storageFor(key).getItem(key) || "";
-    } catch {
-      return "";
-    }
-  }
 
-  function safeStorageRemove(key) {
-    try {
-      storageFor(key).removeItem(key);
-    } catch {
-      // Storage may be disabled; keep the in-memory session working.
-    }
-  }
 
-  function safeStorageSet(key, value) {
-    try {
-      storageFor(key).setItem(key, value);
-      return true;
-    } catch (error) {
-      if (isStorageQuotaError(error) && key !== LOCAL_STORE_KEY) {
-        safeStorageRemove(LOCAL_STORE_KEY);
-        try {
-          storageFor(key).setItem(key, value);
-          return true;
-        } catch {
-          return false;
-        }
-      }
-      return false;
-    }
-  }
-
-  // One-time cleanup: session keys used to live in localStorage.
-  try {
-    window.localStorage.removeItem("mpToken");
-    window.localStorage.removeItem("mpGameId");
-  } catch {
-    // Storage may be disabled entirely; nothing to clean.
-  }
-
-  function sharedServerStatus(prefix) {
-    // Deployment diagnostics hidden from end users; restore if needed for debugging.
-    // const api = state.apiBase || window.location.origin;
-    // const serverBuild = state.apiInfo?.build || "unknown";
-    // const source = state.apiInfo?.root ? ` Source ${state.apiInfo.root}.` : "";
-    // return `${prefix} API ${api}. Client ${CLIENT_BUILD_ID}; server ${serverBuild}.${source}`;
-    return prefix;
-  }
-
-  function updateBuildBadge() {
-    if (!els.buildBadge) return;
-    els.buildBadge.hidden = true;
-    els.buildBadge.textContent = "";
-  }
-
-  function escapeHtml(value) {
-    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#039;",
-    }[char]));
-  }
-
-  function cssEscape(value) {
-    if (window.CSS?.escape) return CSS.escape(value);
-    return String(value).replace(/["\\]/g, "\\$&");
-  }
 
   function apiUrl(path) {
     return `${state.apiBase || ""}${path}`;
@@ -2982,10 +2757,7 @@ function getAvailableWorkspaceTabs() {
     els.showRegisterButton?.addEventListener("click", () => openAuthDialog(els.registerDialog, els.registerDialogStatus));
     els.loginCancelButton?.addEventListener("click", () => els.loginDialog?.close());
     els.registerCancelButton?.addEventListener("click", () => els.registerDialog?.close());
-    els.toastClose?.addEventListener("click", () => {
-      if (toastTimer) window.clearTimeout(toastTimer);
-      els.toast.hidden = true;
-    });
+    els.toastClose?.addEventListener("click", closeToast);
     els.chatToggleButton?.addEventListener("click", () => {
       setChatCollapsed(!state.chatCollapsed);
     });
@@ -9483,13 +9255,7 @@ function appendGraphEventNode(svg, fallbackLabel, event, x, y) {
     return !target.closest("a, button, input, select, textarea");
   }
 
-  function clampNumber(value, min, max) {
-    return Math.min(Math.max(value, min), max);
-  }
 
-  function pointInDomRect(x, y, rect) {
-    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-  }
 
   function submittedPuzzleProgress(proposal) {
     const progress = proposal.metadata?.puzzleProgress || proposal.metadata?.puzzle?.progress;
@@ -9951,90 +9717,11 @@ function appendGraphEventNode(svg, fallbackLabel, event, x, y) {
     return Array.from(graph.querySelectorAll(`[data-submission-connected-piece-id="${cssEscape(pieceId)}"]`));
   }
 
-  function submissionRectCenter(rect) {
-    return {
-      x: rect.left + rect.width / 2,
-      y: rect.top + rect.height / 2,
-    };
-  }
 
-  function submissionMidpoint(left, right) {
-    return {
-      x: (left.x + right.x) / 2,
-      y: (left.y + right.y) / 2,
-    };
-  }
 
-  function submissionRectAnchor(rect, toward, gap) {
-    const center = submissionRectCenter(rect);
-    const dx = toward.x - center.x;
-    const dy = toward.y - center.y;
-    const length = Math.hypot(dx, dy) || 1;
-    const scale = Math.min(
-      rect.width / 2 / Math.max(Math.abs(dx), 0.001),
-      rect.height / 2 / Math.max(Math.abs(dy), 0.001),
-    );
-    return {
-      x: center.x + (dx * scale) + (dx / length) * gap,
-      y: center.y + (dy * scale) + (dy / length) * gap,
-    };
-  }
 
-  function submissionConnectionAnchorPoint(rect, index, total) {
-    const anchors = [
-      { x: 0.5, y: 0 },
-      { x: 1, y: 0.28 },
-      { x: 1, y: 0.72 },
-      { x: 0.5, y: 1 },
-      { x: 0, y: 0.72 },
-      { x: 0, y: 0.28 },
-    ];
 
-    if (total <= anchors.length) {
-      const anchor = anchors[index % anchors.length];
-      return {
-        x: rect.left + rect.width * anchor.x,
-        y: rect.top + rect.height * anchor.y,
-      };
-    }
 
-    const angle = (-Math.PI / 2) + (Math.PI * 2 * index) / total;
-    return {
-      x: rect.left + rect.width / 2 + Math.cos(angle) * rect.width * 0.52,
-      y: rect.top + rect.height / 2 + Math.sin(angle) * rect.height * 0.52,
-    };
-  }
-
-  function submissionEdgeCurve(start, end, role) {
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const vertical = role === "agent" || role === "time";
-    const bend = vertical ? 0 : Math.min(34, Math.abs(dx) * 0.16);
-    if (vertical) {
-      return {
-        controlOne: { x: start.x, y: start.y + dy * 0.45 },
-        controlTwo: { x: end.x, y: end.y - dy * 0.45 },
-      };
-    }
-    return {
-      controlOne: { x: start.x + dx * 0.48, y: start.y - bend },
-      controlTwo: { x: end.x - dx * 0.48, y: end.y - bend },
-    };
-  }
-
-  function submissionPointOnCubic(start, controlOne, controlTwo, end, t) {
-    const oneMinusT = 1 - t;
-    return {
-      x: oneMinusT ** 3 * start.x
-        + 3 * oneMinusT ** 2 * t * controlOne.x
-        + 3 * oneMinusT * t ** 2 * controlTwo.x
-        + t ** 3 * end.x,
-      y: oneMinusT ** 3 * start.y
-        + 3 * oneMinusT ** 2 * t * controlOne.y
-        + 3 * oneMinusT * t ** 2 * controlTwo.y
-        + t ** 3 * end.y,
-    };
-  }
 
   function graphEdgesFromChange(change) {
     if (!change) return [];
@@ -10087,28 +9774,7 @@ function graphEdgesFromPuzzleSubmission(proposal) {
   return edges;
 }
 
-  function createSvgElement(tag, attrs = {}) {
-    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value)));
-    return node;
-  }
 
-  function appendSvgArrowMarker(defs, id, fill, orient = "auto") {
-    const marker = createSvgElement("marker", {
-      id,
-      viewBox: "0 0 10 10",
-      refX: "8",
-      refY: "5",
-      markerWidth: "6",
-      markerHeight: "6",
-      orient,
-    });
-    marker.append(createSvgElement("path", {
-      d: "M 0 0 L 10 5 L 0 10 z",
-      fill,
-    }));
-    defs.append(marker);
-  }
 
   function scoreStatusClass(status) {
     if (!status) return "";

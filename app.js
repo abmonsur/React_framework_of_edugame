@@ -1,107 +1,18 @@
-const state = {
-  score: 0,
-  story: "",
-  combined: null,
-  events: null,
-  images: null,
-  imageFiles: new Map(),
-  game: null,
-  missingArgumentIds: new Set(),
-  activeDrag: null,
-  activeConnector: null,
-  activeImageDrag: null,
-  activeEventDrag: null,
-  activeBoardPan: null,
-  applyingProgress: false,
-  puzzleRenderOptions: {
-    solutionMode: false,
-    interactionEnabled: true,
-  },
-  puzzlePanels: {
-    eventsCollapsed: false,
-    argumentsCollapsed: false,
-  },
-  boardZoom: 1,
-  boardSide: 0,
-  timerStartedAt: null,
-  timerIntervalId: null,
-  elapsedSeconds: 0,
-};
+import { createPuzzleState } from "./client/core/state.js";
+import {
+  collectPuzzleElements, createPuzzleTargets, cssEscape, escapeRegExp,
+  escapePuzzleHtml as escapeHtml,
+} from "./client/core/dom.js";
+import { createPuzzleFeedback } from "./client/workspace/feedback.js";
+import {
+  connectionAnchorPoint, relativePoint, pointRect, rectCenter, rectAnchor,
+  edgeCurve, pointOnCubic, pointInRect, clamp,
+} from "./client/graphs/geometry.js";
 
-const els = {
-  zipInput: document.querySelector("#zipInput"),
-  buildButton: document.querySelector("#buildButton"),
-  demoButton: document.querySelector("#demoButton"),
-  loadStatus: document.querySelector("#loadStatus"),
-  score: document.querySelector("#score"),
-  timerClock: document.querySelector("#timerClock"),
-  storyTitle: document.querySelector("#storyTitle"),
-  storyText: document.querySelector("#storyText"),
-  storyboard: document.querySelector("#storyboard"),
-  toggleStoryboardButton: document.querySelector("#toggleStoryboardButton"),
-  toggleSetupButton: document.querySelector("#toggleSetupButton"),
-  toggleOptionsButton: document.querySelector("#toggleOptionsButton"),
-  hideSetupPanelButton: document.querySelector("#hideSetupPanelButton"),
-  hideOptionsPanelButton: document.querySelector("#hideOptionsPanelButton"),
-  setupPanel: document.querySelector("#setupPanel"),
-  optionsPanel: document.querySelector("#optionsPanel"),
-  optionsList: document.querySelector("#optionsList"),
-  puzzleLayout: document.querySelector("#puzzleLayout"),
-  puzzleEventPanel: document.querySelector("#puzzleEventPanel"),
-  puzzleArgumentPanel: document.querySelector("#puzzleArgumentPanel"),
-  puzzleBoardViewport: document.querySelector("#puzzleBoardViewport"),
-  puzzleBoardStage: document.querySelector("#puzzleBoardStage"),
-  puzzleBoard: document.querySelector("#puzzleBoard"),
-  puzzleEventColumn: document.querySelector("#puzzleEventColumn"),
-  puzzleArgumentColumn: document.querySelector("#puzzleArgumentColumn"),
-  togglePuzzleEventsButton: document.querySelector("#togglePuzzleEventsButton"),
-  togglePuzzleArgumentsButton: document.querySelector("#togglePuzzleArgumentsButton"),
-  puzzleZoomSlider: document.querySelector("#puzzleZoomSlider"),
-  puzzleZoomValue: document.querySelector("#puzzleZoomValue"),
-  zoomOutButton: document.querySelector("#zoomOutButton"),
-  zoomInButton: document.querySelector("#zoomInButton"),
-  resetZoomButton: document.querySelector("#resetZoomButton"),
-  reviewTimeline: document.querySelector("#reviewTimeline"),
-  puzzleModeTitle: document.querySelector("#puzzleModeTitle"),
-  puzzleBoardTitle: document.querySelector("#puzzleBoardTitle"),
-  checkPuzzleButton: document.querySelector("#checkPuzzleButton"),
-  newPuzzleButton: document.querySelector("#newPuzzleButton"),
-  template: document.querySelector("#argumentPieceTemplate"),
-};
-
-const defaultPuzzleTargets = {
-  puzzleLayout: els.puzzleLayout,
-  puzzleEventPanel: els.puzzleEventPanel,
-  puzzleArgumentPanel: els.puzzleArgumentPanel,
-  puzzleBoardViewport: els.puzzleBoardViewport,
-  puzzleBoardStage: els.puzzleBoardStage,
-  puzzleBoard: els.puzzleBoard,
-  puzzleEventColumn: els.puzzleEventColumn,
-  puzzleArgumentColumn: els.puzzleArgumentColumn,
-  togglePuzzleEventsButton: els.togglePuzzleEventsButton,
-  togglePuzzleArgumentsButton: els.togglePuzzleArgumentsButton,
-  puzzleZoomSlider: els.puzzleZoomSlider,
-  puzzleZoomValue: els.puzzleZoomValue,
-  zoomOutButton: els.zoomOutButton,
-  zoomInButton: els.zoomInButton,
-  resetZoomButton: els.resetZoomButton,
-  puzzleBoardTitle: els.puzzleBoardTitle,
-};
-
-function resolvePuzzleTarget(target) {
-  if (typeof target === "string") return document.querySelector(target);
-  return target || null;
-}
-
-function setPuzzleRenderTargets(targets = {}) {
-  const source = targets || {};
-  Object.entries(defaultPuzzleTargets).forEach(([key, defaultTarget]) => {
-    const target = Object.prototype.hasOwnProperty.call(source, key)
-      ? resolvePuzzleTarget(source[key])
-      : defaultTarget;
-    els[key] = target || defaultTarget;
-  });
-}
+const state = createPuzzleState();
+const els = collectPuzzleElements();
+const { setPuzzleRenderTargets } = createPuzzleTargets(els);
+const { setStatus, setScore } = createPuzzleFeedback(els, state);
 
 const BOARD_ZOOM_FLOOR = 0.1;
 const BOARD_ZOOM_MAX = 2.4;
@@ -166,14 +77,7 @@ const demoGame = {
   ],
 };
 
-function setStatus(message) {
-  els.loadStatus.textContent = message;
-}
 
-function setScore(value) {
-  state.score = value;
-  els.score.textContent = String(value);
-}
 
 function formatElapsedTime(totalSeconds) {
   const hours = Math.floor(totalSeconds / 3600);
@@ -1290,30 +1194,6 @@ function connectedPieceAnchorRect(target, piece, graphRect, graphScale) {
   };
 }
 
-function connectionAnchorPoint(rect, index, total) {
-  const anchors = [
-    { x: 0.5, y: 0 },
-    { x: 1, y: 0.28 },
-    { x: 1, y: 0.72 },
-    { x: 0.5, y: 1 },
-    { x: 0, y: 0.72 },
-    { x: 0, y: 0.28 },
-  ];
-
-  if (total <= anchors.length) {
-    const anchor = anchors[index % anchors.length];
-    return {
-      x: rect.left + rect.width * anchor.x,
-      y: rect.top + rect.height * anchor.y,
-    };
-  }
-
-  const angle = (-Math.PI / 2) + (Math.PI * 2 * index) / total;
-  return {
-    x: rect.left + rect.width / 2 + Math.cos(angle) * rect.width * 0.52,
-    y: rect.top + rect.height / 2 + Math.sin(angle) * rect.height * 0.52,
-  };
-}
 
 function edgeTargetElement(target) {
   const placedPiece = target.querySelector(".argument-piece");
@@ -1328,21 +1208,7 @@ function edgeTargetElement(target) {
   return target;
 }
 
-function relativePoint(clientX, clientY, parentRect, scale = 1) {
-  return {
-    x: (clientX - parentRect.left) / scale,
-    y: (clientY - parentRect.top) / scale,
-  };
-}
 
-function pointRect(point) {
-  return {
-    left: point.x,
-    top: point.y,
-    width: 0,
-    height: 0,
-  };
-}
 
 function argumentGraphScale(graph) {
   return graph === els.puzzleBoard || graph.closest(".puzzle-board") === els.puzzleBoard ? state.boardZoom : 1;
@@ -1358,61 +1224,9 @@ function relativeRect(element, parentRect, scale = 1) {
   };
 }
 
-function rectCenter(rect) {
-  return {
-    x: rect.left + rect.width / 2,
-    y: rect.top + rect.height / 2,
-  };
-}
 
-function rectAnchor(rect, toward, gap) {
-  const center = rectCenter(rect);
-  const dx = toward.x - center.x;
-  const dy = toward.y - center.y;
-  const length = Math.hypot(dx, dy) || 1;
-  const scale = Math.min(
-    rect.width / 2 / Math.max(Math.abs(dx), 0.001),
-    rect.height / 2 / Math.max(Math.abs(dy), 0.001),
-  );
 
-  return {
-    x: center.x + (dx * scale) + (dx / length) * gap,
-    y: center.y + (dy * scale) + (dy / length) * gap,
-  };
-}
 
-function edgeCurve(start, end, role) {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const bend = role === "agent" || role === "time" ? 0 : Math.min(34, Math.abs(dx) * 0.16);
-  const vertical = role === "agent" || role === "time";
-
-  if (vertical) {
-    return {
-      controlOne: { x: start.x, y: start.y + dy * 0.45 },
-      controlTwo: { x: end.x, y: end.y - dy * 0.45 },
-    };
-  }
-
-  return {
-    controlOne: { x: start.x + dx * 0.48, y: start.y - bend },
-    controlTwo: { x: end.x - dx * 0.48, y: end.y - bend },
-  };
-}
-
-function pointOnCubic(start, controlOne, controlTwo, end, t) {
-  const oneMinusT = 1 - t;
-  return {
-    x: oneMinusT ** 3 * start.x
-      + 3 * oneMinusT ** 2 * t * controlOne.x
-      + 3 * oneMinusT * t ** 2 * controlTwo.x
-      + t ** 3 * end.x,
-    y: oneMinusT ** 3 * start.y
-      + 3 * oneMinusT ** 2 * t * controlOne.y
-      + 3 * oneMinusT * t ** 2 * controlTwo.y
-      + t ** 3 * end.y,
-  };
-}
 
 function createArgumentNodeContent(arg, hideMissing) {
   const fragment = document.createDocumentFragment();
@@ -2299,9 +2113,6 @@ function storyBoardGraphFromPoint(x, y) {
   return null;
 }
 
-function pointInRect(x, y, rect) {
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-}
 
 function moveFocusedPieceToSlot(slot) {
   if (!puzzleIsInteractive()) return;
@@ -2316,9 +2127,6 @@ function moveFocusedPieceToSlot(slot) {
   requestAnimationFrame(updateAllArgumentGraphs);
 }
 
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
 
 function resetEmptyDropzones() {
   document.querySelectorAll(".dropzone").forEach((slot) => {
@@ -3029,24 +2837,8 @@ function renderReview() {
   requestAnimationFrame(updateAllArgumentGraphs);
 }
 
-function cssEscape(value) {
-  if (window.CSS?.escape) return CSS.escape(value);
-  return String(value).replace(/["\\]/g, "\\$&");
-}
 
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;",
-  }[char]));
-}
 
 els.zipInput.addEventListener("change", async (event) => {
   try {
