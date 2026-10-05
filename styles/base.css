@@ -27,16 +27,6 @@ body {
   color: var(--ink);
 }
 
-.local-build-banner {
-  padding: 10px 16px;
-  color: #172033;
-  background: #fff3b0;
-  border-bottom: 2px solid #d19a22;
-  font-size: 0.9rem;
-  font-weight: 900;
-  text-align: center;
-}
-
 button,
 input,
 select {

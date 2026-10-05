@@ -641,12 +641,6 @@ body.mp-chat-docked.mp-chat-collapsed #mpChatPanel .mp-chat-body {
 
 /* Responsive: Floating discussion, collapsed and responsive states. */
 
-@media (max-width:1100px) {
-  body.mp-chat-docked #mpChatPanel {
-    position:fixed !important;
-  }
-}
-
 @media (max-width:600px) {
   body.mp-chat-docked #mpChatPanel {
     right:12px !important;

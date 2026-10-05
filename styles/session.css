@@ -106,7 +106,6 @@
 
 body.pre-auth .header-actions,
 body.pre-auth .app-shell,
-body.pre-auth .local-build-banner,
 body.pre-auth .multiplayer-heading,
 body.pre-auth #mpRefreshButton,
 body.pre-auth #mpUserBadge {
@@ -1341,14 +1340,6 @@ body.mp-student .mp-header-player-count {
   z-index: 200;
 }
 
-.mp-header-players-card-title {
-  margin-bottom: 10px;
-
-  font-size: 13px;
-  font-weight: 700;
-  color: #172033;
-}
-
 .mp-header-player-row {
   display: flex;
   align-items: center;
@@ -1364,20 +1355,6 @@ body.mp-student .mp-header-player-count {
 
 .mp-header-player-row:last-child {
   border-bottom: none;
-}
-
-.mp-header-player-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-body.mp-teacher .mp-header-player-dot {
-  background: #0b735f;
-}
-
-body.mp-student .mp-header-player-dot {
-  background: #2563a6;
 }
 
 /* Header roster, avatars, person icon and chevron. */
