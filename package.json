@@ -5,6 +5,7 @@
   "description": "Vanilla JS educational graph puzzle with a local multiplayer prototype.",
   "scripts": {
     "start": "node server.js",
+    "build:html": "node scripts/build-html.cjs",
     "test": "node test/game_engine.test.js",
     "test:browser": "playwright test",
     "test:browser:headed": "playwright test --headed",

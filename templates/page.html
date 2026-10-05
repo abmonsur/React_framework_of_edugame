@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MOSAIC GAME</title>
+  <link rel="stylesheet" href="./styles.css?v=89">
+</head>
+<body class="pre-auth">
+  <header class="app-header">
+
+    <!-- MOSAIC BRAND -->
+    <div class="app-header-brand">
+      <div class="app-header-logo-wrap">
+        <img
+          class="app-header-logo"
+          src="./Mosaiclogo1.png"
+          alt="MOSAIC Game logo">
+      </div>
+
+      <h1>MOSAIC GAME</h1>
+    </div>
+    <!-- MULTIPLAYER NAVIGATION -->
+    <div class="mp-header-navigation">
+      <nav
+        id="mpMainNavigation"
+        class="mp-navbar-navigation"
+        aria-label="Main navigation">
+        <button
+          id="mpHomeNavButton"
+          type="button"
+          class="mp-nav-button active">
+          Home
+        </button>
+        <button
+          id="mpMyGamesNavButton"
+          type="button"
+          class="mp-nav-button">
+          My Games
+        </button>
+        <!-- <button
+          id="mpShowPuzzleButton"
+          type="button"
+          class="mp-nav-button"
+          hidden>
+          View Puzzle
+        </button> -->
+         <button
+          id="mpRefreshButton"
+          type="button"
+          class="mp-navbar-utility"
+          title="Refresh">
+          ↻
+          <span>Refresh</span>
+            </button>
+            <span
+              id="mpUserBadge"
+              class="mp-user-badge">
+            </span>
+            <button
+              id="mpLogoutButton"
+              type="button"
+              class="mp-navbar-logout">
+              Log out
+            </button>
+      </nav>
+    </div>
+    <!-- EXISTING PUZZLE CONTROLS -->
+    <div class="header-actions">
+      <button
+        id="toggleSetupButton"
+        type="button"
+        class="secondary"
+        aria-controls="setupPanel"
+        aria-expanded="true">
+        Hide upload
+      </button>
+      <button
+        id="toggleOptionsButton"
+        type="button"
+        class="secondary"
+        aria-controls="optionsPanel"
+        aria-expanded="true">
+        Hide options
+      </button>
+      <button
+        id="mpSubmitPuzzleHeaderButton"
+        type="button"
+        hidden>
+        Submit initial proposal
+      </button>
+      <div
+        class="timer-clock"
+        aria-live="polite"
+        aria-label="Puzzle timer">
+        <span id="timerClock">00:00</span>
+        <small>time</small>
+      </div>
+    </div>
+  </header>
+
+  <section id="multiplayerApp" class="multiplayer-shell" aria-label="Multiplayer prototype">
+    <p id="mpStatus" class="status-line" role="status"></p>
+
+{{include: authentication-lobby.html}}
+{{include: multiplayer-workspace.html}}
+    </div>
+  </section>
+
+{{include: puzzle-workspace.html}}
+  <div id="mpToast" class="mp-toast" role="status" hidden>
+    <p id="mpToastMessage"></p>
+    <button id="mpToastClose" type="button" class="secondary">Dismiss</button>
+  </div>
+
+{{include: dialogs-templates.html#argument-piece}}
+  <script type="module" src="./app.js?v=80"></script>
+  <script type="module" src="./multiplayer.js?v=80"></script>
+{{include: dialogs-templates.html#phase-intro}}
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!-- fragment: authentication-dialogs -->
+    <dialog id="mpLoginDialog" class="mp-auth-dialog">
+      <form id="mpLoginForm" class="mp-form">
+        <h3>Login</h3>
+        <label>
+          <span>Username</span>
+          <input name="username" autocomplete="username" required>
+        </label>
+        <label>
+          <span>Password</span>
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <aside class="mp-sample-card mp-dialog-sample">
+          <h3>Sample game login info</h3>
+          <p>Teacher: <code>teacher</code> / <code>teacher123</code></p>
+          <p>Students: <code>maya</code>, <code>liam</code>, <code>noah</code> / <code>student123</code></p>
+          <p>Join code: <code>RIVER7</code></p>
+        </aside>
+        <p id="mpLoginDialogStatus" class="status-line" role="status"></p>
+        <div class="mp-dialog-actions">
+          <button id="mpLoginCancelButton" type="button" class="secondary">Cancel</button>
+          <button type="submit">Login</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="mpRegisterDialog" class="mp-auth-dialog">
+      <form id="mpRegisterForm" class="mp-form">
+        <h3>Register</h3>
+        <label>
+          <span>Username</span>
+          <input name="username" autocomplete="username" required>
+        </label>
+        <label>
+          <span>Password</span>
+          <input name="password" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <label>
+          <span>Role</span>
+          <select name="role">
+            <option value="student">Student</option>
+            <option value="teacher">Teacher</option>
+          </select>
+        </label>
+        <p id="mpRegisterDialogStatus" class="status-line" role="status"></p>
+        <div class="mp-dialog-actions">
+          <button id="mpRegisterCancelButton" type="button" class="secondary">Cancel</button>
+          <button type="submit">Create account</button>
+        </div>
+      </form>
+    </dialog>
+<!-- /fragment -->
+<!-- fragment: argument-piece -->
+  <template id="argumentPieceTemplate">
+    <button class="argument-piece" type="button"></button>
+  </template>
+
+<!-- /fragment -->
+<!-- fragment: phase-intro -->
+    <div
+    id="mpPhaseIntroModal"
+    class="mp-phase-intro-backdrop"
+    hidden>
+    <section
+      class="mp-phase-intro-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mpPhaseIntroTitle">
+      <div class="mp-phase-intro-top">
+        <span
+          id="mpPhaseIntroStepLabel"
+          class="mp-phase-intro-label">
+          PHASE
+        </span>
+        <button
+          id="mpPhaseIntroClose"
+          type="button"
+          class="mp-phase-intro-close"
+          aria-label="Close phase instructions">
+          ×
+        </button>
+      </div>
+      <div class="mp-phase-intro-icon" aria-hidden="true">
+        i
+      </div>
+      <h2 id="mpPhaseIntroTitle"></h2>
+      <p
+        id="mpPhaseIntroDescription"
+        class="mp-phase-intro-description">
+      </p>
+      <div
+        id="mpPhaseIntroContent"
+        class="mp-phase-intro-content">
+      </div>
+      <div class="mp-phase-intro-footer">
+        <div
+          id="mpPhaseIntroDots"
+          class="mp-phase-intro-dots">
+        </div>
+        <div class="mp-phase-intro-actions">
+          <button
+            id="mpPhaseIntroBack"
+            type="button"
+            class="secondary"
+            hidden>
+            Back
+          </button>
+          <button
+            id="mpPhaseIntroNext"
+            type="button">
+            Next →
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+<!-- /fragment -->

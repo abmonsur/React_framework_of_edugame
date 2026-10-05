@@ -147,6 +147,19 @@ Imported relationships become graph edges:
 
 ## Development
 
+`index.html` is the committed, generated static document. Edit the source files
+in `templates/`, then regenerate it with Node 20+ (Node 22 is used for validation):
+
+```bash
+npm run build:html
+```
+
+`templates/page.html` controls document order. Its `{{include: ...}}` placeholders
+insert whole templates or named fragments from `dialogs-templates.html`; fragment
+markers are build instructions and do not appear in the generated page. Keep
+existing fragment positions and whitespace. Commit the templates and regenerated
+`index.html` together. The browser continues loading the complete static document.
+
 Run tests with:
 
 ```bash
