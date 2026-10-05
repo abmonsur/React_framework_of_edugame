@@ -510,7 +510,6 @@ body.mp-student input[type="range"] {
   accent-color: var(--role-accent);
 }
 
-body.mp-student .mp-board-banner,
 body.mp-student .mp-puzzle-banner {
   border-left-color: var(--role-accent);
 }

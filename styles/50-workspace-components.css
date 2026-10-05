@@ -34,213 +34,39 @@ body.mp-student #mpSubmitCollaborativeMoveButton:disabled {
    MOSAIC PHASE MISSION GUIDE
    ========================================================= */
 
-.mp-mission-guide {
-  --mission-accent: #0b735f;
-  --mission-soft: #eaf6f2;
-  --mission-border: #cfe6dd;
 
-  margin: 16px 0 22px;
-  padding: 20px 22px;
-
-  border: 1px solid var(--mission-border);
-  border-radius: 15px;
-
-  background: #fff;
-  box-shadow: 0 5px 18px rgba(24, 32, 42, 0.045);
-}
-
-.mp-mission-guide[hidden],
-.mp-mission-body[hidden] {
-  display: none !important;
-}
 
 /* Student theme */
 
-body.mp-student .mp-mission-guide {
-  --mission-accent: #2563a6;
-  --mission-soft: #edf4fc;
-  --mission-border: #cddff4;
-}
 
 /* Heading */
 
-.mp-mission-heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-}
 
-.mp-mission-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 44px;
 
-  width: 44px;
-  height: 44px;
 
-  border-radius: 12px;
 
-  color: var(--mission-accent);
-  background: var(--mission-soft);
 
-  font-size: 1.4rem;
-}
-
-.mp-mission-heading-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.mp-mission-eyebrow {
-  color: var(--mission-accent);
-  font-size: 0.68rem;
-  font-weight: 850;
-  letter-spacing: 0.1em;
-}
-
-.mp-mission-heading h2 {
-  margin: 5px 0 6px;
-  color: var(--ink);
-  font-size: 1.2rem;
-}
-
-.mp-mission-heading p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.86rem;
-  line-height: 1.5;
-}
 
 /* Expand / collapse */
 
-.mp-mission-toggle {
-  flex: 0 0 auto;
 
-  padding: 8px 12px;
-
-  border: 1px solid var(--mission-border);
-  border-radius: 8px;
-
-  color: var(--mission-accent);
-  background: var(--mission-soft);
-
-  font-size: 0.75rem;
-  font-weight: 800;
-}
-
-.mp-mission-toggle:hover {
-  filter: brightness(0.97);
-}
 
 /* Mission content */
 
-.mp-mission-body {
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid #e8ecea;
-}
 
-.mp-mission-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
 
-.mp-mission-step {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
 
-  min-width: 0;
-  padding: 15px;
 
-  border: 1px solid #e2e8e5;
-  border-radius: 11px;
 
-  background: #fbfcfc;
-}
-
-.mp-mission-step-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 34px;
-
-  width: 34px;
-  height: 34px;
-
-  border-radius: 9px;
-
-  color: var(--mission-accent);
-  background: var(--mission-soft);
-
-  font-size: 1.1rem;
-}
-
-.mp-mission-step strong {
-  display: block;
-  margin-bottom: 5px;
-
-  color: var(--ink);
-  font-size: 0.84rem;
-}
-
-.mp-mission-step p {
-  margin: 0;
-
-  color: var(--muted);
-  font-size: 0.76rem;
-  line-height: 1.5;
-}
 
 /* Next phase preview */
 
-.mp-mission-next {
-  margin-top: 14px;
-  padding: 12px 15px;
 
-  border-left: 3px solid var(--mission-accent);
-  border-radius: 0 9px 9px 0;
 
-  background: var(--mission-soft);
-}
-
-.mp-mission-next span {
-  color: var(--mission-accent);
-
-  font-size: 0.64rem;
-  font-weight: 850;
-  letter-spacing: 0.09em;
-}
-
-.mp-mission-next p {
-  margin: 5px 0 0;
-
-  color: var(--ink);
-  font-size: 0.8rem;
-  line-height: 1.45;
-}
 
 /* Responsive */
 
-@media (max-width: 1000px) {
-  .mp-mission-steps {
-    grid-template-columns: 1fr;
-  }
-}
 
-@media (max-width: 600px) {
-  .mp-mission-guide {
-    padding: 16px;
-  }
-
-  .mp-mission-heading {
-    flex-wrap: wrap;
-  }
-
-  .mp-mission-toggle {
-    margin-left: 58px;
-  }
-}
 
 
 /* Hide the legacy puzzle action wrapper in multiplayer views */
@@ -649,9 +475,6 @@ body.mp-student .mp-proposal-info-got-it:hover {
   gap: 14px;
 }
 
-.mp-header-players-wrapper {
-  position: relative;
-}
 
 .mp-header-players-button {
   display: inline-flex;
@@ -726,9 +549,6 @@ body.mp-student .mp-header-player-count {
   z-index: 200;
 }
 
-.mp-header-players-card[hidden] {
-  display: none;
-}
 
 .mp-header-players-card-title {
   margin-bottom: 10px;
@@ -825,45 +645,15 @@ body.mp-student .mp-header-player-dot {
 
 /* Overlapping player avatars */
 
-.mp-header-player-avatars {
-  display: flex;
-  align-items: center;
 
-  padding-left: 4px;
-}
-
-.mp-header-mini-avatar {
-  width: 25px;
-  height: 25px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  margin-left: -5px;
-
-  border: 2px solid #fff;
-  border-radius: 50%;
-
-  font-size: 10px;
-  font-weight: 800;
-}
 
 
 /* Teacher theme */
 
-body.mp-teacher .mp-header-mini-avatar {
-  background: #dff3ed;
-  color: #0b735f;
-}
 
 
 /* Student theme */
 
-body.mp-student .mp-header-mini-avatar {
-  background: #e2eefc;
-  color: #2563a6;
-}
 
 
 .mp-header-players-chevron {
@@ -1105,170 +895,24 @@ body.mp-student #mpProposalList .mp-proposal-card {
   min-width: 0;
   box-sizing: border-box;
 }
-.mp-phase-intro-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 3000;
 
-  display: flex;
-  align-items: center;
-  justify-content: center;
 
-  padding: 24px;
 
-  background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: blur(3px);
-}
 
-.mp-phase-intro-backdrop[hidden] {
-  display: none;
-}
 
-.mp-phase-intro-modal {
-  width: min(560px, 100%);
-  padding: 30px;
 
-  background: #fff;
-  border: 1px solid #dbe4ee;
-  border-radius: 18px;
 
-  box-shadow:
-    0 24px 60px rgba(15, 23, 42, 0.22);
-}
 
-.mp-phase-intro-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 
-.mp-phase-intro-label {
-  color: var(--role-accent);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
 
-.mp-phase-intro-close {
-  border: 0;
-  background: transparent;
 
-  color: #64748b;
-  font-size: 26px;
-  line-height: 1;
 
-  cursor: pointer;
-}
 
-.mp-phase-intro-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
 
-  width: 48px;
-  height: 48px;
-  margin-top: 22px;
 
-  border-radius: 14px;
 
-  background: var(--role-soft);
-  color: var(--role-accent);
 
-  font-size: 22px;
-}
 
-.mp-phase-intro-modal h2 {
-  margin: 18px 0 6px;
-  font-size: 25px;
-}
-
-.mp-phase-intro-description {
-  margin: 0;
-  color: #64748b;
-  line-height: 1.6;
-}
-
-.mp-phase-intro-content {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-
-  margin-top: 26px;
-  padding: 20px;
-
-  border: 1px solid #dbe4ee;
-  border-radius: 14px;
-
-  background: #f8fafc;
-}
-
-.mp-phase-intro-content strong {
-  display: block;
-  margin-bottom: 5px;
-  font-size: 16px;
-}
-
-.mp-phase-intro-content p {
-  margin: 0;
-  color: #64748b;
-  line-height: 1.55;
-}
-
-.mp-phase-intro-step-number {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-
-  border-radius: 10px;
-
-  background: var(--role-soft);
-  color: var(--role-accent);
-
-  font-weight: 800;
-}
-
-.mp-phase-intro-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-
-  margin-top: 26px;
-}
-
-.mp-phase-intro-dots {
-  display: flex;
-  gap: 7px;
-}
-
-.mp-phase-intro-dot {
-  width: 7px;
-  height: 7px;
-
-  border-radius: 50%;
-  background: #cbd5e1;
-}
-
-.mp-phase-intro-dot.active {
-  width: 20px;
-  border-radius: 999px;
-  background: var(--role-accent);
-}
-
-.mp-phase-intro-actions {
-  display: flex;
-  gap: 10px;
-}
-
-.mp-phase-intro-actions #mpPhaseIntroNext {
-  background: var(--role-accent);
-  border-color: var(--role-accent);
-  color: #fff;
-}
 
 .mp-phase-info-button {
   display: inline-flex;
@@ -1303,9 +947,6 @@ body.mp-student #mpProposalList .mp-proposal-card {
   border-radius: 7px;
 }
 
-.mp-phase-info-button:hover {
-  background: var(--role-soft);
-}
 .mp-current-phase-row {
   display: flex;
   align-items: center;
@@ -1335,27 +976,6 @@ body.mp-student #mpProposalList .mp-proposal-card {
   cursor: pointer;
 }
 
-.mp-phase-info-button:hover {
-  background: var(--role-soft);
-}
-.mp-phase-intro-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  width: 46px;
-  height: 46px;
-  margin-top: 22px;
-
-  border-radius: 50%;
-  background: var(--role-soft);
-  color: var(--role-accent);
-
-  font-size: 22px;
-  font-weight: 800;
-  font-family: Georgia, serif;
-  font-style: italic;
-}
 #mpChatSendButton {
   background: var(--role-accent);
   border-color: var(--role-accent);
@@ -1691,37 +1311,9 @@ body.mp-student #mpPastGamesList .mp-games-empty-icon {
   padding-bottom: 1px;
 }
 
-.mp-unified-player-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  padding: 5px 9px;
-  background: #fff;
-  border: 1px solid #dbe3ec;
-  border-radius: 7px;
-  white-space: nowrap;
-}
 
-.mp-unified-player-legend-item i {
-  width: 9px;
-  height: 9px;
-  flex: 0 0 9px;
-  border-radius: 50%;
-  background: var(--player-color);
-}
 
-.mp-unified-player-legend-item strong {
-  color: #334155;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: capitalize;
-}
 
-.mp-unified-player-legend-item small {
-  color: #64748b;
-  font-size: 11px;
-}
 
 .mp-unified-player-graph {
   display: block;

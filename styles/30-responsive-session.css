@@ -20,26 +20,10 @@
     max-height: none;
   }
 
-  .mp-graph-surface .mp-comparison-panel {
-    position: fixed;
-    inset: 12px;
-    width: calc(100vw - 24px);
-    max-width: calc(100vw - 24px);
-    max-height: none;
-    z-index: 80;
-  }
 
-  .mp-graph-surface .mp-comparison-panel.mp-comparison-fullscreen {
-    inset: 0;
-    width: 100vw;
-    max-width: 100vw;
-    border-radius: 0;
-    z-index: 140;
-  }
 
   .mp-graphical-lens,
   .mp-evidence-lens,
-  .mp-prediction-lens,
   .mp-comparison-body {
     grid-template-columns: 1fr;
   }
@@ -194,8 +178,7 @@ body.pre-auth .app-shell,
 body.pre-auth .local-build-banner,
 body.pre-auth .multiplayer-heading,
 body.pre-auth #mpRefreshButton,
-body.pre-auth #mpUserBadge,
-body.pre-auth #mpBuildBadge {
+body.pre-auth #mpUserBadge {
   display: none;
 }
 
@@ -268,28 +251,9 @@ body.mp-in-game:not(.mp-teacher):not(.mp-phase-final) #newPuzzleButton {
   display: none !important;
 }
 
-.board-banner {
-  width: min(1440px, calc(100% - clamp(36px, 8vw, 96px)));
-  margin: 24px auto 0;
-  padding: 14px 18px;
-  border: 1px solid var(--line);
-  border-left: 6px solid var(--accent);
-  border-radius: 8px;
-  background: #fff;
-}
 
-.board-banner h2 {
-  margin: 0 0 4px;
-}
 
-.board-banner p {
-  margin: 0;
-  color: var(--muted);
-}
 
-.board-banner[hidden] {
-  display: none !important;
-}
 
 .puzzle-submit-status {
   margin: 0;
@@ -454,9 +418,6 @@ body.mp-chat-docked #mpChatPanel .mp-chat-log {
   overflow-y: auto;
 }
 
-body.mp-chat-docked.mp-has-puzzle .board-banner {
-  width: min(1440px, calc(100vw - clamp(36px, 8vw, 96px)));
-}
 
 body.mp-chat-docked.mp-has-puzzle .app-shell {
   width: min(1680px, 100vw);
