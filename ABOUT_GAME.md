@@ -130,7 +130,7 @@ The teacher ZIP import uses the same basic format as the original single-player 
 
 - `story.txt`: full source story text.
 - `events.json`: event extraction data, either as an array or as an object with an `events` array.
-- `images/`: optional for multiplayer import. Images are counted, but the multiplayer graph view currently displays the text/event graph rather than scene images.
+- `images/`: optional for multiplayer import. Current puzzle and multiplayer graph renderers can use imported scene imagery.
 
 When a teacher imports a ZIP into a multiplayer game:
 

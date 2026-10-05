@@ -6,17 +6,26 @@ class collaborates to build, score, discuss, and correct a shared graph.
 
 ## Quick Start
 
-Start the local server from this directory:
+Use Node.js 20 or newer (Node 22.19.0 is used for validation). Install dependencies
+and start the local server from this directory:
 
 ```bash
+npm install
 npm start
 ```
+
+If HTML templates have changed, run `npm run build:html` before serving the page.
+The generated `index.html` is committed alongside its source templates.
 
 Open the URL printed by the server, usually:
 
 ```text
 http://localhost:8000/
 ```
+
+The server is intended for local/demo use and is not ready for untrusted or
+public users. Account registration/ownership hardening and a restricted public
+boundary for static-file serving are required before deployment.
 
 Seeded sample login info:
 
@@ -160,17 +169,60 @@ markers are build instructions and do not appear in the generated page. Keep
 existing fragment positions and whitespace. Commit the templates and regenerated
 `index.html` together. The browser continues loading the complete static document.
 
-Run tests with:
+Verify that the committed generated document matches its templates:
 
 ```bash
-npm test
+npm run build:html
+git diff --exit-code -- index.html
 ```
 
-Important files:
+### Tests
 
-- `index.html`, `styles.css`, `app.js`: browser UI and puzzle board.
-- `multiplayer.js`: multiplayer client behavior and local fallback.
-- `server.js`: local backend and JSON API.
-- `game_engine.js`: game phases, proposals, scoring, corrections, and seeded
-  sample data.
-- `test/game_engine.test.js`: Node test coverage.
+```bash
+npm test                       # Engine/import tests
+npm run test:browser            # Chromium regression suite
+npm run test:browser:headed     # Same suite with visible browsers
+npm run test:all                # Engine/import and browser suites
+```
+
+Before running browser tests for the first time, install Chromium with
+`npx playwright install chromium`. See [browser-test documentation](test/browser/README.md)
+for setup, isolated temporary game stores, traces and coverage.
+
+The established baseline is 21 engine/import passes and 8 browser passes with
+1 known, intentionally unskipped Results shared-graph zero-geometry failure.
+The browser suite and `test:all` therefore exit unsuccessfully at this baseline.
+
+### Source ownership
+
+- `app.js`: puzzle composition and startup.
+- `multiplayer.js`: multiplayer composition, startup and render orchestration.
+- `client/`: feature modules grouped into `core/`, `session/`, `workspace/`,
+  `multiplayer/`, `puzzle/`, `comparison/` and `graphs/`.
+- `styles.css`: ordered stylesheet entry point. `styles/` contains `base.css`,
+  `workspace.css`, `navigation.css`, `session.css`, `graphs.css`, `proposals.css`,
+  `comparison.css` and `puzzle.css`.
+- `templates/` and `scripts/build-html.cjs`: HTML sources and the generator for
+  the committed static `index.html`.
+- `server.js`: backend composition and startup.
+- `backend/`: HTTP, persistence, ZIP import and extracted domain scoring.
+- `game_engine.js`: game/domain rules and seeded sample data.
+- `zip_import.js`: compatibility re-export of `backend/imports/zip.js`.
+- `test/`: engine/import and browser regression tests.
+
+### Optional Python tooling
+
+`http/server.py` is compatibility tooling for workflows that run
+`python3 -m http.server` from this repository. It launches the Node server;
+Python options such as `--bind` and `--directory` do not configure it as they
+would Python's normal static server. Use `npm start` for the standard workflow.
+
+`build_game_data.py` optionally converts SIM outputs into puzzle JSON for
+development; it is not required for normal server startup. For example:
+
+```bash
+python3 build_game_data.py \
+  --events output/story_run/story_events.json \
+  --images output/story_run/story_images.json \
+  --out output/story_game.json
+```

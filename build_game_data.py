@@ -1,10 +1,10 @@
 """Build a Story Builder game JSON from SIM pipeline outputs.
 
 Example:
-    python game_ui/build_game_data.py \
+    python3 build_game_data.py \
         --events output/story_run/story_events.json \
         --images output/story_run/story_images.json \
-        --out game_ui/story_game.json
+        --out output/story_game.json
 """
 
 import argparse

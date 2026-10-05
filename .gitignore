@@ -4,3 +4,17 @@ data/game_store.json.tmp
 test-results/
 playwright-report/
 blob-report/
+
+# Installed dependencies and generated Python caches
+node_modules/
+__pycache__/
+*.py[cod]
+
+# Local OS metadata and environment configuration
+.DS_Store
+.env
+.env.*
+!.env.example
+
+# Local runtime persistence
+/data/
