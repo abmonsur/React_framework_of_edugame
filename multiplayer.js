@@ -3,6 +3,10 @@
 // The matching URL guarantees the puzzle entry runs before multiplayer,
 // including when both entries are requested independently by index.html.
 import "./app.js?v=80";
+import { createMultiplayerPuzzleProgress } from "./client/puzzle/progress.js";
+import { createMultiplayerPuzzleBridge } from "./client/puzzle/multiplayer-bridge.js";
+import { createSharedGraph } from "./client/graphs/shared.js";
+import { createSubmissionGraph } from "./client/graphs/submission.js";
 import { createProposals } from "./client/multiplayer/proposals.js";
 import { createComparisonController } from "./client/comparison/controller.js";
 import { createComparisonModel } from "./client/comparison/model.js";
@@ -64,11 +68,7 @@ import {
 
   // The proposals panel moves below the board for students; remember its home.
   const proposalsHome = els.proposalsPanel?.parentElement || null;
-  let submissionBoardRenderCount = 0;
-  let activeSubmissionBoardPan = null;
-  let activeSharedGraphPan = null;
   let activeWorkspaceTab = null;
-  let privateBoardMode = null;
   let phaseIntroStep = 0;
   clearLegacySessionStorage();
 
@@ -90,7 +90,7 @@ import {
     bindAuthenticationDialogs, bindAuthenticationForms,
   } = createAuthentication({
     state, els, api, setStatus, loadGames, stopPolling, invalidateGameLoads,
-    renderGame, showHomeView: () => showHomeView(), syncSubmitPuzzleButton, formData, normalizeLocalUsername,
+    renderGame, showHomeView: () => showHomeView(), syncSubmitPuzzleButton: (...args) => multiplayerPuzzleBridge.syncSubmitPuzzleButton(...args), formData, normalizeLocalUsername,
   });
 
   const {
@@ -103,7 +103,7 @@ import {
       set activeWorkspaceTab(value) { activeWorkspaceTab = value; },
     },
     roleIsTeacher, closeGameView, loadGames, renderGameList, setStatus,
-    refreshSession, setPrivateBoardMode, renderComparisonView: (...args) => renderComparisonView(...args),
+    refreshSession, setPrivateBoardMode: (...args) => multiplayerPuzzleBridge.setPrivateBoardMode(...args), renderComparisonView: (...args) => renderComparisonView(...args),
   });
   const {
     renderPhaseProgress, renderPhaseDropdown, renderPhaseHelp, openPhaseHelp,
@@ -115,23 +115,23 @@ import {
     discussionFocusEventId, discussionItemForEvent, renderDiscussionPriorities,
   } = createDiscussion({
     state, els, api, renderGame, setStatus, roleIsTeacher, userName,
-    nodeLabel, edgeLabel, scoreStatusLabel, graphScoreForPhase, missingDiscussionEdgeId, escapeHtml,
+    nodeLabel, edgeLabel, scoreStatusLabel: (...args) => sharedGraph.scoreStatusLabel(...args), graphScoreForPhase: (...args) => sharedGraph.graphScoreForPhase(...args), missingDiscussionEdgeId: (...args) => sharedGraph.missingDiscussionEdgeId(...args), escapeHtml,
   });
   const { renderChat, deleteChat, setChatCollapsed, syncChatDockState, phaseAllowsChat,
     bindChatToggle, bindChatMessages } = createChat({
     state, els, api, renderGame, setStatus, roleIsTeacher, userName, phaseLabel,
-    formData, resetForm, syncLayoutAfterChatDockChange,
+    formData, resetForm, syncLayoutAfterChatDockChange: (...args) => sharedGraph.syncLayoutAfterChatDockChange(...args),
   });
   const { submitCorrection, approveCorrection, renderScoring, renderFlatScoreIssues,
     stat, renderFinalResults, renderCorrections } = createCorrectionsResults({
     state, els, api, renderGame, setStatus, userName, edgeLabel, escapeHtml,
-    graphScoreForPhase, renderDiscussionPriorities,
+    graphScoreForPhase: (...args) => sharedGraph.graphScoreForPhase(...args), renderDiscussionPriorities,
   });
 
   const proposals = createProposals({
     api,
-    createProposalGraphPreview,
-    createSubmittedPuzzleGraph,
+    createProposalGraphPreview: (...args) => submissionGraph.createProposalGraphPreview(...args),
+    createSubmittedPuzzleGraph: (...args) => submissionGraph.createSubmittedPuzzleGraph(...args),
     els,
     escapeHtml,
     formData,
@@ -140,7 +140,7 @@ import {
     renderGame,
     resetForm,
     roleIsTeacher,
-    saveCurrentPuzzleProgress,
+    saveCurrentPuzzleProgress: (...args) => multiplayerPuzzleProgress.saveCurrentPuzzleProgress(...args),
     setStatus,
     showToast,
     stat,
@@ -170,21 +170,21 @@ import {
     discussionEventIdForNode,
     discussionEventLabel,
     edgeLabel,
-    graphEdgesFromChange,
-    graphEdgesFromPuzzleSubmission,
+    graphEdgesFromChange: (...args) => submissionGraph.graphEdgesFromChange(...args),
+    graphEdgesFromPuzzleSubmission: (...args) => submissionGraph.graphEdgesFromPuzzleSubmission(...args),
     nodeLabel,
-    relationLabelForPuzzleRole,
+    relationLabelForPuzzleRole: (...args) => multiplayerPuzzleProgress.relationLabelForPuzzleRole(...args),
     state,
-    submittedEventIdForSlotId,
-    submittedRoleLabel,
+    submittedEventIdForSlotId: (...args) => submissionGraph.submittedEventIdForSlotId(...args),
+    submittedRoleLabel: (...args) => submissionGraph.submittedRoleLabel(...args),
     userName,
   });
   const comparisonSubmissions = createComparisonSubmissions({
     SUBMISSION_BOARD_ZOOM_STEP,
     analyzeGraphAlternatives: (...args) => comparisonModel.analyzeGraphAlternatives(...args),
     appendSvgArrowMarker,
-    appendSvgLabel,
-    applySubmissionReviewZoom,
+    appendSvgLabel: (...args) => sharedGraph.appendSvgLabel(...args),
+    applySubmissionReviewZoom: (...args) => submissionGraph.applySubmissionReviewZoom(...args),
     comparisonAlternativeColor: (...args) => comparisonGraphEvent.comparisonAlternativeColor(...args),
     comparisonDirectionKey: (...args) => comparisonModel.comparisonDirectionKey(...args),
     comparisonEdgeKey: (...args) => comparisonModel.comparisonEdgeKey(...args),
@@ -195,43 +195,43 @@ import {
     createComparisonPreview: (...args) => comparisonController.createComparisonPreview(...args),
     createLensEmptyState: (...args) => comparisonGraphEvent.createLensEmptyState(...args),
     createPlayerLegend: (...args) => comparisonGraphEvent.createPlayerLegend(...args),
-    createPuzzlePieceValue,
-    createSubmissionBoardZoomControls,
-    createSubmittedPuzzleEdges,
+    createPuzzlePieceValue: (...args) => submissionGraph.createPuzzlePieceValue(...args),
+    createSubmissionBoardZoomControls: (...args) => submissionGraph.createSubmissionBoardZoomControls(...args),
+    createSubmittedPuzzleEdges: (...args) => submissionGraph.createSubmittedPuzzleEdges(...args),
     createSvgElement,
-    edgeFromPuzzleSlot,
+    edgeFromPuzzleSlot: (...args) => multiplayerPuzzleProgress.edgeFromPuzzleSlot(...args),
     edgeLabel,
     els,
     escapeHtml,
     fallbackComparisonSlot: (...args) => comparisonModel.fallbackComparisonSlot(...args),
     mergeComparisonPuzzleEvent: (...args) => comparisonModel.mergeComparisonPuzzleEvent(...args),
     nodeLabel,
-    nextSubmissionBoardRenderCount: () => (submissionBoardRenderCount += 1),
+    nextSubmissionBoardRenderCount: (...args) => submissionGraph.nextSubmissionBoardRenderCount(...args),
     normalizeComparisonPuzzleEvent: (...args) => comparisonModel.normalizeComparisonPuzzleEvent(...args),
     puzzleRoleFromSlotId: (...args) => comparisonModel.puzzleRoleFromSlotId(...args),
     renderComparisonView: (...args) => comparisonController.renderComparisonView(...args),
-    sceneForSubmittedEvent,
-    setSubmissionReviewZoom,
-    sortedSubmissionSlots,
-    startSubmissionBoardPan,
+    sceneForSubmittedEvent: (...args) => submissionGraph.sceneForSubmittedEvent(...args),
+    setSubmissionReviewZoom: (...args) => submissionGraph.setSubmissionReviewZoom(...args),
+    sortedSubmissionSlots: (...args) => submissionGraph.sortedSubmissionSlots(...args),
+    startSubmissionBoardPan: (...args) => submissionGraph.startSubmissionBoardPan(...args),
     state,
     studentPlayers,
-    submissionReviewZoom,
-    submittedEventIdForSlotId,
-    submittedFallbackEvent,
-    submittedPieceInfoById,
-    submittedPuzzleProgress,
-    submittedRoleLabel,
-    submittedSlotEdgeId,
-    suppressSubmissionBoardClick,
-    syncSubmittedPuzzleBoardStage,
-    updateSubmittedPuzzleEdges,
+    submissionReviewZoom: (...args) => submissionGraph.submissionReviewZoom(...args),
+    submittedEventIdForSlotId: (...args) => submissionGraph.submittedEventIdForSlotId(...args),
+    submittedFallbackEvent: (...args) => submissionGraph.submittedFallbackEvent(...args),
+    submittedPieceInfoById: (...args) => submissionGraph.submittedPieceInfoById(...args),
+    submittedPuzzleProgress: (...args) => submissionGraph.submittedPuzzleProgress(...args),
+    submittedRoleLabel: (...args) => submissionGraph.submittedRoleLabel(...args),
+    submittedSlotEdgeId: (...args) => submissionGraph.submittedSlotEdgeId(...args),
+    suppressSubmissionBoardClick: (...args) => submissionGraph.suppressSubmissionBoardClick(...args),
+    syncSubmittedPuzzleBoardStage: (...args) => submissionGraph.syncSubmittedPuzzleBoardStage(...args),
+    updateSubmittedPuzzleEdges: (...args) => submissionGraph.updateSubmittedPuzzleEdges(...args),
     userName,
   });
   const comparisonGraphEvent = createGraphEventComparison({
     analyzeContextAlternatives: (...args) => comparisonModel.analyzeContextAlternatives(...args),
     appendSvgArrowMarker,
-    appendSvgLabel,
+    appendSvgLabel: (...args) => sharedGraph.appendSvgLabel(...args),
     compareAlternativePredictions: (...args) => comparisonModel.compareAlternativePredictions(...args),
     comparisonEdgeKey: (...args) => comparisonModel.comparisonEdgeKey(...args),
     comparisonEdges: (...args) => comparisonModel.comparisonEdges(...args),
@@ -245,7 +245,7 @@ import {
     nodeLabel,
     playerColor,
     renderComparisonView: (...args) => comparisonController.renderComparisonView(...args),
-    sceneForSubmittedEvent,
+    sceneForSubmittedEvent: (...args) => submissionGraph.sceneForSubmittedEvent(...args),
     state,
   });
   const comparisonSource = createSourceComparison({
@@ -269,6 +269,100 @@ import {
 
 
 
+
+const multiplayerPuzzleProgress = createMultiplayerPuzzleProgress({
+  api,
+  collaborativePuzzleDisplayProgress: (...args) => multiplayerPuzzleBridge.collaborativePuzzleDisplayProgress(...args),
+  roleIsTeacher,
+  setStatus,
+  state,
+  usesCollaborativePuzzleBoard: (...args) => multiplayerPuzzleBridge.usesCollaborativePuzzleBoard(...args),
+});
+
+const multiplayerPuzzleBridge = createMultiplayerPuzzleBridge({
+  clone,
+  collaborativeProgressChange: (...args) => sharedGraph.collaborativeProgressChange(...args),
+  els,
+  puzzleProgressSignature: (...args) => multiplayerPuzzleProgress.puzzleProgressSignature(...args),
+  restorePuzzleProgressForCurrentBoard: (...args) => multiplayerPuzzleProgress.restorePuzzleProgressForCurrentBoard(...args),
+  roleIsTeacher,
+  schedulePuzzleProgressSave: (...args) => multiplayerPuzzleProgress.schedulePuzzleProgressSave(...args),
+  setSharedGraphZoomControlsVisible: (...args) => sharedGraph.setSharedGraphZoomControlsVisible(...args),
+  setStatus,
+  state,
+  userName,
+});
+
+const sharedGraph = createSharedGraph({
+  SHARED_GRAPH_ZOOM_FLOOR,
+  SHARED_GRAPH_ZOOM_MAX,
+  SHARED_GRAPH_ZOOM_STEP,
+  SHARED_PUZZLE_BOARD_SIDE,
+  api,
+  appendSvgArrowMarker,
+  canEditCollaborativePuzzleBoard: (...args) => multiplayerPuzzleBridge.canEditCollaborativePuzzleBoard(...args),
+  clampNumber,
+  collaborativePuzzleDisplayProgress: (...args) => multiplayerPuzzleBridge.collaborativePuzzleDisplayProgress(...args),
+  createSvgElement,
+  cssEscape,
+  discussionEventIdForNode,
+  discussionFocusEventId,
+  discussionItemForEvent,
+  edgeFromPuzzleSlot: (...args) => multiplayerPuzzleProgress.edgeFromPuzzleSlot(...args),
+  els,
+  escapeHtml,
+  nodeLabel,
+  pointInDomRect,
+  puzzleProgressSlotMap: (...args) => multiplayerPuzzleProgress.puzzleProgressSlotMap(...args),
+  renderGame,
+  restorePuzzleProgressForCurrentBoard: (...args) => multiplayerPuzzleProgress.restorePuzzleProgressForCurrentBoard(...args),
+  roleIsTeacher,
+  sceneForSubmittedEvent: (...args) => submissionGraph.sceneForSubmittedEvent(...args),
+  setStatus,
+  state,
+  submissionEdgeCurve,
+  submissionPointOnCubic,
+  submissionRectAnchor,
+  submissionRectCenter,
+  syncSubmittedPuzzleBoardStage: (...args) => submissionGraph.syncSubmittedPuzzleBoardStage(...args),
+  toggleSharedPuzzleSidePanel: (...args) => multiplayerPuzzleBridge.toggleSharedPuzzleSidePanel(...args),
+  updateSubmittedPuzzleEdges: (...args) => submissionGraph.updateSubmittedPuzzleEdges(...args),
+  userName,
+  usesCollaborativePuzzleBoard: (...args) => multiplayerPuzzleBridge.usesCollaborativePuzzleBoard(...args),
+  usesPrivatePuzzleBoard: (...args) => multiplayerPuzzleBridge.usesPrivatePuzzleBoard(...args),
+  usesPuzzleBoardSharedGraph: (...args) => multiplayerPuzzleBridge.usesPuzzleBoardSharedGraph(...args),
+});
+
+const submissionGraph = createSubmissionGraph({
+  SUBMISSION_BOARD_BASE_SIDE,
+  SUBMISSION_BOARD_ZOOM_MAX,
+  SUBMISSION_BOARD_ZOOM_MIN,
+  SUBMISSION_BOARD_ZOOM_STEP,
+  appendSvgArrowMarker,
+  appendSvgLabel: (...args) => sharedGraph.appendSvgLabel(...args),
+  clampNumber,
+  createSvgElement,
+  cssEscape,
+  escapeHtml,
+  nodeLabel,
+  pointInDomRect,
+  roleIsTeacher,
+  state,
+  submissionConnectionAnchorPoint,
+  submissionEdgeCurve,
+  submissionMidpoint,
+  submissionPointOnCubic,
+  submissionRectAnchor,
+  submissionRectCenter,
+});
+
+const { relationLabelForPuzzleRole, edgeFromPuzzleSlot, saveCurrentPuzzleProgress } = multiplayerPuzzleProgress;
+
+const { usesPrivatePuzzleBoard, syncSubmitPuzzleButton, setPrivateBoardMode, syncImportedPuzzleBoard, usesCollaborativePuzzleBoard, bindMultiplayerPuzzleProgress } = multiplayerPuzzleBridge;
+
+const { syncCollaborativeMoveSubmitButton, scoreStatusLabel, graphScoreForPhase, missingDiscussionEdgeId, appendSvgLabel, syncLayoutAfterChatDockChange, renderGraph, renderNodeDetail, bindSharedGraphCanvas, bindSharedGraphControls, bindConstructionControls, observeMultiplayerGraphLayout } = sharedGraph;
+
+const { createSubmittedPuzzleGraph, createSubmissionBoardZoomControls, submissionReviewZoom, setSubmissionReviewZoom, applySubmissionReviewZoom, syncSubmittedPuzzleBoardStage, startSubmissionBoardPan, suppressSubmissionBoardClick, submittedPuzzleProgress, submittedPieceInfoById, submittedFallbackEvent, submittedEventIdForSlotId, submittedRoleLabel, createPuzzlePieceValue, createSubmittedPuzzleEdges, sortedSubmissionSlots, submittedSlotEdgeId, sceneForSubmittedEvent, updateSubmittedPuzzleEdges, graphEdgesFromChange, graphEdgesFromPuzzleSubmission, createProposalGraphPreview } = submissionGraph;
 
   function formData(form) {
     return Object.fromEntries(new FormData(form).entries());
@@ -317,40 +411,11 @@ import {
 
 
 
-  function usesInitialProposalPuzzleBoard() {
-    return Boolean(state.game?.phase === "initial_proposals");
-  }
 
-  function usesPrivatePuzzleBoard() {
-    return Boolean(
-      state.game?.puzzleData?.events?.length &&
-      (
-        state.game.phase === "initial_proposals" ||
-        (
-          roleIsTeacher() &&
-          state.game.phase === "setup"
-        )
-      )
-    );
-  }
 
-  function syncSubmitPuzzleButton() {
-    const buttons = [els.submitPuzzleButton, els.submitPuzzleHeaderButton].filter(Boolean);
-    if (!buttons.length) return;
-    const ready = Boolean(
-      state.user?.role === "student"
-      && state.game
-      && usesInitialProposalPuzzleBoard()
-      && state.game.puzzleData?.events?.length,
-    );
-    buttons.forEach((button) => {
-      button.hidden = false;
-      button.classList.toggle("secondary", !ready);
-      button.title = ready
-        ? "Submit this board as your initial proposal"
-        : "Initial proposals can be submitted by students during the Initial Proposals phase.";
-    });
-  }
+
+
+
  function renderHeaderPlayers() {
   if (!els.headerPlayersWrapper || !state.game) return;
 
@@ -458,17 +523,11 @@ import {
       els.boardBanner.hidden = true;
     }
 
-  function canExecuteProposal(proposal) {
-    return state.user?.role === "student"
-      && state.game?.phase === "collaborative_construction"
-      && state.game.currentTurnUserId === state.user.id
-      && proposal.playerId === state.user.id
-      && proposal.status === "submitted";
-  }
+
 
   async function boot() {
     bindEvents();
-    window.onPuzzleProgressChange = (progress) => handlePuzzleProgressChange(progress);
+    bindMultiplayerPuzzleProgress();
     syncSubmitPuzzleButton();
     const apiReady = await discoverApiBase();
     if (!apiReady) {
@@ -2556,71 +2615,10 @@ import {
     bindAuthenticationDialogs();
     els.toastClose?.addEventListener("click", closeToast);
     bindChatToggle();
-    els.graph?.addEventListener("click", (event) => {
-      const nodeEl = event.target.closest(".mp-node");
-      if (!nodeEl) return;
-      const nodeId = nodeEl.dataset.nodeId || "";
-      state.selectedNodeId = state.selectedNodeId === nodeId ? "" : nodeId;
-      renderGame();
-    });
-    els.graph?.addEventListener("click", suppressSharedGraphPanClick, true);
-
-els.graph?.addEventListener("wheel", (event) => {
-  if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return;
-  // Ctrl/Cmd + scroll: Zoom in or out
-  if (event.ctrlKey || event.metaKey) {
-    event.preventDefault();
-    const wheelDelta =
-      Math.abs(event.deltaY) >= Math.abs(event.deltaX)
-        ? event.deltaY
-        : event.deltaX;
-
-    const zoomFactor = Math.exp(
-      -wheelDelta *
-      (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
-        ? 0.0015
-        : 0.045)
-    );
-    setSharedGraphZoom(sharedGraphZoom() * zoomFactor, {
-      clientX: event.clientX,
-      clientY: event.clientY,
-    });
-
-    return;
-  }
-  // Normal mouse wheel / trackpad: Scroll the board
-  event.preventDefault();
-  const multiplier =
-    event.deltaMode === WheelEvent.DOM_DELTA_LINE
-      ? 16
-      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-        ? els.graph.clientHeight
-        : 1;
-  els.graph.scrollLeft += event.deltaX * multiplier;
-  els.graph.scrollTop += event.deltaY * multiplier;
-}, { passive: false });
+    bindSharedGraphCanvas();
     bindProposalHelp();
 
-    els.graph?.addEventListener("pointerdown", startSharedGraphPan);
-    els.sharedGraphZoomOutButton?.addEventListener("click", () => {
-      setSharedGraphZoom(sharedGraphZoom() - SHARED_GRAPH_ZOOM_STEP);
-    });
-    els.sharedGraphZoomInButton?.addEventListener("click", () => {
-      setSharedGraphZoom(sharedGraphZoom() + SHARED_GRAPH_ZOOM_STEP);
-    });
-    els.sharedGraphResetZoomButton?.addEventListener("click", () => {
-      setSharedGraphZoom(1);
-    });
-    els.sharedGraphZoomSlider?.addEventListener("input", () => {
-      setSharedGraphZoom(Number(els.sharedGraphZoomSlider.value) / 100);
-    });
-    els.toggleSharedPuzzleEventsButton?.addEventListener("click", () => {
-      toggleSharedPuzzleSidePanel("events");
-    });
-    els.toggleSharedPuzzleArgumentsButton?.addEventListener("click", () => {
-      toggleSharedPuzzleSidePanel("arguments");
-    });
-
+    bindSharedGraphControls();
     bindAuthenticationForms();
     els.headerPlayersButton?.addEventListener("click", event => {
       event.stopPropagation();
@@ -2696,13 +2694,7 @@ els.graph?.addEventListener("wheel", (event) => {
     bindPhaseTransitions();
     bindEndGameButton();
 
-    els.resetConstructionButton?.addEventListener("click", () => {
-      resetConstruction().catch((error) => setStatus(error.message, true));
-    });
-    els.submitCollaborativeMoveButton?.addEventListener("click", () => {
-      submitCollaborativePuzzleMove().catch((error) => setStatus(error.message, true));
-    });
-
+    bindConstructionControls();
     bindProposalForms();
 
     bindChatMessages();
@@ -2712,52 +2704,9 @@ els.graph?.addEventListener("wheel", (event) => {
 
 
 
-  async function executeProposal(proposalId) {
-    const { game } = await api(`/api/games/${state.game.id}/proposals/${proposalId}/execute`, {
-      method: "POST",
-      body: {},
-    });
-    state.game = game;
-    renderGame();
-    setStatus("Proposal executed.");
-  }
 
-  async function resetConstruction() {
-    if (state.game?.phase !== "collaborative_construction") {
-      throw new Error("The board can only be reset during Collaborative Construction.");
-    }
-    const teacherReset = roleIsTeacher();
-    if (!teacherReset && state.game?.collaborativeConstructionUndoAvailable === false) {
-      throw new Error("There are no collaborative construction moves to undo.");
-    }
-    const confirmed = window.confirm(teacherReset
-      ? "Reset the entire collaborative board to its initial state?"
-      : "Undo the most recent collaborative construction move?");
-    if (!confirmed) return;
 
-    const button = els.resetConstructionButton;
-    if (button) {
-      button.disabled = true;
-      button.classList.add("mp-btn-loading");
-    }
-    try {
-      const { game } = await api(`/api/games/${state.game.id}/construction/reset`, {
-        method: "POST",
-        body: {},
-      });
-      state.game = game;
-      state.selectedNodeId = "";
-      renderGame();
-      setStatus(teacherReset
-        ? "The collaborative board was reset to its initial state."
-        : "The most recent collaborative construction move was undone.");
-    } finally {
-      if (button) {
-        button.disabled = false;
-        button.classList.remove("mp-btn-loading");
-      }
-    }
-  }
+
 
 
 
@@ -2901,361 +2850,52 @@ els.graph?.addEventListener("wheel", (event) => {
     renderWorkspacePanels();
     maybeOpenPhaseHelpForPhase();
   }
-  function setPrivateBoardMode(mode) {
-      privateBoardMode = mode;
-
-      const isProposal = mode === "proposal";
-      const isSolution = mode === "solution";
-
-      const submitButton = document.querySelector("#mpSubmitPuzzleButton");
-      const infoButton = document.querySelector("#mpProposalInfoButton");
-      const checkButton = document.querySelector("#checkPuzzleButton");
-      const title = document.querySelector("#puzzleModeTitle");
 
 
-      /* Student proposal */
-      if (isProposal) {
-        const canEdit =
-          state.game?.phase === "initial_proposals";
-
-        if (title) {
-          title.textContent = canEdit
-            ? "Complete the whole story graph"
-            : "Your submitted proposal";
-        }
-
-        if (submitButton) {
-          submitButton.hidden = !canEdit;
-        }
-
-        if (infoButton) {
-          infoButton.hidden = !canEdit;
-        }
-
-        if (checkButton) {
-          checkButton.hidden = true;
-        }
-
-        return;
-      }
-      /* Teacher solution */
-      if (isSolution) {
-        if (title) {
-          title.textContent = "Solution Board";
-        }
-        if (submitButton) {
-          submitButton.hidden = true;
-        }
-        if (infoButton) {
-          infoButton.hidden = true;
-        }
-        if (checkButton) {
-          checkButton.hidden = true;
-        }
-        return;
-      }
-      /* Panel not being used */
-      if (submitButton) submitButton.hidden = true;
-      if (infoButton) infoButton.hidden = true;
-      if (checkButton) checkButton.hidden = true;
-    }
 
 
-  function syncImportedPuzzleBoard() {
-    const puzzleData = state.game?.puzzleData;
-    if (!puzzleData?.events?.length) return;
-    if (typeof window.renderGame !== "function") {
-      setStatus("Imported ZIP was saved, but the local puzzle renderer is not available. Refresh the page and select the game again.", true);
-      return;
-    }
-    const collaborativeBoard = usesCollaborativePuzzleBoard();
-    const privateBoard = usesPrivatePuzzleBoard();
-    if (!collaborativeBoard && !privateBoard) {
-      state.renderedPuzzleKey = "";
-      return;
-    }
-    const solutionMode = !collaborativeBoard && roleIsTeacher();
-    const interactionEnabled = state.user?.role === "student"
-      && (collaborativeBoard ? canEditCollaborativePuzzleBoard() : usesInitialProposalPuzzleBoard());
-    const progress = collaborativeBoard
-      ? collaborativePuzzleDisplayProgress()
-      : !roleIsTeacher()
-        ? state.game.puzzleProgress
-        : null;
-    const puzzleTargets = collaborativeBoard ? sharedPuzzleTargets() : undefined;
-    const key = [
-      state.game.id,
-      state.game.title,
-      state.game.phase,
-      puzzleData.events.length,
-      puzzleData.scenes?.length || 0,
-      collaborativeBoard ? "shared-collaborative-board" : "private-board",
-      solutionMode ? "teacher-solution" : "puzzle-board",
-      interactionEnabled ? "interactive" : "readonly",
-      state.game.currentTurnUserId || "",
-      state.user?.id || "",
-      puzzleProgressSignature(progress),
-    ].join("|");
-    if (state.renderedPuzzleKey === key) return;
-    try {
-      window.renderGame(puzzleData, {
-        solutionMode,
-        interactionEnabled,
-        puzzleTargets,
-        boardZoom: collaborativeBoard ? state.sharedGraphZoom : undefined,
-      });
-      if (typeof window.setSetupCollapsed === "function") window.setSetupCollapsed(true);
-      if (typeof window.setOptionsCollapsed === "function") window.setOptionsCollapsed(true);
-      const puzzleBoard = collaborativeBoard ? els.sharedPuzzleBoard : document.querySelector("#puzzleBoard");
-      if (!puzzleBoard?.children.length) {
-        throw new Error("The imported puzzle board rendered with no puzzle content.");
-      }
-      restorePuzzleProgressForCurrentBoard();
-      if (collaborativeBoard) {
-        state.sharedGraphZoom = typeof window.getPuzzleBoardZoom === "function"
-          ? window.getPuzzleBoardZoom()
-          : state.sharedGraphZoom;
-        state.collaborativePuzzleRenderBaseline = clone(progress || {});
-        setSharedGraphZoomControlsVisible(true);
-      }
-      state.renderedPuzzleKey = key;
-    } catch (error) {
-      state.renderedPuzzleKey = "";
-      setStatus(`Imported ZIP was saved, but the puzzle could not render: ${error.message}`, true);
-    }
-  }
 
-  function sharedPuzzleTargets() {
-    return {
-      puzzleLayout: els.sharedPuzzleLayout,
-      puzzleEventPanel: els.sharedPuzzleEventPanel,
-      puzzleArgumentPanel: els.sharedPuzzleArgumentPanel,
-      puzzleBoardViewport: els.graph,
-      puzzleBoardStage: els.sharedPuzzleBoardStage,
-      puzzleBoard: els.sharedPuzzleBoard,
-      puzzleEventColumn: els.sharedPuzzleEventColumn,
-      puzzleArgumentColumn: els.sharedPuzzleArgumentColumn,
-      togglePuzzleEventsButton: els.toggleSharedPuzzleEventsButton,
-      togglePuzzleArgumentsButton: els.toggleSharedPuzzleArgumentsButton,
-      puzzleZoomSlider: els.sharedGraphZoomSlider,
-      puzzleZoomValue: els.sharedGraphZoomValue,
-      zoomOutButton: els.sharedGraphZoomOutButton,
-      zoomInButton: els.sharedGraphZoomInButton,
-      resetZoomButton: els.sharedGraphResetZoomButton,
-      puzzleBoardTitle: document.querySelector("#mpSharedPuzzleBoardTitle"),
-    };
-  }
 
-  function toggleSharedPuzzleSidePanel(panelName) {
-    if (typeof window.setPuzzleSidePanelCollapsed !== "function") return;
-    const layoutClass = panelName === "events" ? "puzzle-events-collapsed" : "puzzle-arguments-collapsed";
-    const collapsed = !els.sharedPuzzleLayout?.classList.contains(layoutClass);
-    window.setPuzzleSidePanelCollapsed(panelName, collapsed);
-    if (typeof window.syncPuzzleBoardLayout === "function") window.syncPuzzleBoardLayout();
-  }
 
-  function handlePuzzleProgressChange(progress) {
-    if (usesCollaborativePuzzleBoard()) {
-      handleCollaborativePuzzleProgressChange(progress).catch((error) => {
-        setStatus(error.message, true);
-        restorePuzzleProgressForCurrentBoard();
-      });
-      return;
-    }
-    schedulePuzzleProgressSave(progress);
-  }
 
-  function usesCollaborativePuzzleBoard() {
-    return Boolean(state.game?.phase === "collaborative_construction" && state.game.puzzleData?.events?.length);
-  }
 
-  function usesPuzzleBoardSharedGraph() {
-    return Boolean(
-      state.game?.puzzleData?.events?.length
-      && !["setup", "initial_proposals"].includes(state.game.phase),
-    );
-  }
 
-  function canEditCollaborativePuzzleBoard() {
-    return Boolean(
-      state.user?.role === "student"
-      && usesCollaborativePuzzleBoard()
-      && state.game.currentTurnUserId === state.user.id,
-    );
-  }
 
-  function collaborativePuzzleDisplayProgress() {
-    if (!usesCollaborativePuzzleBoard()) return null;
-    return state.game?.collaborativePuzzleProgress || null;
-  }
 
-  function puzzleProgressSignature(progress) {
-    if (!progress || typeof progress !== "object") return "";
-    const compact = {
-      placedEvents: progress.placedEvents || [],
-      slots: progress.slots || [],
-      loosePieces: progress.loosePieces || [],
-    };
-    return JSON.stringify(compact);
-  }
 
-  function puzzleProgressSlotMap(progress) {
-    const map = new Map();
-    (progress?.slots || []).forEach((slot) => {
-      if (slot?.slotId && slot?.pieceId) map.set(slot.slotId, slot.pieceId);
-    });
-    return map;
-  }
 
-  function relationLabelForPuzzleRole(role) {
-    return {
-      agent: "does",
-      patient: "acts on",
-      location: "happens at",
-      time: "happens when",
-    }[role] || "relates to";
-  }
 
-  function edgeFromPuzzleSlot(slot) {
-    const slotId = String(slot?.slotId || "").trim();
-    const pieceId = String(slot?.pieceId || "").trim();
-    const divider = slotId.lastIndexOf(":");
-    if (divider < 0 || !pieceId) return null;
-    const eventId = slotId.slice(0, divider);
-    const role = slotId.slice(divider + 1);
-    if (!eventId || !role) return null;
-    return {
-      source: `${eventId}:action`,
-      target: pieceId,
-      label: relationLabelForPuzzleRole(role),
-    };
-  }
 
-  function collaborativeProgressChange(progress) {
-    const baseline = state.collaborativePuzzleRenderBaseline || collaborativePuzzleDisplayProgress();
-    const previousSlots = puzzleProgressSlotMap(baseline);
-    const knownNodeIds = new Set((state.game?.nodes || []).map((node) => node.id));
-    const changedSlots = (progress?.slots || [])
-      .filter((slot) => previousSlots.get(slot.slotId) !== slot.pieceId);
 
-    let hasOffGraphSlot = false;
-    for (const slot of changedSlots) {
-      const edge = edgeFromPuzzleSlot(slot);
-      if (!edge?.source || !edge?.target || !edge?.label) continue;
-      if (knownNodeIds.has(edge.source) && knownNodeIds.has(edge.target)) {
-        return { edge, hasOffGraphSlot: false };
-      }
-      hasOffGraphSlot = true;
-    }
 
-    return { edge: null, hasOffGraphSlot };
-  }
 
-  async function handleCollaborativePuzzleProgressChange(progress) {
-    if (!canEditCollaborativePuzzleBoard()) {
-      setStatus(
-        state.game?.currentTurnUserId
-          ? `Waiting for ${userName(state.game.currentTurnUserId)}. The collaborative puzzle board is locked until your turn.`
-          : "The collaborative puzzle board is locked.",
-      );
-      restorePuzzleProgressForCurrentBoard();
-      return;
-    }
 
-    const { hasOffGraphSlot } = collaborativeProgressChange(progress);
-    if (hasOffGraphSlot) {
-      setStatus("Only real story argument pieces become shared graph arrows. Distractor pieces stay off the shared graph.");
-    }
-    state.collaborativePuzzleRenderBaseline = clone(progress || {});
-  }
 
-  function syncCollaborativeMoveSubmitButton() {
-    const button = els.submitCollaborativeMoveButton;
-    if (!button) return;
-    if (!usesCollaborativePuzzleBoard()) state.pendingCollaborativeMove = null;
-    const isMyTurn = canEditCollaborativePuzzleBoard();
-    button.hidden = !isMyTurn;
-    button.disabled = state.collaborativeMovePending;
-    button.title = "Submit the current board and advance the turn";
-  }
 
-  async function submitCollaborativePuzzleMove() {
-    if (!canEditCollaborativePuzzleBoard()) {
-      syncCollaborativeMoveSubmitButton();
-      restorePuzzleProgressForCurrentBoard();
-      return;
-    }
-    const progress = typeof window.exportPuzzleProgress === "function"
-      ? window.exportPuzzleProgress()
-      : null;
-    const boardProposal = typeof window.buildPuzzleProposalFromBoard === "function"
-      ? window.buildPuzzleProposalFromBoard()
-      : null;
-    await submitCollaborativeTurn(progress, boardProposal?.boardEdges || []);
-  }
 
-  async function submitCollaborativeTurn(progress, boardEdges = []) {
-    if (state.collaborativeMovePending) return;
-    state.collaborativeMovePending = true;
-    try {
-      const { game } = await api(`/api/games/${state.game.id}/construction/submit`, {
-        method: "POST",
-        body: { puzzleProgress: progress, boardEdges },
-      });
-      state.game = game;
-      state.pendingCollaborativeMove = null;
-      state.selectedNodeId = "";
-      state.renderedPuzzleKey = "";
-      renderGame();
-      setStatus("Move added to the collaborative puzzle board. The turn passes to the next player.");
-    } finally {
-      state.collaborativeMovePending = false;
-    }
-  }
 
-  function canSavePuzzleProgress() {
-    return Boolean(state.user && state.game?.id && state.game.puzzleData?.events?.length);
-  }
 
-  function schedulePuzzleProgressSave(progress) {
-    if (!canSavePuzzleProgress()) return;
-    state.pendingPuzzleProgress = progress;
-    if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
-    state.puzzleSaveTimer = window.setTimeout(() => {
-      const pending = state.pendingPuzzleProgress;
-      state.pendingPuzzleProgress = null;
-      state.puzzleSaveTimer = null;
-      saveCurrentPuzzleProgress(pending).catch((error) => setStatus(error.message, true));
-    }, 450);
-  }
 
-  async function saveCurrentPuzzleProgress(progress) {
-    if (!canSavePuzzleProgress()) return null;
-    const currentProgress = progress || (typeof window.exportPuzzleProgress === "function" ? window.exportPuzzleProgress() : null);
-    if (!currentProgress) return null;
-    const { progress: savedProgress } = await api(`/api/games/${state.game.id}/puzzle-progress`, {
-      method: "POST",
-      body: { progress: currentProgress },
-    });
-    state.game.puzzleProgress = savedProgress;
-    return savedProgress;
-  }
 
-  function restorePuzzleProgress() {
-    if (!state.game?.puzzleProgress || typeof window.applyPuzzleProgress !== "function") return;
-    window.applyPuzzleProgress(state.game.puzzleProgress);
-  }
 
-  function restorePuzzleProgressForCurrentBoard() {
-    if (typeof window.applyPuzzleProgress !== "function") return;
-    const progress = usesCollaborativePuzzleBoard()
-      ? collaborativePuzzleDisplayProgress()
-      : !roleIsTeacher()
-        ? state.game?.puzzleProgress
-        : null;
-    if (!progress) return;
-    window.applyPuzzleProgress(progress);
-  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   function renderAssignments() {
     els.playerList.innerHTML = "";
@@ -3565,1884 +3205,190 @@ els.graph?.addEventListener("wheel", (event) => {
 
 
 
-  function createSubmittedPuzzleGraph(proposal) {
-    const puzzle = proposal.metadata?.puzzle;
-    const proposalId = proposal.id || "submission";
-    const renderId = `${proposalId}-${submissionBoardRenderCount += 1}`;
-    const wrapper = document.createElement("div");
-    wrapper.className = "mp-submission-board-review solution-like-board";
-    wrapper.classList.add(roleIsTeacher() ? "mp-zoom-teacher" : "mp-zoom-student");
-    wrapper.dataset.proposalId = proposalId;
-
-    const toolbar = document.createElement("div");
-    toolbar.className = "mp-submission-board-toolbar";
-    const summary = document.createElement("div");
-    summary.className = "mp-submitted-puzzle-summary";
-
-    const filled = Number(puzzle.filledCount || 0);
-    const total = Number(puzzle.totalSlots || 0);
-
-    summary.textContent = `${filled} of ${total} slots filled`;
-
-    toolbar.append(
-      summary,
-      createSubmissionBoardZoomControls(wrapper, proposalId)
-    );
-    wrapper.append(toolbar);
-
-    const viewport = document.createElement("div");
-    viewport.className = "mp-submission-board-viewport";
-    viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
-    viewport.addEventListener("click", suppressSubmissionBoardClick, true);
-    // viewport.addEventListener("wheel", (event) => {
-    //   event.preventDefault();
-    //   const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-    //   const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
-    //   setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
-    //     clientX: event.clientX,
-    //     clientY: event.clientY,
-    //   });
-    // }, { passive: false });
-    viewport.addEventListener("wheel", (event) => {
-    // Ctrl/Cmd + wheel zooms, like Graph Lens.
-    if (event.ctrlKey || event.metaKey) {
-      event.preventDefault();
-
-      setSubmissionReviewZoom(
-        wrapper,
-        proposalId,
-        submissionReviewZoom(proposalId) +
-          (event.deltaY < 0
-            ? SUBMISSION_BOARD_ZOOM_STEP
-            : -SUBMISSION_BOARD_ZOOM_STEP),
-        {
-          clientX: event.clientX,
-          clientY: event.clientY,
-        }
-      );
-
-      return;
-    }
-
-    // Normal wheel/trackpad movement scrolls the board.
-    event.preventDefault();
-    viewport.scrollLeft += event.deltaX;
-    viewport.scrollTop += event.deltaY;
-  }, { passive: false });
-    const stage = document.createElement("div");
-    stage.className = "mp-submission-board-stage";
-
-    const graph = document.createElement("div");
-    graph.className = "argument-graph story-argument-graph solution-argument-graph mp-submission-argument-graph";
-    graph.dataset.proposalId = proposalId;
-    graph.style.setProperty("--submission-board-zoom", String(submissionReviewZoom(proposalId)));
-
-    const edgeSpecs = [];
-    const pieceLayer = document.createElement("div");
-    pieceLayer.className = "argument-piece-layer";
-    const progress = submittedPuzzleProgress(proposal);
-
-    if (progress && (progress.placedEvents.length || progress.loosePieces.length || progress.slots.length)) {
-      graph.classList.add("mp-submission-exact-board");
-      renderSubmittedPuzzleProgress(puzzle, progress, graph, pieceLayer, edgeSpecs);
-    } else {
-      const clusterGrid = document.createElement("div");
-      clusterGrid.className = "story-event-grid";
-      [...puzzle.events]
-        .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
-        .forEach((event) => {
-          clusterGrid.append(createSubmittedPuzzleCluster(event, graph, edgeSpecs));
-        });
-      graph.append(clusterGrid, pieceLayer);
-    }
-
-    graph.insertBefore(createSubmittedPuzzleEdges(renderId, edgeSpecs), graph.firstChild);
-    stage.append(graph);
-    viewport.append(stage);
-    wrapper.append(viewport);
-    requestAnimationFrame(() => {
-      applySubmissionReviewZoom(wrapper, proposalId);
-      updateSubmittedPuzzleEdges(graph);
-    });
-    return wrapper;
-  }
-
- function createSubmissionBoardZoomControls(wrapper, proposalId) {
-  const controls = document.createElement("div");
-  controls.className =
-    "board-zoom-controls mp-submission-board-zoom-controls mp-graph-zoom-toolbar";
-
-  controls.setAttribute(
-    "aria-label",
-    "Submitted puzzle board zoom controls"
-  );
-
-  const zoomOut = document.createElement("button");
-  zoomOut.type = "button";
-  zoomOut.className = "mp-graph-zoom-button";
-  zoomOut.textContent = "−";
-  zoomOut.title = "Zoom out";
-  zoomOut.setAttribute("aria-label", "Zoom out submitted puzzle board");
-
-  zoomOut.addEventListener("click", () => {
-    setSubmissionReviewZoom(
-      wrapper,
-      proposalId,
-      submissionReviewZoom(proposalId) - SUBMISSION_BOARD_ZOOM_STEP
-    );
-  });
-
-  const slider = document.createElement("input");
-  slider.type = "range";
-  slider.className = "mp-graph-zoom-slider";
-  slider.min = String(Math.round(SUBMISSION_BOARD_ZOOM_MIN * 100));
-  slider.max = String(Math.round(SUBMISSION_BOARD_ZOOM_MAX * 100));
-  slider.step = "10";
-  slider.value = String(Math.round(submissionReviewZoom(proposalId) * 100));
-  slider.setAttribute("aria-label", "Submitted puzzle board zoom");
-
-  slider.addEventListener("input", () => {
-    setSubmissionReviewZoom(
-      wrapper,
-      proposalId,
-      Number(slider.value) / 100
-    );
-  });
-
-  const zoomIn = document.createElement("button");
-  zoomIn.type = "button";
-  zoomIn.className = "mp-graph-zoom-button";
-  zoomIn.textContent = "+";
-  zoomIn.title = "Zoom in";
-  zoomIn.setAttribute("aria-label", "Zoom in submitted puzzle board");
-
-  zoomIn.addEventListener("click", () => {
-    setSubmissionReviewZoom(
-      wrapper,
-      proposalId,
-      submissionReviewZoom(proposalId) + SUBMISSION_BOARD_ZOOM_STEP
-    );
-  });
-
-  const value = document.createElement("span");
-  value.className = "zoom-value mp-graph-zoom-label";
-  value.textContent =
-    `${Math.round(submissionReviewZoom(proposalId) * 100)}%`;
-
-  controls.append(zoomOut, slider, zoomIn, value);
-  return controls;
-}
-
-  function submissionReviewZoom(proposalId) {
-    return clampNumber(
-      Number(state.submissionReviewZooms[proposalId] || 1) || 1,
-      SUBMISSION_BOARD_ZOOM_MIN,
-      SUBMISSION_BOARD_ZOOM_MAX,
-    );
-  }
-
-  function setSubmissionReviewZoom(wrapper, proposalId, value, options = {}) {
-    const viewport = wrapper.querySelector(".mp-submission-board-viewport");
-    const focalPoint = submissionReviewFocalPoint(viewport, submissionReviewZoom(proposalId), options);
-    state.submissionReviewZooms[proposalId] = Math.round(clampNumber(
-      Number(value) || 1,
-      SUBMISSION_BOARD_ZOOM_MIN,
-      SUBMISSION_BOARD_ZOOM_MAX,
-    ) * 100) / 100;
-    applySubmissionReviewZoom(wrapper, proposalId, focalPoint);
-  }
-
-  function applySubmissionReviewZoom(wrapper, proposalId, focalPoint = null) {
-    const graph = wrapper.querySelector(".mp-submission-argument-graph");
-    if (!graph) return;
-    const zoom = submissionReviewZoom(proposalId);
-    graph.style.setProperty("--submission-board-zoom", String(zoom));
-    graph.dataset.submissionBoardZoom = String(zoom);
-    syncSubmittedPuzzleBoardStage(wrapper);
-    updateSubmissionBoardZoomControls(wrapper, proposalId);
-    if (focalPoint) restoreSubmissionReviewFocalPoint(wrapper.querySelector(".mp-submission-board-viewport"), zoom, focalPoint);
-    requestAnimationFrame(() => {
-      syncSubmittedPuzzleBoardStage(wrapper);
-      updateSubmittedPuzzleEdges(graph);
-      if (focalPoint) restoreSubmissionReviewFocalPoint(wrapper.querySelector(".mp-submission-board-viewport"), zoom, focalPoint);
-    });
-  }
-
-  function updateSubmissionBoardZoomControls(wrapper, proposalId) {
-    const zoom = submissionReviewZoom(proposalId);
-    const zoomPercent = Math.round(zoom * 100);
-    const controls = wrapper.querySelector(".mp-submission-board-zoom-controls");
-    const buttons = controls?.querySelectorAll("button") || [];
-    const slider = controls?.querySelector("input[type='range']");
-    const value = controls?.querySelector(".zoom-value");
-    if (buttons[0]) buttons[0].disabled = zoom <= SUBMISSION_BOARD_ZOOM_MIN;
-    if (buttons[1]) buttons[1].disabled = zoom >= SUBMISSION_BOARD_ZOOM_MAX;
-    if (slider) slider.value = String(zoomPercent);
-    if (value) value.textContent = `${zoomPercent}%`;
-  }
-
-  function syncSubmittedPuzzleBoardStage(wrapper) {
-    const viewport = wrapper.querySelector(".mp-submission-board-viewport");
-    const stage = wrapper.querySelector(".mp-submission-board-stage");
-    const graph = wrapper.querySelector(".mp-submission-argument-graph");
-    if (!viewport || !stage || !graph) return;
-
-    const proposalId = wrapper.dataset.proposalId || "submission";
-    const zoom = submissionReviewZoom(proposalId);
-    const minWidth = Math.max(SUBMISSION_BOARD_BASE_SIDE, viewport.clientWidth / zoom);
-    const minHeight = Math.max(SUBMISSION_BOARD_BASE_SIDE, viewport.clientHeight / zoom);
-
-    graph.style.width = `${minWidth}px`;
-    graph.style.minWidth = `${minWidth}px`;
-    graph.style.height = `${minHeight}px`;
-    graph.style.minHeight = `${minHeight}px`;
-
-    const bounds = submittedPuzzleContentBounds(graph, minWidth, minHeight);
-    graph.style.width = `${bounds.width}px`;
-    graph.style.minWidth = `${bounds.width}px`;
-    graph.style.height = `${bounds.height}px`;
-    graph.style.minHeight = `${bounds.height}px`;
-    stage.style.width = `${Math.ceil(bounds.width * zoom)}px`;
-    stage.style.height = `${Math.ceil(bounds.height * zoom)}px`;
-  }
-
-  function submittedPuzzleContentBounds(graph, minWidth, minHeight) {
-    const bounds = {
-      width: Math.max(minWidth, graph.scrollWidth, graph.offsetWidth),
-      height: Math.max(minHeight, graph.scrollHeight, graph.offsetHeight),
-    };
-    graph.querySelectorAll(".mp-submission-board-cluster, .mp-submission-loose-piece").forEach((element) => {
-      bounds.width = Math.max(bounds.width, element.offsetLeft + element.offsetWidth + 48);
-      bounds.height = Math.max(bounds.height, element.offsetTop + element.offsetHeight + 48);
-    });
-    return bounds;
-  }
-
-  function submissionReviewFocalPoint(viewport, zoom, options = {}) {
-    if (!viewport) return null;
-    const rect = viewport.getBoundingClientRect();
-    const hasClientPoint = Number.isFinite(options.clientX)
-      && Number.isFinite(options.clientY)
-      && pointInDomRect(options.clientX, options.clientY, rect);
-    const offsetX = hasClientPoint ? options.clientX - rect.left : viewport.clientWidth / 2;
-    const offsetY = hasClientPoint ? options.clientY - rect.top : viewport.clientHeight / 2;
-    return {
-      boardX: (viewport.scrollLeft + offsetX) / zoom,
-      boardY: (viewport.scrollTop + offsetY) / zoom,
-      offsetX,
-      offsetY,
-    };
-  }
-
-  function restoreSubmissionReviewFocalPoint(viewport, zoom, focalPoint) {
-    if (!viewport || !focalPoint) return;
-    viewport.scrollLeft = Math.max(0, (focalPoint.boardX * zoom) - focalPoint.offsetX);
-    viewport.scrollTop = Math.max(0, (focalPoint.boardY * zoom) - focalPoint.offsetY);
-  }
-
-  function startSubmissionBoardPan(event, viewport) {
-    if (event.button !== undefined && event.button !== 0) return;
-    if (!isSubmissionBoardPanStartTarget(event.target, viewport)) return;
-
-    event.preventDefault();
-    viewport.setPointerCapture?.(event.pointerId);
-    activeSubmissionBoardPan = {
-      viewport,
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startScrollLeft: viewport.scrollLeft,
-      startScrollTop: viewport.scrollTop,
-      moved: false,
-    };
-
-    document.body.classList.add("board-panning");
-    viewport.classList.add("panning");
-    viewport.addEventListener("pointermove", moveSubmissionBoardPan);
-    viewport.addEventListener("pointerup", finishSubmissionBoardPan, { once: true });
-    viewport.addEventListener("pointercancel", cancelSubmissionBoardPan, { once: true });
-  }
-
-  function moveSubmissionBoardPan(event) {
-    const pan = activeSubmissionBoardPan;
-    if (!pan || event.pointerId !== pan.pointerId) return;
-
-    const deltaX = event.clientX - pan.startX;
-    const deltaY = event.clientY - pan.startY;
-    if (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2) pan.moved = true;
-    pan.viewport.scrollLeft = pan.startScrollLeft - deltaX;
-    pan.viewport.scrollTop = pan.startScrollTop - deltaY;
-  }
-
-  function finishSubmissionBoardPan(event) {
-    if (!activeSubmissionBoardPan || event.pointerId !== activeSubmissionBoardPan.pointerId) return;
-    cleanupSubmissionBoardPan(event.pointerId);
-  }
-
-  function cancelSubmissionBoardPan(event) {
-    if (!activeSubmissionBoardPan || event.pointerId !== activeSubmissionBoardPan.pointerId) return;
-    cleanupSubmissionBoardPan(event.pointerId);
-  }
-
-  function cleanupSubmissionBoardPan(pointerId) {
-    const pan = activeSubmissionBoardPan;
-    if (!pan) return;
-    pan.viewport.removeEventListener("pointermove", moveSubmissionBoardPan);
-    pan.viewport.removeEventListener("pointerup", finishSubmissionBoardPan);
-    pan.viewport.removeEventListener("pointercancel", cancelSubmissionBoardPan);
-    try {
-      pan.viewport.releasePointerCapture?.(pointerId);
-    } catch {
-      // Pointer capture can already be released by browser cancellation.
-    }
-    if (pan.moved) {
-      pan.viewport.dataset.suppressClick = "true";
-      window.setTimeout(() => {
-        if (pan.viewport.dataset.suppressClick === "true") delete pan.viewport.dataset.suppressClick;
-      }, 100);
-    }
-    pan.viewport.classList.remove("panning");
-    document.body.classList.remove("board-panning");
-    activeSubmissionBoardPan = null;
-  }
-
-  function suppressSubmissionBoardClick(event) {
-    const viewport = event.currentTarget;
-    if (!(viewport instanceof HTMLElement) || viewport.dataset.suppressClick !== "true") return;
-    delete viewport.dataset.suppressClick;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
-  function isSubmissionBoardPanStartTarget(target, viewport) {
-    if (!(target instanceof Element) || !viewport.contains(target)) return false;
-    return !target.closest("a, button, input, select, textarea");
-  }
-
-
-
-  function submittedPuzzleProgress(proposal) {
-    const progress = proposal.metadata?.puzzleProgress || proposal.metadata?.puzzle?.progress;
-    if (!progress || typeof progress !== "object") return null;
-    const loosePieces = (Array.isArray(progress.loosePieces) ? progress.loosePieces : [])
-      .map((piece) => ({
-        pieceId: String(piece.pieceId || piece.argumentId || "").trim(),
-        left: String(piece.left || "").trim(),
-        top: String(piece.top || "").trim(),
-      }))
-      .filter((piece) => piece.pieceId);
-    const loosePieceIds = new Set(loosePieces.map((piece) => piece.pieceId));
-    const placedPieceIds = new Set();
-    return {
-      version: Number(progress.version) || 1,
-      placedEvents: (Array.isArray(progress.placedEvents) ? progress.placedEvents : [])
-        .map((event) => ({
-          eventId: String(event.eventId || "").trim(),
-          left: String(event.left || "").trim(),
-          top: String(event.top || "").trim(),
-        }))
-        .filter((event) => event.eventId),
-      slots: (Array.isArray(progress.slots) ? progress.slots : [])
-        .map((slot) => {
-          const slotId = String(slot.slotId || "").trim();
-          const pieceId = String(slot.pieceId || slot.placedArgumentId || "").trim();
-          const explicitMode = String(slot.mode || slot.placement || "").trim();
-          let mode = explicitMode === "connected" || explicitMode === "placed" ? explicitMode : "";
-          if (!mode && loosePieceIds.has(pieceId)) mode = "connected";
-          if (!mode && placedPieceIds.has(pieceId)) mode = "connected";
-          if (!mode) mode = "placed";
-          if (mode === "placed") placedPieceIds.add(pieceId);
-          return { slotId, pieceId, mode };
-        })
-        .filter((slot) => slot.slotId && slot.pieceId),
-      loosePieces,
-    };
-  }
-
-  function renderSubmittedPuzzleProgress(puzzle, progress, graph, pieceLayer, edgeSpecs) {
-    const eventsById = new Map((puzzle.events || []).map((event) => [String(event.id || ""), event]));
-    const slotProgressById = new Map(progress.slots.map((slot) => [slot.slotId, slot]));
-    const loosePieceById = new Map(progress.loosePieces.map((piece) => [piece.pieceId, piece]));
-    const pieceInfoById = submittedPieceInfoById(puzzle, progress);
-    const renderedEventIds = new Set();
-
-    const appendEvent = (eventId, position = {}, index = renderedEventIds.size) => {
-      if (!eventId || renderedEventIds.has(eventId)) return;
-      const event = eventsById.get(eventId) || submittedFallbackEvent(eventId, index);
-      const cluster = createSubmittedPuzzleCluster(event, graph, edgeSpecs, {
-        loosePieceIds: new Set(loosePieceById.keys()),
-        pieceInfoById,
-        slotProgressById,
-      });
-      const fallback = defaultSubmittedEventPosition(index);
-      cluster.classList.add("board-event-cluster");
-      cluster.style.left = submittedPositionValue(position.left, fallback.left);
-      cluster.style.top = submittedPositionValue(position.top, fallback.top);
-      graph.append(cluster);
-      renderedEventIds.add(eventId);
-    };
-
-    progress.placedEvents.forEach((event, index) => appendEvent(event.eventId, event, index));
-    progress.slots.forEach((slot) => appendEvent(submittedEventIdForSlotId(slot.slotId)));
-    progress.loosePieces.forEach((piece) => {
-      const node = createSubmittedLoosePiece(piece, pieceInfoById.get(piece.pieceId));
-      if (node) pieceLayer.append(node);
-    });
-    graph.append(pieceLayer);
-  }
-
-  function submittedPieceInfoById(puzzle, progress) {
-    const infos = new Map();
-    const add = (pieceId, input = {}) => {
-      const id = String(pieceId || input.pieceId || input.argumentId || "").trim();
-      if (!id || infos.has(id)) return;
-      infos.set(id, {
-        role: String(input.role || input.placedRole || "").trim(),
-        label: String(input.label || input.placedLabel || "").trim(),
-        value: String(input.value || input.placedValue || id).trim(),
-        graphNode: input.graphNode !== false,
-      });
-    };
-
-    (puzzle.events || []).forEach((event) => {
-      (event.slots || []).forEach((slot) => {
-        add(slot.placedArgumentId, {
-          role: slot.placedRole,
-          label: slot.placedLabel || slot.label,
-          value: slot.placedValue,
-          graphNode: slot.graphNode,
-        });
-      });
-    });
-    (puzzle.unplacedPieces || []).forEach((piece) => {
-      add(piece.argumentId || piece.pieceId, {
-        role: piece.role,
-        label: piece.label,
-        value: piece.value,
-        graphNode: piece.graphNode,
-      });
-    });
-    progress.loosePieces.forEach((piece) => add(piece.pieceId, { value: piece.pieceId }));
-    return infos;
-  }
-
-  function submittedFallbackEvent(eventId, index) {
-    return {
-      id: eventId,
-      order: index,
-      trigger: eventId,
-      sceneLabel: `Event ${index + 1}`,
-      slots: [],
-    };
-  }
-
-  function submittedEventIdForSlotId(slotId) {
-    const id = String(slotId || "").trim();
-    const divider = id.lastIndexOf(":");
-    return divider > 0 ? id.slice(0, divider) : "";
-  }
-
-  function defaultSubmittedEventPosition(index) {
-    const column = index % 2;
-    const row = Math.floor(index / 2);
-    return {
-      left: `${32 + column * 480}px`,
-      top: `${32 + row * 360}px`,
-    };
-  }
-
-  function submittedPositionValue(value, fallback) {
-    const text = String(value || "").trim();
-    return /^-?\d+(?:\.\d+)?(?:px|%)$/.test(text) ? text : fallback;
-  }
-
-  function createSubmittedLoosePiece(piece, info = {}) {
-    const pieceId = String(piece.pieceId || piece.argumentId || "").trim();
-    if (!pieceId) return null;
-    const node = document.createElement("div");
-    node.className = `argument-piece argument-node board-piece mp-submission-loose-piece ${info.graphNode === false ? "nongraph" : ""}`;
-    node.dataset.argumentId = pieceId;
-    node.dataset.submissionPieceId = pieceId;
-    node.style.left = submittedPositionValue(piece.left, "8%");
-    node.style.top = submittedPositionValue(piece.top, "70%");
-
-    const role = document.createElement("span");
-    role.className = "argument-node-role";
-    role.textContent = submittedRoleLabel(info.label || info.role || "Piece");
-    const value = document.createElement("strong");
-    value.textContent = info.value || pieceId;
-    node.append(role, value);
-    return node;
-  }
-
-  function submittedRoleLabel(value) {
-    return {
-      agent: "Agent",
-      patient: "Patient",
-      location: "Where",
-      time: "When",
-    }[value] || value || "Piece";
-  }
-
-  function submittedSlotState(slot, options = {}) {
-    if (!options.slotProgressById) return slot;
-    const progressSlot = options.slotProgressById.get(slot.slotId);
-    if (!progressSlot) {
-      return {
-        ...slot,
-        filled: false,
-        placedArgumentId: "",
-        placedRole: "",
-        placedValue: "",
-        graphNode: true,
-      };
-    }
-
-    const pieceInfo = options.pieceInfoById?.get(progressSlot.pieceId) || {};
-    return {
-      ...slot,
-      filled: true,
-      placedArgumentId: progressSlot.pieceId,
-      placedRole: pieceInfo.role || slot.placedRole || "",
-      placedValue: pieceInfo.value || slot.placedValue || progressSlot.pieceId,
-      graphNode: pieceInfo.graphNode !== false,
-      connectedPieceId: progressSlot.mode === "connected" || options.loosePieceIds?.has(progressSlot.pieceId)
-        ? progressSlot.pieceId
-        : "",
-    };
-  }
-
-  function createSubmittedPuzzleCluster(event, graph, edgeSpecs, options = {}) {
-    const cluster = document.createElement("div");
-    cluster.className = "event-graph-cluster mp-submission-board-cluster";
-    cluster.dataset.eventId = event.id || "";
-
-    const scene = sceneForSubmittedEvent(event);
-    const sceneArt = document.createElement("div");
-    sceneArt.className = "event-action-art";
-    const imageSrc = scene?.image_data_url || scene?.image_url || "";
-    if (imageSrc) {
-      const img = document.createElement("img");
-      img.alt = scene.title || event.sceneLabel || "Scene";
-      img.src = imageSrc;
-      img.addEventListener("load", () => {
-        const wrapper = graph.closest(".mp-submission-board-review");
-        if (wrapper) syncSubmittedPuzzleBoardStage(wrapper);
-        updateSubmittedPuzzleEdges(graph);
-      }, { once: true });
-      sceneArt.append(img);
-    } else {
-      const placeholder = document.createElement("span");
-      placeholder.textContent = event.sceneLabel || scene?.title || "Scene";
-      sceneArt.append(placeholder);
-    }
-
-    const actionNode = document.createElement("div");
-    actionNode.className = "argument-node action-node event-action-node";
-    actionNode.innerHTML = `
-      <span class="piece-number">${escapeHtml(event.sceneLabel || "Scene")} / Event ${Number(event.order || 0) + 1}</span>
-      <span class="argument-node-role">Action</span>
-      <strong>${escapeHtml(event.trigger || "Action")}</strong>
-    `;
-    actionNode.prepend(sceneArt);
-    cluster.append(actionNode);
-
-    sortedSubmissionSlots(event.slots || []).forEach((slot, index) => {
-      const slotState = submittedSlotState(slot, options);
-      const edgeId = submittedSlotEdgeId(event, slot, index);
-      edgeSpecs.push({
-        id: edgeId,
-        role: slotState.role || "",
-      });
-
-      const branch = document.createElement("div");
-      branch.className = `argument-branch ${slotState.role || "argument"}-branch`;
-
-      const edgeLabel = document.createElement("span");
-      edgeLabel.className = `argument-edge-label ${slotState.role || "argument"}-edge-label`;
-      edgeLabel.dataset.edgeId = edgeId;
-      edgeLabel.dataset.eventId = event.id || "";
-      edgeLabel.textContent = slotState.relation || slotState.label || slotState.role || "relates to";
-
-      const node = document.createElement("div");
-      node.className = slotState.filled && !slotState.connectedPieceId
-        ? `argument-node solution-argument-node ${slotState.role || "argument"}-node ${slotState.graphNode ? "" : "nongraph-filled"}`
-        : `argument-node argument-target-node ${slotState.role || "argument"}-node`;
-      node.dataset.submissionSlotId = edgeId;
-      node.dataset.argumentId = edgeId;
-      if (slotState.connectedPieceId) node.dataset.submissionConnectedPieceId = slotState.connectedPieceId;
-      if (slotState.placedArgumentId && !slotState.connectedPieceId) {
-        node.dataset.submissionPlacedPieceId = slotState.placedArgumentId;
-      }
-      node.append(createSubmittedPuzzleSlot(slotState));
-
-      branch.append(node);
-      cluster.append(branch);
-      graph.append(edgeLabel);
-    });
-
-    return cluster;
-  }
-
-  function createSubmittedPuzzleSlot(slot) {
-    if (slot.connectedPieceId) {
-      const dropzone = document.createElement("div");
-      dropzone.className = "dropzone argument-dropzone connected";
-      return dropzone;
-    }
-
-    if (!slot.filled) {
-      const dropzone = document.createElement("div");
-      dropzone.className = "dropzone argument-dropzone empty";
-      const empty = document.createElement("span");
-      empty.className = "mp-submission-empty-label";
-      empty.textContent = "Empty";
-      dropzone.append(empty);
-      return dropzone;
-    }
-
-    const fragment = document.createDocumentFragment();
-    const role = document.createElement("span");
-    role.className = "argument-node-role";
-    role.textContent = slot.placedRole || slot.role || "Piece";
-    const value = createPuzzlePieceValue(slot.placedValue || "Piece");
-    fragment.append(role, value);
-    return fragment;
-  }
-
-  function createPuzzlePieceValue(rawValue) {
-    const value = document.createElement("strong");
-    const text = String(rawValue || "").trim();
-    if (text === "Not specified") {
-      value.className = "not-specified-value";
-      value.setAttribute("aria-label", "Not specified");
-      value.title = "Not specified";
-      const icon = document.createElement("span");
-      icon.className = "not-specified-icon";
-      icon.setAttribute("aria-hidden", "true");
-      value.append(icon);
-    } else {
-      value.textContent = rawValue || "";
-    }
-    return value;
-  }
-
-  function createSubmittedPuzzleEdges(renderId, edgeSpecs) {
-    const svg = createSvgElement("svg", {
-      class: "argument-edges",
-      "aria-hidden": "true",
-    });
-
-    const defs = createSvgElement("defs");
-
-    const baseId = `submitted-arrow-${String(renderId || "proposal")
-      .replace(/[^a-zA-Z0-9_-]/g, "")}`;
-
-    const defaultColor = "#617189";
-
-    edgeSpecs.forEach((edge, index) => {
-      const colors = edge.colors || [];
-      const color = colors[0] || defaultColor;
-
-      const markerId = `${baseId}-${index}`;
-
-      appendSvgArrowMarker(defs, markerId, color);
-
-      const path = createSvgElement("path", {
-        class: `argument-edge-line ${edge.role}-edge-line`,
-        "data-edge-id": edge.id,
-        "data-edge-role": edge.role,
-        "marker-end": `url(#${markerId})`,
-        style: `stroke:${color};stroke-width:3px;fill:none;`,
-      });
-
-      svg.append(path);
-    });
-
-    svg.prepend(defs);
-    return svg;
-  }
-
-  function sortedSubmissionSlots(slots) {
-    const order = new Map(["agent", "location", "patient", "time"].map((role, index) => [role, index]));
-    return slots.slice().sort((left, right) => (
-      (order.get(left.role) ?? 99) - (order.get(right.role) ?? 99)
-    ));
-  }
-
-  function submittedSlotEdgeId(event, slot, index) {
-    return `${event.id || "event"}:${slot.slotId || slot.role || "slot"}:${index}`;
-  }
-
-  function sceneForSubmittedEvent(event) {
-    if (!event) return null;
-
-    const puzzle = state.game?.puzzleData;
-    const scenes = puzzle?.scenes || [];
-
-    const sceneNumber = Number(
-      String(event.sceneLabel || "").match(/\d+/)?.[0]
-    );
-
-    if (!Number.isInteger(sceneNumber) || sceneNumber < 1) return null;
-
-    const sceneIndex = sceneNumber - 1;
-
-    return scenes.find(scene =>
-      Number(scene.order) === sceneIndex
-    ) || scenes[sceneIndex] || null;
-  }
-
-  function updateSubmittedPuzzleEdges(graph) {
-    const svg = graph.querySelector(".argument-edges");
-    if (!svg) return;
-
-    const graphRect = graph.getBoundingClientRect();
-    const zoom = submissionGraphZoom(graph);
-    const bounds = submittedPuzzleContentBounds(
-      graph,
-      Math.max(graph.scrollWidth, graph.offsetWidth, graphRect.width / zoom),
-      Math.max(graph.scrollHeight, graph.offsetHeight, graphRect.height / zoom),
-    );
-    const width = Math.ceil(bounds.width);
-    const height = Math.ceil(bounds.height);
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    svg.style.width = `${width}px`;
-    svg.style.height = `${height}px`;
-
-    graph.querySelectorAll(".event-graph-cluster .argument-branch > .argument-node[data-submission-slot-id]").forEach((target) => {
-      const cluster = target.closest(".event-graph-cluster");
-      const action = cluster?.querySelector(".action-node");
-      const edgeId = target.dataset.submissionSlotId;
-      const path = svg.querySelector(`[data-edge-id="${cssEscape(edgeId)}"]`);
-      const label = graph.querySelector(`.argument-edge-label[data-edge-id="${cssEscape(edgeId)}"]`);
-      if (!action || !path || !label) return;
-
-      const role = path.getAttribute("data-edge-role") || "";
-      const sourceRect = relativeSubmissionRect(action, graphRect, zoom);
-      const connectedPiece = submittedConnectedPieceForTarget(graph, target);
-      const targetRect = connectedPiece
-        ? submissionConnectedPieceAnchorRect(graph, target, connectedPiece, graphRect, zoom)
-        : relativeSubmissionRect(target.querySelector(".argument-piece") || target, graphRect, zoom);
-      const sourceCenter = submissionRectCenter(sourceRect);
-      const targetCenter = submissionRectCenter(targetRect);
-      const start = submissionRectAnchor(sourceRect, targetCenter, 8);
-      const end = submissionRectAnchor(targetRect, sourceCenter, 8);
-      const curve = submissionEdgeCurve(start, end, role);
-      const labelPoint = graph.classList.contains("mp-all-submissions-puzzle-graph")
-        ? submissionMidpoint(sourceCenter, targetCenter)
-        : submissionPointOnCubic(start, curve.controlOne, curve.controlTwo, end, 0.5);
-
-      path.setAttribute(
-        "d",
-        `M ${start.x} ${start.y} C ${curve.controlOne.x} ${curve.controlOne.y}, ${curve.controlTwo.x} ${curve.controlTwo.y}, ${end.x} ${end.y}`,
-      );
-      label.style.left = `${labelPoint.x}px`;
-      label.style.top = `${labelPoint.y}px`;
-    });
-  }
-
-  function submissionGraphZoom(graph) {
-    return Number(graph.dataset.submissionBoardZoom || graph.style.getPropertyValue("--submission-board-zoom")) || 1;
-  }
-
-  function relativeSubmissionRect(element, parentRect, zoom = 1) {
-    const rect = element.getBoundingClientRect();
-    return {
-      left: (rect.left - parentRect.left) / zoom,
-      top: (rect.top - parentRect.top) / zoom,
-      width: rect.width / zoom,
-      height: rect.height / zoom,
-    };
-  }
-
-  function submittedConnectedPieceForTarget(graph, target) {
-    const pieceId = target.dataset.submissionConnectedPieceId || "";
-    if (!pieceId) return null;
-    return graph.querySelector(`.mp-submission-loose-piece[data-submission-piece-id="${cssEscape(pieceId)}"]`)
-      || graph.querySelector(`[data-submission-placed-piece-id="${cssEscape(pieceId)}"]`);
-  }
-
-  function submissionConnectedPieceAnchorRect(graph, target, piece, graphRect, zoom) {
-    const pieceRect = relativeSubmissionRect(piece, graphRect, zoom);
-    const connectedTargets = submittedConnectedTargetsForPiece(graph, target.dataset.submissionConnectedPieceId || "");
-    const index = Math.max(0, connectedTargets.indexOf(target));
-    const point = submissionConnectionAnchorPoint(pieceRect, index, connectedTargets.length);
-    return {
-      left: point.x - 4,
-      top: point.y - 4,
-      width: 8,
-      height: 8,
-    };
-  }
-
-  function submittedConnectedTargetsForPiece(graph, pieceId) {
-    if (!pieceId) return [];
-    return Array.from(graph.querySelectorAll(`[data-submission-connected-piece-id="${cssEscape(pieceId)}"]`));
-  }
-
-
-
-
-
-
-
-  function graphEdgesFromChange(change) {
-    if (!change) return [];
-    if (change.action === "batch") return (change.changes || []).flatMap(graphEdgesFromChange);
-    if (["add", "update"].includes(change.action) && change.edge) return [change.edge];
-    if (change.action === "remove") {
-      const edge = state.game.sharedEdges.find((candidate) => candidate.id === change.edgeId);
-      return edge ? [edge] : [];
-    }
-    return [];
-  }
-function graphEdgesFromPuzzleSubmission(proposal) {
-  const puzzle = proposal.metadata?.puzzle;
-  const progress = submittedPuzzleProgress(proposal);
-  if (!puzzle?.events?.length || !progress) return [];
-
-  const pieceInfoById = submittedPieceInfoById(puzzle, progress);
-  const slotProgressById = new Map(progress.slots.map(slot => [slot.slotId, slot]));
-  const loosePieceIds = new Set(progress.loosePieces.map(piece => piece.pieceId));
-  const edges = [];
-
-  puzzle.events.forEach(event => {
-    const actionId = String(event.trigger || event.id || "").trim();
-
-    sortedSubmissionSlots(event.slots || []).forEach(slot => {
-      const progressSlot = slotProgressById.get(slot.slotId);
-      if (!progressSlot) return;
-
-      const slotState = submittedSlotState(slot, {pieceInfoById, slotProgressById, loosePieceIds});
-      const pieceId = String(slotState.connectedPieceId || slotState.placedArgumentId || "").trim();
-      const pieceInfo = pieceInfoById.get(pieceId) || {};
-      const pieceNodeId = String(pieceInfo.value || slotState.placedValue || pieceId).trim();
-
-      if (!slotState.filled || !pieceId || !pieceNodeId) return;
-
-      const role = String(slotState.role || slotState.placedRole || pieceInfo.role || "").trim().toLowerCase();
-      const label = String(slotState.relation || slotState.label || role || "relates to").trim();
-
-      edges.push({
-        id: `${proposal.id}-${progressSlot.slotId}`,
-        source: event.trigger || event.id,
-        target: pieceNodeId,
-        eventId: event.id,
-        sourceEventId: event.id,
-        label: slotState.relation || slotState.label || slotState.role || "relates to"
-      });
-    });
-  });
-
-  return edges;
-}
-
-
-
-  function scoreStatusClass(status) {
-    if (!status) return "";
-    return status === "correct" ? "correct" : "incorrect";
-  }
-
-  function scoreStatusLabel(status) {
-    return {
-      correct: "Correct",
-      reversed: "Incorrect direction",
-      wrongly_labeled: "Incorrect label",
-      incorrect: "Incorrect",
-      missing: "Missing",
-    }[status] || "";
-  }
-
-  function graphScoreForPhase() {
-    const phase = state.game?.phase;
-    if (phase === "final_results") {
-      return state.game.finalResults?.finalGraphAccuracy || state.game.scoring?.final || null;
-    }
-    if (["scoring_discussion", "corrections"].includes(phase)) {
-      return state.game.scoring?.phase2 || null;
-    }
-    return null;
-  }
-
-  function scoreStatusByEdgeId(score) {
-    const statuses = new Map();
-    (score?.edgeAnalyses || []).forEach((analysis) => {
-      if (!analysis.edge?.id) return;
-      statuses.set(analysis.edge.id, analysis.status || "incorrect");
-    });
-    (score?.missingEdges || []).forEach((item, index) => {
-      const id = missingDiscussionEdgeId(item.edge, index);
-      statuses.set(id, "missing");
-    });
-    return statuses;
-  }
-
-  function missingDiscussionEdgeId(edge, index = 0) {
-    return `missing:${edge?.id || `${edge?.source || "source"}:${edge?.label || "edge"}:${edge?.target || "target"}:${index}`}`;
-  }
-
-  function discussionRenderEdges(sharedEdges, score) {
-    const edges = [...sharedEdges];
-    (score?.missingEdges || []).forEach((item, index) => {
-      if (!item.edge?.source || !item.edge?.target) return;
-      edges.push({
-        ...item.edge,
-        id: missingDiscussionEdgeId(item.edge, index),
-        discussionMissing: true,
-      });
-    });
-    return edges;
-  }
-
-  function wrappedLabel(value, maxChars = 18, maxLines = 2) {
-    const words = String(value || "").trim().split(/\s+/).filter(Boolean);
-    const lines = [];
-    words.forEach((word) => {
-      const current = lines[lines.length - 1] || "";
-      if (!current) {
-        lines.push(word);
-      } else if (`${current} ${word}`.length <= maxChars) {
-        lines[lines.length - 1] = `${current} ${word}`;
-      } else {
-        lines.push(word);
-      }
-    });
-    if (!lines.length) lines.push("");
-    const clipped = lines.slice(0, maxLines);
-    if (lines.length > maxLines) clipped[maxLines - 1] = `${clipped[maxLines - 1].replace(/\.+$/, "")}...`;
-    return clipped;
-  }
-
-  function appendSvgLabel(group, label, x, y, options = {}) {
-    const text = createSvgElement("text", {
-      x,
-      y,
-      class: options.className || "",
-      "text-anchor": options.anchor || "middle",
-    });
-    wrappedLabel(label, options.maxChars || 18, options.maxLines || 2).forEach((line, index) => {
-      const tspan = createSvgElement("tspan", {
-        x,
-        dy: index ? "1.15em" : "0",
-      });
-      tspan.textContent = line;
-      text.append(tspan);
-    });
-    group.append(text);
-  }
-
-  function createProposalGraphPreview(proposal) {
-    const edges = graphEdgesFromChange(proposal.change);
-    const wrapper = document.createElement("div");
-    wrapper.className = "mp-proposal-graph-preview";
-    if (!edges.length) {
-      wrapper.textContent = "No graph edges were submitted.";
-      return wrapper;
-    }
-
-    const sourceIds = [...new Set(edges.map((edge) => edge.source))];
-    const targetIds = [...new Set(edges.map((edge) => edge.target))];
-    const rowCount = Math.max(sourceIds.length, targetIds.length, edges.length, 2);
-    const height = Math.min(680, Math.max(220, rowCount * 74 + 48));
-    const svg = createSvgElement("svg", {
-      viewBox: `0 0 680 ${height}`,
-      role: "img",
-      "aria-label": `${edges.length} edge graph proposal`,
-    });
-
-    const defs = createSvgElement("defs");
-    const markerId = `proposal-arrow-${String(proposal.id || "graph").replace(/[^a-zA-Z0-9_-]/g, "")}`;
-    const marker = createSvgElement("marker", {
-      id: markerId,
-      viewBox: "0 0 10 10",
-      refX: "8",
-      refY: "5",
-      markerWidth: "6",
-      markerHeight: "6",
-      orient: "auto-start-reverse",
-    });
-    marker.append(createSvgElement("path", { d: "M 0 0 L 10 5 L 0 10 z" }));
-    defs.append(marker);
-    svg.append(defs);
-
-    const sourcePoints = graphNodePoints(sourceIds, 118, height);
-    const targetPoints = graphNodePoints(targetIds, 562, height);
-    edges.forEach((edge) => {
-      const source = sourcePoints.get(edge.source);
-      const target = targetPoints.get(edge.target);
-      if (!source || !target) return;
-      const midY = (source.y + target.y) / 2;
-      const path = createSvgElement("path", {
-        class: "mp-proposal-graph-edge",
-        d: `M ${source.x + 72} ${source.y} C 300 ${source.y}, 380 ${target.y}, ${target.x - 72} ${target.y}`,
-        "marker-end": `url(#${markerId})`,
-      });
-      svg.append(path);
-
-      const labelGroup = createSvgElement("g", { class: "mp-proposal-graph-label" });
-      labelGroup.append(createSvgElement("rect", { x: 286, y: midY - 19, width: 108, height: 30, rx: 6 }));
-      appendSvgLabel(labelGroup, edge.label, 340, midY - 2, { maxChars: 16, maxLines: 1 });
-      svg.append(labelGroup);
-    });
-
-    sourceIds.forEach((nodeId) => appendProposalGraphNode(svg, sourcePoints.get(nodeId), nodeLabel(nodeId), "source"));
-    targetIds.forEach((nodeId) => appendProposalGraphNode(svg, targetPoints.get(nodeId), nodeLabel(nodeId), "target"));
-
-    wrapper.append(svg);
-    return wrapper;
-  }
-
-  function graphNodePoints(ids, x, height) {
-    const points = new Map();
-    const gap = height / (ids.length + 1);
-    ids.forEach((id, index) => {
-      points.set(id, { x, y: gap * (index + 1) });
-    });
-    return points;
-  }
-
-  function appendProposalGraphNode(svg, point, label, kind) {
-    if (!point) return;
-    const group = createSvgElement("g", {
-      class: `mp-proposal-graph-node ${kind}`,
-      transform: `translate(${point.x - 74} ${point.y - 26})`,
-    });
-    group.append(createSvgElement("rect", { width: 148, height: 52, rx: 8 }));
-    appendSvgLabel(group, label, 74, 19, { maxChars: 18, maxLines: 2 });
-    svg.append(group);
-  }
-
-
-
-
-
-  function syncLayoutAfterChatDockChange() {
-    requestAnimationFrame(() => {
-      if (els.graph?.classList.contains("mp-puzzle-shared-graph")) applySharedGraphZoom();
-      if ((usesPrivatePuzzleBoard() || usesCollaborativePuzzleBoard()) && typeof window.syncPuzzleBoardLayout === "function") {
-        window.syncPuzzleBoardLayout();
-      }
-    });
-  }
-
-  function renderGraph() {
-    const nodes = state.game.nodes || [];
-    const score = graphScoreForPhase();
-    const edges = discussionRenderEdges(state.game.sharedEdges || [], score);
-    if (!nodes.length) {
-      els.graph.innerHTML = "<p>No visible graph nodes.</p>";
-      els.graph.classList.remove("mp-puzzle-shared-graph", "puzzle-board-viewport");
-      setSharedGraphZoomControlsVisible(false);
-      return;
-    }
-
-    const statusByEdgeId = scoreStatusByEdgeId(score);
-    const focusEventId = state.game.phase === "scoring_discussion" ? discussionFocusEventId(score) : "";
-    const focusedDiscussionItem = focusEventId ? discussionItemForEvent(focusEventId, score) : null;
-    if (usesCollaborativePuzzleBoard()) {
-      els.graph.classList.add("mp-puzzle-shared-graph", "puzzle-board-viewport");
-      ensureSharedPuzzleBoardShell();
-      setSharedGraphZoomControlsVisible(true);
-      return;
-    }
-    if (usesPuzzleBoardSharedGraph()) {
-      renderPuzzleStyleSharedGraph(nodes, edges, statusByEdgeId, focusEventId, focusedDiscussionItem);
-      return;
-    }
-
-    els.graph.classList.remove("mp-puzzle-shared-graph", "puzzle-board-viewport");
-    setSharedGraphZoomControlsVisible(false);
-
-    // Cluster nodes by event (ids look like "event-3:agent"); each cluster
-    // shows the action node with its argument nodes in a row beneath it, and
-    // clusters flow left-to-right in a grid. No more overlapping ellipse.
-    const NODE_W = 150;
-    const NODE_H = 74;
-    const GAP = 16;
-    const CELL_PAD_X = 48;
-    const CELL_PAD_Y = 56;
-
-    const clusterKey = (id) => (id.includes(":") ? id.split(":")[0] : id);
-    const clusters = new Map();
-    nodes.forEach((node) => {
-      const key = clusterKey(node.id);
-      if (!clusters.has(key)) clusters.set(key, []);
-      clusters.get(key).push(node);
-    });
-    const clusterList = [...clusters.values()].map((members) => ({
-      head: members.find((node) => node.type === "action") || members[0],
-      args: members.filter((node) => node !== (members.find((candidate) => candidate.type === "action") || members[0])),
-    }));
-
-    const maxArgs = Math.max(1, ...clusterList.map((cluster) => cluster.args.length));
-    const clusterW = Math.max(NODE_W, maxArgs * NODE_W + (maxArgs - 1) * GAP);
-    const clusterH = NODE_H + 46 + NODE_H;
-    const cellW = clusterW + CELL_PAD_X;
-    const cellH = clusterH + CELL_PAD_Y;
-    const availableWidth = Math.max(els.graph.clientWidth || 0, 760);
-    const perRow = Math.max(1, Math.floor((availableWidth - GAP) / cellW));
-    const rows = Math.ceil(clusterList.length / perRow);
-    const canvasWidth = perRow * cellW + GAP;
-    const canvasHeight = rows * cellH + GAP;
-
-    const positions = new Map();
-    clusterList.forEach((cluster, index) => {
-      const col = index % perRow;
-      const row = Math.floor(index / perRow);
-      const originX = GAP + col * cellW + CELL_PAD_X / 2;
-      const originY = GAP + row * cellH + CELL_PAD_Y / 2;
-      positions.set(cluster.head.id, {
-        left: originX + clusterW / 2,
-        top: originY + NODE_H / 2,
-      });
-      const argsRowW = cluster.args.length * NODE_W + (cluster.args.length - 1) * GAP;
-      cluster.args.forEach((node, argIndex) => {
-        positions.set(node.id, {
-          left: originX + (clusterW - argsRowW) / 2 + NODE_W / 2 + argIndex * (NODE_W + GAP),
-          top: originY + NODE_H + 46 + NODE_H / 2,
-        });
-      });
-    });
-
-    // Foreground the events the player can act on right now.
-    const actionableNodeIds = new Set();
-    myExecutableEdges().forEach((edge) => {
-      actionableNodeIds.add(edge.source);
-      actionableNodeIds.add(edge.target);
-    });
-    const actionableClusters = new Set([...actionableNodeIds].map(clusterKey));
-    const dimOthers = actionableClusters.size > 0 || Boolean(focusEventId);
-
-    els.graph.innerHTML = `
-      <div class="mp-graph-canvas ${focusEventId ? "discussion-focus-active" : ""}" data-focus-event-id="${escapeHtml(focusEventId)}" style="width:${canvasWidth}px;height:${canvasHeight}px;min-width:${canvasWidth}px;min-height:${canvasHeight}px">
-        <svg class="mp-edge-svg" aria-hidden="true"></svg>
-        ${nodes.map((node) => {
-          const position = positions.get(node.id);
-          const owned = node.ownerIds?.includes(state.user.id);
-          const actionable = actionableNodeIds.has(node.id);
-          const focused = focusEventId && clusterKey(node.id) === focusEventId;
-          const inActionableCluster = actionableClusters.has(clusterKey(node.id));
-          const dimmed = dimOthers && !inActionableCluster && !focused;
-          return `
-            <div class="mp-node ${owned ? "owned" : ""} ${node.id === state.selectedNodeId ? "selected" : ""} ${actionable ? "actionable" : ""} ${focused ? "discussion-focused" : ""} ${dimmed ? "dimmed" : ""}" data-node-id="${escapeHtml(node.id)}" style="left:${position.left}px;top:${position.top}px">
-              <strong>${escapeHtml(node.label)}</strong>
-              <small>${escapeHtml((node.ownerNames || []).join(", ") || node.type)}</small>
-            </div>
-          `;
-        }).join("")}
-      </div>
-    `;
-
-    requestAnimationFrame(() => {
-      drawGraphEdges(edges, statusByEdgeId, focusedDiscussionItem);
-      scrollDiscussionFocusIntoView(focusEventId);
-    });
-  }
-
-  function renderPuzzleStyleSharedGraph(nodes, edges, statusByEdgeId, focusEventId, focusedDiscussionItem) {
-    els.graph.classList.add("mp-puzzle-shared-graph", "puzzle-board-viewport");
-    setSharedGraphZoomControlsVisible(true);
-
-    const nodesById = new Map(nodes.map((node) => [node.id, node]));
-    const representedNodeIds = new Set();
-    const puzzleEvents = (state.game.puzzleData?.events || [])
-      .slice()
-      .sort((a, b) => (
-        (Number(a.order ?? 0) - Number(b.order ?? 0))
-        || String(a.id || "").localeCompare(String(b.id || ""))
-      ));
-    const clusters = puzzleEvents
-      .map((event, index) => {
-        const eventId = event.id || `event-${index + 1}`;
-        const action = nodesById.get(`${eventId}:action`);
-        const argsByRole = new Map(
-          ["agent", "location", "patient", "time"]
-            .map((role) => [role, nodesById.get(`${eventId}:${role}`)])
-            .filter((entry) => Boolean(entry[1])),
-        );
-        const args = [...argsByRole.values()];
-        if (!action && !args.length) return null;
-        if (action) representedNodeIds.add(action.id);
-        args.forEach((node) => representedNodeIds.add(node.id));
-        return { event, eventId, action, argsByRole };
-      })
-      .filter(Boolean);
-    const looseNodes = nodes.filter((node) => !representedNodeIds.has(node.id));
-
-    const canvasWidth = SHARED_PUZZLE_BOARD_SIDE;
-    const eventGridHeight = 56 + clusters.length * 330 + Math.max(0, clusters.length - 1) * 28;
-    const looseRows = looseNodes.length ? Math.ceil(looseNodes.length / 4) : 0;
-    const looseHeight = looseNodes.length ? 56 + looseRows * 108 + Math.max(0, looseRows - 1) * 14 : 0;
-    const canvasHeight = Math.max(SHARED_PUZZLE_BOARD_SIDE, eventGridHeight + looseHeight);
-
-    const actionableNodeIds = new Set();
-    myExecutableEdges().forEach((edge) => {
-      actionableNodeIds.add(edge.source);
-      actionableNodeIds.add(edge.target);
-    });
-    const actionableClusters = new Set([...actionableNodeIds].map(discussionEventIdForNode));
-    const dimOthers = actionableClusters.size > 0 || Boolean(focusEventId);
-    const board = ensureSharedPuzzleBoardShell();
-    board.className = `puzzle-board argument-graph story-argument-graph mp-graph-canvas mp-puzzle-graph-canvas ${focusEventId ? "discussion-focus-active" : ""}`;
-    board.dataset.focusEventId = focusEventId;
-    board.dataset.baseWidth = String(canvasWidth);
-    board.dataset.baseHeight = String(canvasHeight);
-    board.style.setProperty("--board-width", `${canvasWidth}px`);
-    board.style.setProperty("--board-height", `${canvasHeight}px`);
-    board.style.setProperty("--board-zoom", String(sharedGraphZoom()));
-    board.style.setProperty("--shared-graph-zoom", String(sharedGraphZoom()));
-    board.style.width = `${canvasWidth}px`;
-    board.style.minWidth = `${canvasWidth}px`;
-    board.style.height = `${canvasHeight}px`;
-    board.style.minHeight = `${canvasHeight}px`;
-
-    board.innerHTML = `
-      <svg class="mp-edge-svg" aria-hidden="true"></svg>
-      <div class="story-event-grid mp-shared-puzzle-event-grid">
-        ${clusters.map((cluster) => sharedPuzzleClusterMarkup(cluster, actionableNodeIds, actionableClusters, dimOthers, focusEventId)).join("")}
-      </div>
-      ${looseNodes.length ? `
-        <div class="mp-shared-puzzle-loose-node-list">
-          ${looseNodes.map((node) => sharedPuzzleNodeMarkup(node, { role: node.type || "concept", event: null }, actionableNodeIds, actionableClusters, dimOthers, focusEventId)).join("")}
-        </div>
-      ` : ""}
-    `;
-
-    requestAnimationFrame(() => {
-      applySharedGraphZoom();
-      drawGraphEdges(edges, statusByEdgeId, focusedDiscussionItem);
-      scrollDiscussionFocusIntoView(focusEventId);
-    });
-  }
-
-  function ensureSharedPuzzleBoardShell() {
-    let board = els.graph.querySelector("#mpSharedPuzzleBoard");
-    if (board) {
-      els.sharedPuzzleBoard = board;
-      els.sharedPuzzleBoardStage = board.closest("#mpSharedPuzzleBoardStage");
-      return board;
-    }
-    els.graph.innerHTML = `
-      <div id="mpSharedPuzzleBoardStage" class="puzzle-board-stage mp-shared-graph-stage">
-        <div id="mpSharedPuzzleBoard" class="puzzle-board" aria-live="polite"></div>
-      </div>
-    `;
-    els.sharedPuzzleBoard = els.graph.querySelector("#mpSharedPuzzleBoard");
-    els.sharedPuzzleBoardStage = els.graph.querySelector("#mpSharedPuzzleBoardStage");
-    return els.sharedPuzzleBoard;
-  }
-
-  function sharedPuzzleClusterMarkup(cluster, actionableNodeIds, actionableClusters, dimOthers, focusEventId) {
-    const action = cluster.action
-      ? sharedPuzzleNodeMarkup(cluster.action, { role: "action", event: cluster.event }, actionableNodeIds, actionableClusters, dimOthers, focusEventId)
-      : "";
-    const branches = ["agent", "location", "patient", "time"].map((role) => {
-      const node = cluster.argsByRole.get(role);
-      if (!node) return "";
-      return `
-        <div class="argument-branch ${role}-branch">
-          ${sharedPuzzleNodeMarkup(node, { role, event: cluster.event }, actionableNodeIds, actionableClusters, dimOthers, focusEventId)}
-        </div>
-      `;
-    }).join("");
-    return `
-      <div class="event-graph-cluster mp-shared-puzzle-cluster" data-event-id="${escapeHtml(cluster.eventId || "")}">
-        ${action}
-        ${branches}
-      </div>
-    `;
-  }
-
-  function sharedGraphZoom() {
-    if (usesCollaborativePuzzleBoard() && typeof window.getPuzzleBoardZoom === "function") {
-      return clampNumber(
-        Number(window.getPuzzleBoardZoom()) || 1,
-        sharedGraphMinZoom(),
-        SHARED_GRAPH_ZOOM_MAX,
-      );
-    }
-    return clampNumber(
-      Number(state.sharedGraphZoom || 1) || 1,
-      sharedGraphMinZoom(),
-      SHARED_GRAPH_ZOOM_MAX,
-    );
-  }
-
-  function setSharedGraphZoom(value, options = {}) {
-    if (usesCollaborativePuzzleBoard() && typeof window.setPuzzleBoardZoom === "function") {
-      const nextZoom = clampNumber(
-        Number(value) || 1,
-        sharedGraphMinZoom(),
-        SHARED_GRAPH_ZOOM_MAX,
-      );
-      window.setPuzzleBoardZoom(nextZoom, options);
-      state.sharedGraphZoom = typeof window.getPuzzleBoardZoom === "function"
-        ? window.getPuzzleBoardZoom()
-        : nextZoom;
-      refreshSharedGraphZoomControls();
-      return;
-    }
-    const focalPoint = sharedGraphFocalPoint(sharedGraphZoom(), options);
-    state.sharedGraphZoom = Math.round(clampNumber(
-      Number(value) || 1,
-      sharedGraphMinZoom(),
-      SHARED_GRAPH_ZOOM_MAX,
-    ) * 10000) / 10000;
-    applySharedGraphZoom(focalPoint);
-  }
-
-  function applySharedGraphZoom(focalPoint = null) {
-    if (usesCollaborativePuzzleBoard() && typeof window.syncPuzzleBoardLayout === "function") {
-      window.syncPuzzleBoardLayout();
-      state.sharedGraphZoom = typeof window.getPuzzleBoardZoom === "function"
-        ? window.getPuzzleBoardZoom()
-        : state.sharedGraphZoom;
-      refreshSharedGraphZoomControls();
-      return;
-    }
-    const canvas = els.graph?.querySelector(".mp-puzzle-graph-canvas");
-    if (!canvas) {
-      setSharedGraphZoomControlsVisible(false);
-      return;
-    }
-    if (state.sharedGraphZoom < sharedGraphMinZoom()) state.sharedGraphZoom = sharedGraphMinZoom();
-    const zoom = sharedGraphZoom();
-    canvas.style.setProperty("--shared-graph-zoom", String(zoom));
-    canvas.style.setProperty("--board-zoom", String(zoom));
-    canvas.dataset.sharedGraphZoom = String(zoom);
-    syncSharedGraphStage();
-    refreshSharedGraphZoomControls();
-    if (focalPoint) restoreSharedGraphFocalPoint(zoom, focalPoint);
-    redrawSharedGraphEdges();
-    requestAnimationFrame(() => {
-      syncSharedGraphStage();
-      refreshSharedGraphZoomControls();
-      if (focalPoint) restoreSharedGraphFocalPoint(zoom, focalPoint);
-      redrawSharedGraphEdges();
-    });
-  }
-
-  function sharedGraphMinZoom() {
-    if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return SHARED_GRAPH_ZOOM_FLOOR;
-    const width = els.graph.clientWidth;
-    const height = els.graph.clientHeight;
-    if (!width || !height) return SHARED_GRAPH_ZOOM_FLOOR;
-    return clampNumber(Math.min(width / SHARED_PUZZLE_BOARD_SIDE, height / SHARED_PUZZLE_BOARD_SIDE), SHARED_GRAPH_ZOOM_FLOOR, 1);
-  }
-
-  function refreshSharedGraphZoomControls() {
-    const zoom = sharedGraphZoom();
-    const minZoom = sharedGraphMinZoom();
-    const zoomPercent = Math.round(zoom * 100);
-    if (els.sharedGraphZoomSlider) {
-      els.sharedGraphZoomSlider.min = String(Math.floor(minZoom * 10000) / 100);
-      els.sharedGraphZoomSlider.max = String(Math.round(SHARED_GRAPH_ZOOM_MAX * 100));
-      els.sharedGraphZoomSlider.step = "any";
-      els.sharedGraphZoomSlider.value = String(Math.round(zoom * 10000) / 100);
-    }
-    if (els.sharedGraphZoomValue) els.sharedGraphZoomValue.textContent = `${zoomPercent}%`;
-    if (els.sharedGraphZoomOutButton) els.sharedGraphZoomOutButton.disabled = zoom <= minZoom + 0.001;
-    if (els.sharedGraphZoomInButton) els.sharedGraphZoomInButton.disabled = zoom >= SHARED_GRAPH_ZOOM_MAX - 0.001;
-    if (els.sharedGraphResetZoomButton) els.sharedGraphResetZoomButton.disabled = Math.abs(zoom - 1) <= 0.001;
-  }
-
-  function setSharedGraphZoomControlsVisible(visible) {
-    if (!els.sharedGraphZoomControls) return;
-    els.sharedGraphZoomControls.hidden = !visible;
-    if (visible) refreshSharedGraphZoomControls();
-  }
-
-  function syncSharedGraphStage() {
-    const stage = els.graph?.querySelector(".mp-shared-graph-stage");
-    const canvas = els.graph?.querySelector(".mp-puzzle-graph-canvas");
-    if (!stage || !canvas) return;
-    const zoom = sharedGraphZoom();
-    const baseWidth = Number(canvas.dataset.baseWidth) || SHARED_PUZZLE_BOARD_SIDE;
-    const baseHeight = Number(canvas.dataset.baseHeight) || SHARED_PUZZLE_BOARD_SIDE;
-    const width = Math.ceil(Math.max(baseWidth, els.graph.clientWidth / zoom, canvas.scrollWidth, canvas.offsetWidth));
-    const height = Math.ceil(Math.max(baseHeight, els.graph.clientHeight / zoom, canvas.scrollHeight, canvas.offsetHeight));
-    canvas.style.setProperty("--board-width", `${width}px`);
-    canvas.style.setProperty("--board-height", `${height}px`);
-    canvas.style.width = `${width}px`;
-    canvas.style.minWidth = `${width}px`;
-    canvas.style.height = `${height}px`;
-    canvas.style.minHeight = `${height}px`;
-    stage.style.width = `${Math.ceil(width * zoom)}px`;
-    stage.style.height = `${Math.ceil(height * zoom)}px`;
-  }
-
-  function sharedGraphFocalPoint(zoom, options = {}) {
-    if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return null;
-    const rect = els.graph.getBoundingClientRect();
-    const hasClientPoint = Number.isFinite(options.clientX)
-      && Number.isFinite(options.clientY)
-      && pointInDomRect(options.clientX, options.clientY, rect);
-    const offsetX = hasClientPoint ? options.clientX - rect.left : els.graph.clientWidth / 2;
-    const offsetY = hasClientPoint ? options.clientY - rect.top : els.graph.clientHeight / 2;
-    return {
-      boardX: (els.graph.scrollLeft + offsetX) / zoom,
-      boardY: (els.graph.scrollTop + offsetY) / zoom,
-      offsetX,
-      offsetY,
-    };
-  }
-
-  function restoreSharedGraphFocalPoint(zoom, focalPoint) {
-    if (!els.graph || !focalPoint) return;
-    els.graph.scrollLeft = Math.max(0, (focalPoint.boardX * zoom) - focalPoint.offsetX);
-    els.graph.scrollTop = Math.max(0, (focalPoint.boardY * zoom) - focalPoint.offsetY);
-  }
-
-  function startSharedGraphPan(event) {
-    if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return;
-    if (event.button !== undefined && event.button !== 0) return;
-    if (!isSharedGraphPanStartTarget(event.target)) return;
-
-    event.preventDefault();
-    els.graph.setPointerCapture?.(event.pointerId);
-    activeSharedGraphPan = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startScrollLeft: els.graph.scrollLeft,
-      startScrollTop: els.graph.scrollTop,
-      moved: false,
-    };
-
-    document.body.classList.add("board-panning");
-    els.graph.classList.add("panning");
-    els.graph.addEventListener("pointermove", moveSharedGraphPan);
-    els.graph.addEventListener("pointerup", finishSharedGraphPan, { once: true });
-    els.graph.addEventListener("pointercancel", cancelSharedGraphPan, { once: true });
-  }
-
-  function moveSharedGraphPan(event) {
-    const pan = activeSharedGraphPan;
-    if (!pan || event.pointerId !== pan.pointerId) return;
-    const deltaX = event.clientX - pan.startX;
-    const deltaY = event.clientY - pan.startY;
-    if (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2) pan.moved = true;
-    els.graph.scrollLeft = pan.startScrollLeft - deltaX;
-    els.graph.scrollTop = pan.startScrollTop - deltaY;
-  }
-
-  function finishSharedGraphPan(event) {
-    if (!activeSharedGraphPan || event.pointerId !== activeSharedGraphPan.pointerId) return;
-    cleanupSharedGraphPan(event.pointerId);
-  }
-
-  function cancelSharedGraphPan(event) {
-    if (!activeSharedGraphPan || event.pointerId !== activeSharedGraphPan.pointerId) return;
-    cleanupSharedGraphPan(event.pointerId);
-  }
-
-  function cleanupSharedGraphPan(pointerId) {
-    const pan = activeSharedGraphPan;
-    if (!pan || !els.graph) return;
-    els.graph.removeEventListener("pointermove", moveSharedGraphPan);
-    els.graph.removeEventListener("pointerup", finishSharedGraphPan);
-    els.graph.removeEventListener("pointercancel", cancelSharedGraphPan);
-    try {
-      els.graph.releasePointerCapture?.(pointerId);
-    } catch {
-      // Pointer capture can already be released by browser cancellation.
-    }
-    if (pan.moved) {
-      els.graph.dataset.suppressClick = "true";
-      window.setTimeout(() => {
-        if (els.graph?.dataset.suppressClick === "true") delete els.graph.dataset.suppressClick;
-      }, 100);
-    }
-    els.graph.classList.remove("panning");
-    document.body.classList.remove("board-panning");
-    activeSharedGraphPan = null;
-  }
-
-  function suppressSharedGraphPanClick(event) {
-    if (!els.graph || els.graph.dataset.suppressClick !== "true") return;
-    delete els.graph.dataset.suppressClick;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
-  function isSharedGraphPanStartTarget(target) {
-    if (!(target instanceof Element) || !els.graph?.contains(target)) return false;
-    return !target.closest([
-      "a",
-      "button",
-      "input",
-      "select",
-      "textarea",
-      ".disconnect-connection-button",
-      ".puzzle-event-card",
-      ".argument-piece",
-      ".argument-node",
-      ".dropzone",
-      ".argument-edge-label",
-      ".argument-edge-line",
-    ].join(", "));
-  }
-
-  function sharedPuzzleNodeMarkup(node, context, actionableNodeIds, actionableClusters, dimOthers, focusEventId) {
-    if (!node) return "";
-    const owned = node.ownerIds?.includes(state.user.id);
-    const actionable = actionableNodeIds.has(node.id);
-    const eventId = discussionEventIdForNode(node.id);
-    const focused = focusEventId && eventId === focusEventId;
-    const inActionableCluster = actionableClusters.has(eventId);
-    const dimmed = dimOthers && !inActionableCluster && !focused;
-    const role = context?.role || node.type || "argument";
-    const roleClass = role === "action" ? "action-node event-action-node" : `${role}-node`;
-    const art = role === "action" ? sharedPuzzleSceneArt(context?.event) : "";
-    const meta = role === "action" && context?.event
-      ? `<span class="piece-number">Scene ${Number(context.event.scene_index ?? context.event.image_index ?? context.event.order ?? 0) + 1} / Event ${Number(context.event.order ?? 0) + 1}</span>`
-      : "";
-    return `
-      <div class="mp-node mp-puzzle-node argument-node ${roleClass} ${owned ? "owned" : ""} ${node.id === state.selectedNodeId ? "selected" : ""} ${actionable ? "actionable" : ""} ${focused ? "discussion-focused" : ""} ${dimmed ? "dimmed" : ""}" data-node-id="${escapeHtml(node.id)}" data-node-role="${escapeHtml(role)}">
-        ${art}
-        ${meta}
-        <span class="argument-node-role">${escapeHtml(sharedPuzzleRoleLabel(role))}</span>
-        <strong>${escapeHtml(node.label)}</strong>
-      </div>
-    `;
-  }
-
-  function sharedPuzzleSceneArt(event) {
-    const scene = sceneForSubmittedEvent(event || {});
-    const imageSrc = scene?.image_data_url || scene?.image_url || "";
-    if (imageSrc) {
-      return `<div class="event-action-art"><img alt="${escapeHtml(scene.title || "Scene")}" src="${escapeHtml(imageSrc)}"></div>`;
-    }
-    const label = event ? `Scene ${Number(event.scene_index ?? event.image_index ?? event.order ?? 0) + 1}` : "Scene";
-    return `<div class="event-action-art"><span>${escapeHtml(scene?.title || label)}</span></div>`;
-  }
-
-  function sharedPuzzleRoleLabel(role) {
-    return {
-      action: "Action",
-      agent: "Agent",
-      patient: "Patient",
-      location: "Where",
-      time: "When",
-    }[role] || "Node";
-  }
-
-  function myExecutableEdges() {
-    if (state.user?.role !== "student" || state.game?.phase !== "collaborative_construction") return [];
-    const known = new Set((state.game.nodes || []).map((node) => node.id));
-    const inShared = (edge) => (state.game.sharedEdges || []).some((candidate) => (
-      candidate.source === edge.source && candidate.target === edge.target && candidate.label === edge.label
-    ));
-    const usable = (edge) => edge?.source && edge?.target && edge?.label
-      && known.has(edge.source) && known.has(edge.target) && !inShared(edge);
-    const collected = [];
-    (state.game.proposals || []).forEach((proposal) => {
-      if (proposal.playerId !== state.user.id) return;
-      const changes = proposal.change?.action === "batch"
-        ? proposal.change.changes || []
-        : [proposal.change];
-      changes.forEach((change) => {
-        const edge = change?.edge || change;
-        if (usable(edge)) collected.push(edge);
-      });
-    });
-    if (typeof window.buildPuzzleProposalFromBoard === "function" && state.game.puzzleData?.events?.length) {
-      try {
-        (window.buildPuzzleProposalFromBoard().changes || []).forEach((change) => {
-          const edge = change.edge || change;
-          if (usable(edge)) collected.push(edge);
-        });
-      } catch {
-        // Board not rendered yet; proposal edges still highlight.
-      }
-    }
-    return collected;
-  }
-
-  async function executeMoveFromDetail(edge, origin, button) {
-    button.disabled = true;
-    button.classList.add("mp-btn-loading");
-    try {
-      const { game } = await api(`/api/games/${state.game.id}/moves`, {
-        method: "POST",
-        body: { source: edge.source, target: edge.target, label: edge.label, origin },
-      });
-      state.game = game;
-      renderGame();
-      setStatus("Move made — the turn passes to the next player.");
-    } catch (error) {
-      setStatus(error.message, true);
-    } finally {
-      button.disabled = false;
-      button.classList.remove("mp-btn-loading");
-    }
-  }
-
-  function nodeMoveEntry(edge, meta, actionable, origin) {
-    const row = document.createElement("div");
-    row.className = "mp-node-move";
-    const text = document.createElement("span");
-    text.innerHTML = `${escapeHtml(nodeLabel(edge.source))} <em>${escapeHtml(edge.label)}</em> → ${escapeHtml(nodeLabel(edge.target))}`;
-    const tag = document.createElement("small");
-    tag.textContent = meta;
-    row.append(text, tag);
-    if (actionable) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "Execute";
-      button.addEventListener("click", () => executeMoveFromDetail(edge, origin, button));
-      row.append(button);
-    }
-    return row;
-  }
-
-  function renderNodeDetail() {
-    if (!els.nodeDetail) return;
-    const node = (state.game?.nodes || []).find((candidate) => candidate.id === state.selectedNodeId);
-    const show = Boolean(node) && state.game.phase === "collaborative_construction";
-    els.nodeDetail.hidden = !show;
-    els.nodeDetail.innerHTML = "";
-    if (!show) return;
-
-    const touches = (edge) => edge.source === node.id || edge.target === node.id;
-    const inShared = (edge) => (state.game.sharedEdges || []).some((candidate) => (
-      candidate.source === edge.source && candidate.target === edge.target && candidate.label === edge.label
-    ));
-    const isStudent = state.user?.role === "student";
-    const myTurn = isStudent && state.game.currentTurnUserId === state.user.id;
-
-    const heading = document.createElement("div");
-    heading.className = "mp-node-detail-heading";
-    heading.innerHTML = `<strong>${escapeHtml(node.label)}</strong>`;
-    const closeButton = document.createElement("button");
-    closeButton.type = "button";
-    closeButton.className = "secondary";
-    closeButton.textContent = "Close";
-    closeButton.addEventListener("click", () => {
-      state.selectedNodeId = "";
-      renderGame();
-    });
-    heading.append(closeButton);
-    els.nodeDetail.append(heading);
-
-    const addSection = (title, rows, emptyText) => {
-      const section = document.createElement("div");
-      section.className = "mp-node-detail-section";
-      const label = document.createElement("h4");
-      label.textContent = title;
-      section.append(label);
-      if (rows.length) {
-        rows.forEach((row) => section.append(row));
-      } else {
-        const empty = document.createElement("p");
-        empty.textContent = emptyText;
-        section.append(empty);
-      }
-      els.nodeDetail.append(section);
-    };
-
-    addSection(
-      "On the puzzle board",
-      (state.game.sharedEdges || []).filter(touches).map((edge) => nodeMoveEntry(edge, "current", false)),
-      "No connections here yet.",
-    );
-
-    const proposalRows = [];
-    (state.game.proposals || []).forEach((proposal) => {
-      const changes = proposal.change?.action === "batch"
-        ? proposal.change.changes || []
-        : [proposal.change];
-      changes.forEach((change) => {
-        const edge = change?.edge || change;
-        if (!edge?.source || !edge?.target || !edge?.label || !touches(edge)) return;
-        const mine = proposal.playerId === state.user.id;
-        const already = inShared(edge);
-        const meta = `${userName(proposal.playerId)}${already ? " · already in graph" : ""}`;
-        proposalRows.push(nodeMoveEntry(edge, meta, mine && myTurn && !already, "proposal"));
-      });
-    });
-    addSection("From proposals", proposalRows, "No proposal mentions this node.");
-
-    if (isStudent && typeof window.buildPuzzleProposalFromBoard === "function" && state.game.puzzleData?.events?.length) {
-      const knownNodeIds = new Set((state.game.nodes || []).map((candidate) => candidate.id));
-      let boardEdges = [];
-      try {
-        boardEdges = (window.buildPuzzleProposalFromBoard().changes || [])
-          .map((change) => change.edge || change)
-          .filter((edge) => edge && knownNodeIds.has(edge.source) && knownNodeIds.has(edge.target));
-      } catch {
-        boardEdges = [];
-      }
-      addSection(
-        "From your board",
-        boardEdges.filter(touches).map((edge) => {
-          const already = inShared(edge);
-          return nodeMoveEntry(edge, already ? "your board · already in graph" : "your board", myTurn && !already, "board");
-        }),
-        "Your board has no connection involving this node.",
-      );
-    }
-
-    if (isStudent && !myTurn) {
-      const note = document.createElement("p");
-      note.className = "mp-node-detail-note";
-      note.textContent = "You can make a move here when it is your turn.";
-      els.nodeDetail.append(note);
-    }
-  }
-
-  function drawGraphEdges(edges, statusByEdgeId, focusedDiscussionItem = null) {
-    const canvas = els.graph.querySelector(".mp-graph-canvas");
-    const svg = els.graph.querySelector(".mp-edge-svg");
-    if (!canvas || !svg) return;
-    const focusEventId = canvas.dataset.focusEventId || "";
-    const focusIssueEdgeIds = new Set((focusedDiscussionItem?.issues || []).map((issue) => issue.edgeId || issue.edge?.id).filter(Boolean));
-    const canvasRect = canvas.getBoundingClientRect();
-    const zoom = graphCanvasZoom(canvas);
-    const width = Math.max(canvas.scrollWidth, canvas.offsetWidth);
-    const height = Math.max(canvas.scrollHeight, canvas.offsetHeight);
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    svg.innerHTML = "";
-    const defs = createSvgElement("defs");
-    appendSvgArrowMarker(defs, "mpArrow-neutral", "#617189");
-    appendSvgArrowMarker(defs, "mpArrow-correct", "#126d32");
-    appendSvgArrowMarker(defs, "mpArrow-incorrect", "#b42318");
-    svg.append(defs);
-
-    edges.forEach((edge) => {
-      const source = canvas.querySelector(`[data-node-id="${cssEscape(edge.source)}"]`);
-      const target = canvas.querySelector(`[data-node-id="${cssEscape(edge.target)}"]`);
-      if (!source || !target) return;
-      const sourceRect = source.getBoundingClientRect();
-      const targetRect = target.getBoundingClientRect();
-      const puzzleCanvas = canvas.classList.contains("mp-puzzle-graph-canvas");
-      const sourceRelativeRect = {
-        left: (sourceRect.left - canvasRect.left) / zoom,
-        top: (sourceRect.top - canvasRect.top) / zoom,
-        width: sourceRect.width / zoom,
-        height: sourceRect.height / zoom,
-      };
-      const targetRelativeRect = {
-        left: (targetRect.left - canvasRect.left) / zoom,
-        top: (targetRect.top - canvasRect.top) / zoom,
-        width: targetRect.width / zoom,
-        height: targetRect.height / zoom,
-      };
-      let pathData;
-      let labelX;
-      let labelY;
-      let scoreY;
-      if (puzzleCanvas) {
-        const sourceCenter = submissionRectCenter(sourceRelativeRect);
-        const targetCenter = submissionRectCenter(targetRelativeRect);
-        const lineStart = submissionRectAnchor(sourceRelativeRect, targetCenter, 8);
-        const lineEnd = submissionRectAnchor(targetRelativeRect, sourceCenter, 8);
-        const role = target.dataset.nodeRole || source.dataset.nodeRole || "";
-        const curve = submissionEdgeCurve(lineStart, lineEnd, role);
-        const labelPoint = submissionPointOnCubic(lineStart, curve.controlOne, curve.controlTwo, lineEnd, 0.5);
-        pathData = `M ${lineStart.x} ${lineStart.y} C ${curve.controlOne.x} ${curve.controlOne.y}, ${curve.controlTwo.x} ${curve.controlTwo.y}, ${lineEnd.x} ${lineEnd.y}`;
-        labelX = labelPoint.x;
-        labelY = labelPoint.y - 4;
-        scoreY = labelPoint.y + 12;
-      } else {
-        const start = {
-          x: sourceRelativeRect.left + sourceRelativeRect.width / 2,
-          y: sourceRelativeRect.top + sourceRelativeRect.height / 2,
-        };
-        const end = {
-          x: targetRelativeRect.left + targetRelativeRect.width / 2,
-          y: targetRelativeRect.top + targetRelativeRect.height / 2,
-        };
-        const dx = end.x - start.x;
-        const dy = end.y - start.y;
-        const length = Math.hypot(dx, dy) || 1;
-        const sourceGap = 70;
-        const targetGap = 78;
-        const lineStart = {
-          x: start.x + (dx / length) * sourceGap,
-          y: start.y + (dy / length) * sourceGap,
-        };
-        const lineEnd = {
-          x: end.x - (dx / length) * targetGap,
-          y: end.y - (dy / length) * targetGap,
-        };
-        const curveOffset = Math.min(44, Math.abs(dx) * 0.14);
-        pathData = `M ${lineStart.x} ${lineStart.y} C ${lineStart.x + dx * 0.35} ${lineStart.y - curveOffset}, ${lineEnd.x - dx * 0.35} ${lineEnd.y - curveOffset}, ${lineEnd.x} ${lineEnd.y}`;
-        labelX = (lineStart.x + lineEnd.x) / 2;
-        labelY = ((lineStart.y + lineEnd.y) / 2) - curveOffset - 4;
-        scoreY = ((lineStart.y + lineEnd.y) / 2) - curveOffset + 12;
-      }
-      const status = statusByEdgeId.get(edge.id) || "";
-      const statusClass = scoreStatusClass(status);
-      const edgeEventIds = new Set([
-        discussionEventIdForNode(edge.source),
-        discussionEventIdForNode(edge.target),
-      ]);
-      const inFocusedEvent = focusEventId && edgeEventIds.has(focusEventId);
-      const isFocusedIssue = focusIssueEdgeIds.has(edge.id);
-      const dimmed = focusEventId && !inFocusedEvent && !isFocusedIssue;
-      const markerKey = statusClass || "neutral";
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("class", `mp-edge-line ${status} ${statusClass} ${edge.discussionMissing ? "missing-ghost" : ""} ${inFocusedEvent || isFocusedIssue ? "discussion-focused" : ""} ${dimmed ? "discussion-dimmed" : ""}`);
-      path.setAttribute("marker-end", `url(#mpArrow-${markerKey})`);
-      path.setAttribute("d", pathData);
-      svg.append(path);
-
-      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      label.setAttribute("class", `mp-edge-label ${dimmed ? "discussion-dimmed" : ""}`);
-      label.setAttribute("x", String(labelX));
-      label.setAttribute("y", String(labelY));
-      label.textContent = edge.label;
-      svg.append(label);
-
-      const statusLabel = scoreStatusLabel(status);
-      if (statusLabel) {
-        const scoreLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        scoreLabel.setAttribute("class", `mp-edge-score-label ${statusClass} ${dimmed ? "discussion-dimmed" : ""}`);
-        scoreLabel.setAttribute("x", String(labelX));
-        scoreLabel.setAttribute("y", String(scoreY));
-        scoreLabel.textContent = statusLabel;
-        svg.append(scoreLabel);
-      }
-    });
-  }
-
-  function graphCanvasZoom(canvas) {
-    return Number(canvas.dataset.sharedGraphZoom || canvas.style.getPropertyValue("--shared-graph-zoom")) || 1;
-  }
-
-  function redrawSharedGraphEdges() {
-    if (!state.game || !els.graph?.querySelector(".mp-puzzle-graph-canvas")) return;
-    const score = graphScoreForPhase();
-    const focusEventId = state.game.phase === "scoring_discussion" ? discussionFocusEventId(score) : "";
-    drawGraphEdges(
-      discussionRenderEdges(state.game.sharedEdges || [], score),
-      scoreStatusByEdgeId(score),
-      focusEventId ? discussionItemForEvent(focusEventId, score) : null,
-    );
-  }
-
-  function scrollDiscussionFocusIntoView(focusEventId) {
-    if (!focusEventId || state.lastDiscussionFocusEventId === focusEventId) return;
-    const focusNode = els.graph.querySelector(`.mp-node.discussion-focused[data-node-id^="${cssEscape(focusEventId)}"]`)
-      || els.graph.querySelector(".mp-node.discussion-focused");
-    if (!focusNode) return;
-    state.lastDiscussionFocusEventId = focusEventId;
-    focusNode.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-  }
-
-  window.addEventListener("resize", () => {
-    if (els.graph?.classList.contains("mp-puzzle-shared-graph")) {
-      applySharedGraphZoom();
-    }
-    document.querySelectorAll(".mp-submission-board-review").forEach((wrapper) => {
-      syncSubmittedPuzzleBoardStage(wrapper);
-      const graph = wrapper.querySelector(".mp-submission-argument-graph");
-      if (graph) updateSubmittedPuzzleEdges(graph);
-    });
-  });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  observeMultiplayerGraphLayout();
 
   boot();
 })();
