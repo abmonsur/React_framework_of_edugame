@@ -2998,16 +2998,41 @@ function getAvailableWorkspaceTabs() {
       renderGame();
     });
     els.graph?.addEventListener("click", suppressSharedGraphPanClick, true);
-    els.graph?.addEventListener("wheel", (event) => {
-      if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return;
-      event.preventDefault();
-      const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-      const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
-      setSharedGraphZoom(sharedGraphZoom() * zoomFactor, {
-        clientX: event.clientX,
-        clientY: event.clientY,
-      });
-    }, { passive: false });
+
+els.graph?.addEventListener("wheel", (event) => {
+  if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return;
+  // Ctrl/Cmd + scroll: Zoom in or out
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault();
+    const wheelDelta =
+      Math.abs(event.deltaY) >= Math.abs(event.deltaX)
+        ? event.deltaY
+        : event.deltaX;
+
+    const zoomFactor = Math.exp(
+      -wheelDelta *
+      (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+        ? 0.0015
+        : 0.045)
+    );
+    setSharedGraphZoom(sharedGraphZoom() * zoomFactor, {
+      clientX: event.clientX,
+      clientY: event.clientY,
+    });
+
+    return;
+  }
+  // Normal mouse wheel / trackpad: Scroll the board
+  event.preventDefault();
+  const multiplier =
+    event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? els.graph.clientHeight
+        : 1;
+  els.graph.scrollLeft += event.deltaX * multiplier;
+  els.graph.scrollTop += event.deltaY * multiplier;
+}, { passive: false });
     els.proposalInfoButton?.addEventListener("click", () => {
     const opening = els.proposalInfoCard.hidden;
     els.proposalInfoCard.hidden = !opening;
@@ -4656,7 +4681,7 @@ function closePhaseHelp() {
           infoButton.hidden = true;
         }
         if (checkButton) {
-          checkButton.hidden = false;
+          checkButton.hidden = true;
         }
         return;
       }
@@ -4666,48 +4691,61 @@ function closePhaseHelp() {
       if (checkButton) checkButton.hidden = true;
     }
 
-  function renderWorkspaceTabs() {
-    const tabBar = document.querySelector("#mpWorkspaceTabs");
-    if (!tabBar || !state.game) {
-      if (tabBar) {
-        tabBar.hidden = true;
-      }
-      return;
-    }
-    const phase = state.game.phase;
-    const availableTabs = getAvailableWorkspaceTabs();
-    if (!availableTabs.length) {
-      tabBar.hidden = true;
-      return;
-    }
-    tabBar.hidden = false;
-    /*
-    * Only choose the phase's default tab when the phase
-    * actually changes.
-    */
-    if ( previousWorkspacePhase !== phase || !availableTabs.includes(activeWorkspaceTab)) {
-      activeWorkspaceTab = DEFAULT_PHASE_TAB[phase] || availableTabs[0];
-      previousWorkspacePhase = phase;
-    }
-    tabBar
-      .querySelectorAll("[data-workspace-tab]")
-      .forEach(button => {
-        const tabName = button.dataset.workspaceTab;
-        const available = availableTabs.includes(tabName);
-        button.hidden = !available;
-        const active =
-          available &&
-          tabName === activeWorkspaceTab;
-        button.classList.toggle(
-          "active",
-          active
-        );
-        button.setAttribute(
-          "aria-selected",
-          String(active)
-        );
-      });
+
+function renderWorkspaceTabs() {
+  const tabBar = document.querySelector("#mpWorkspaceTabs");
+
+  if (!tabBar || !state.game) {
+    if (tabBar) tabBar.hidden = true;
+    return;
   }
+
+  const phase = state.game.phase;
+
+  // Source & Assignments is available only during Setup.
+  const availableTabs = getAvailableWorkspaceTabs().filter(
+    tab => tab !== "source" || phase === "setup"
+  );
+
+  if (!availableTabs.length) {
+    tabBar.hidden = true;
+    return;
+  }
+
+  tabBar.hidden = false;
+
+  if (
+    previousWorkspacePhase !== phase ||
+    !availableTabs.includes(activeWorkspaceTab)
+  ) {
+    const defaultTab = DEFAULT_PHASE_TAB[phase];
+
+    activeWorkspaceTab = availableTabs.includes(defaultTab)
+      ? defaultTab
+      : availableTabs[0];
+
+    previousWorkspacePhase = phase;
+  }
+
+  tabBar.querySelectorAll("[data-workspace-tab]").forEach(button => {
+    const tabName = button.dataset.workspaceTab;
+    const available = availableTabs.includes(tabName);
+
+    // Teacher sees All Submissions; student sees Lenses.
+    if (tabName === "lenses") {
+      button.textContent = roleIsTeacher()
+        ? "All Submissions"
+        : "Lenses";
+    }
+
+    button.hidden = !available;
+
+    const active = available && tabName === activeWorkspaceTab;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+}
+
   function renderWorkspacePanels() {
     if (!state.game) return;
     const assignmentsWorkspace = document.querySelector("#mpAssignmentsWorkspace");
@@ -4825,20 +4863,17 @@ function closePhaseHelp() {
       return;
     }
 
-    /* ============================
-    LENSES
-    ============================ */
-    if (activeWorkspaceTab === "lenses") {
-      if (lensesPanel) {
-        lensesPanel.hidden = false;
+      /* ============================
+        ALL SUBMISSIONS / LENSES
+        ============================ */
+      if (activeWorkspaceTab === "lenses") {
+        if (lensesPanel) {
+          lensesPanel.hidden = false;
+        }
+
+        renderComparisonView(state.game?.proposals || []);
+        return;
       }
-
-      renderComparisonView(
-        state.game?.proposals || []
-      );
-
-      return;
-    }
     if (activeWorkspaceTab === "solution" && roleIsTeacher()) {
       const host = document.querySelector("#mpWorkspacePanelHost");
 
@@ -5779,14 +5814,22 @@ function closePhaseHelp() {
         selectProposal(proposal.id, userName(proposal.playerId)).catch((error) => setStatus(error.message, true));
       });
     }
-    card.innerHTML = `
-      <div class="mp-proposal-meta">
-        <span>${escapeHtml(proposal.id)}</span>
-        <span>${escapeHtml(proposal.status)}</span>
-      </div>
-      <strong>${escapeHtml(isPuzzleSubmission ? "Puzzle proposal" : changeTitle(proposal.change))}</strong>
-    ${proposal.executedAt ? `<p><strong>Executed:</strong> ${escapeHtml(new Date(proposal.executedAt).toLocaleString())}</p>` : ""}
-    `;
+    if (isPuzzleSubmission) {
+      // The Proposals page already identifies the submission.
+      // Avoid repeating proposal ID, status, and "Puzzle proposal".
+      card.innerHTML = "";
+    } else {
+      card.innerHTML = `
+        <div class="mp-proposal-meta">
+          <span>${escapeHtml(proposal.id)}</span>
+          <span>${escapeHtml(proposal.status)}</span>
+        </div>
+        <strong>${escapeHtml(changeTitle(proposal.change))}</strong>
+        ${proposal.executedAt
+          ? `<p><strong>Executed:</strong> ${escapeHtml(new Date(proposal.executedAt).toLocaleString())}</p>`
+          : ""}
+      `;
+    }
     if (isPuzzleSubmission) {
       card.append(createPuzzleSubmissionPreview(proposal));
     } else {
@@ -5839,8 +5882,10 @@ function closePhaseHelp() {
     heading.className = "mp-proposal-review-heading";
     heading.innerHTML = `
       <div>
-        <span>Selected submission</span>
-        <strong>${escapeHtml(userName(proposal.playerId))}</strong>
+        <strong>${escapeHtml(userName(proposal.playerId))}'s proposal</strong>
+        <p class="mp-proposal-review-description">
+          Review this student's submitted puzzle and story connections.
+        </p>
       </div>
     `;
     const close = document.createElement("button");
@@ -5873,19 +5918,39 @@ function closePhaseHelp() {
     syncHighlightGuide();
   }
 
-  function syncHighlightGuide() {
-    const available = Boolean(state.game && state.game.phase === "collaborative_construction");
-    if (!available) state.highlightGuideOpen = false;
-    const open = Boolean(available && state.highlightGuideOpen);
-    if (els.highlightGuideButton) {
-      els.highlightGuideButton.hidden = !available;
-      els.highlightGuideButton.textContent = open ? "Hide highlights" : "Highlights";
-      els.highlightGuideButton.setAttribute("aria-expanded", String(open));
-    }
-    if (els.highlightGuidePanel) {
-      els.highlightGuidePanel.hidden = !open;
-    }
+function syncHighlightGuide() {
+  const available = Boolean(
+    state.game &&
+    state.game.phase === "collaborative_construction"
+  );
+
+  if (!available) {
+    state.highlightGuideOpen = false;
   }
+
+  const open = Boolean(
+    available && state.highlightGuideOpen
+  );
+
+  if (els.highlightGuideButton) {
+    els.highlightGuideButton.hidden = !available;
+    els.highlightGuideButton.textContent = "Highlights";
+
+    els.highlightGuideButton.classList.toggle(
+      "mp-highlight-teacher",
+      roleIsTeacher()
+    );
+
+    els.highlightGuideButton.setAttribute(
+      "aria-expanded",
+      String(open)
+    );
+  }
+
+  if (els.highlightGuidePanel) {
+    els.highlightGuidePanel.hidden = !open;
+  }
+}
 
   function renderComparisonView(
     visibleProposals = state.game?.proposals || []
@@ -5894,7 +5959,6 @@ function closePhaseHelp() {
       document.querySelector("#mpLensesPanel");
 
     if (!lensesPanel) return;
-
     /*
     * Only render the comparison UI while the
     * Lenses workspace tab is active.
@@ -5929,6 +5993,9 @@ function closePhaseHelp() {
 
     const submissionsShow =
       proposalAlternatives.length >= 2;
+    if (roleIsTeacher()) {
+      state.activeComparisonLens = "submissions";
+    }
 
     const anyShow =
       graphShow || submissionsShow;
@@ -5944,7 +6011,7 @@ function closePhaseHelp() {
     */
     lensesPanel.innerHTML = "";
 
-      if (!anyShow) {
+      if (!anyShow  && !roleIsTeacher()) {
         const empty = document.createElement("div");
         empty.className = "mp-comparison-empty";
         empty.innerHTML = `
@@ -5963,17 +6030,18 @@ function closePhaseHelp() {
     * is actually available.
     */
     if (
-      state.activeComparisonLens === "submissions" &&
-      (!roleIsTeacher() || !submissionsShow)
+      !roleIsTeacher() &&
+      state.activeComparisonLens === "submissions"
     ) {
       state.activeComparisonLens = "graph";
     }
 
     if (
+      !roleIsTeacher() &&
       ["graph", "event", "source"].includes(state.activeComparisonLens) &&
       !graphShow
     ) {
-      state.activeComparisonLens = "submissions";
+      state.activeComparisonLens = "graph";
     }
 
     /*
@@ -6057,6 +6125,8 @@ function closePhaseHelp() {
       "mp-lens-tabs";
 
     COMPARISON_LENSES.forEach((lens) => {
+      if (roleIsTeacher() && lens.id !== "submissions") return;
+      if (!roleIsTeacher() && lens.id === "submissions") return;
       if (lens.id === "submissions" && (!roleIsTeacher() || !submissionsShow)) return;
       if (["graph", "event","source"].includes(lens.id) && !graphShow) return;
 
@@ -6101,8 +6171,10 @@ function closePhaseHelp() {
     * The user leaves Lenses by selecting
     * another workspace tab.
     */
-    headingActions.append(lensTabs);
-    heading.append(headingActions);
+      if (!roleIsTeacher()) {
+        headingActions.append(lensTabs);
+        heading.append(headingActions);
+      }
 
     /* ============================
       BODY
@@ -6129,10 +6201,11 @@ function closePhaseHelp() {
         )
       );
 
-      lensesPanel.append(
-        heading,
-        body
-      );
+    if (roleIsTeacher()) {
+      lensesPanel.append(body);
+    } else {
+      lensesPanel.append(heading, body);
+    }
 
       return;
     }
@@ -6399,7 +6472,7 @@ function closePhaseHelp() {
       const submission = {
         ...alternative,
         playerId,
-        color: playerColor(playerId, index),
+        color: comparisonAlternativeColor(alternative),
         edges,
       };
       submission.placements = submissionPuzzlePlacements(submission);
@@ -6416,14 +6489,34 @@ function closePhaseHelp() {
 
     const summary = document.createElement("div");
     summary.className = "mp-comparison-summary";
+    const occupiedSlots = new Set(
+      placementGroups.map(group => group.slotId)
+    ).size;
+
     summary.innerHTML = [
-      comparisonStat("Submissions", submissionCount),
-      comparisonStat("Placed pieces", placementGroups.length),
-      comparisonStat("Shared by 2+", sharedCount),
-      comparisonStat("Slot conflicts", conflictCount),
+      allSubmissionStat(
+        "Player submissions",
+        submissionCount,
+        "Number of player proposals submitted."
+      ),
+      allSubmissionStat(
+        "Occupied slots",
+        occupiedSlots,
+        "Puzzle slots containing at least one submitted piece."
+      ),
+      allSubmissionStat(
+        "Shared placements",
+        sharedCount,
+        "Two or more players placed the same piece in the same slot."
+      ),
+      allSubmissionStat(
+        "Slot conflicts",
+        conflictCount,
+        "Different pieces were placed in the same slot."
+      ),
     ].join("");
 
-    preview.append(summary, createAllSubmissionLegend(submissions));
+    preview.append(summary, createPlayerLegend(submissions));
     if (!placementGroups.length && !edgeGroups.length) {
       preview.append(createLensEmptyState("No puzzle pieces were submitted."));
       return preview;
@@ -6705,14 +6798,40 @@ function closePhaseHelp() {
     viewport.className = "mp-submission-board-viewport mp-all-submissions-puzzle-viewport";
     viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
     viewport.addEventListener("click", suppressSubmissionBoardClick, true);
+    // viewport.addEventListener("wheel", (event) => {
+    //   event.preventDefault();
+    //   const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    //   const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
+    //   setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
+    //     clientX: event.clientX,
+    //     clientY: event.clientY,
+    //   });
+    // }, { passive: false });
     viewport.addEventListener("wheel", (event) => {
+      // Ctrl/Cmd + wheel zooms, like Graph Lens.
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+
+        setSubmissionReviewZoom(
+          wrapper,
+          proposalId,
+          submissionReviewZoom(proposalId) +
+            (event.deltaY < 0
+              ? SUBMISSION_BOARD_ZOOM_STEP
+              : -SUBMISSION_BOARD_ZOOM_STEP),
+          {
+            clientX: event.clientX,
+            clientY: event.clientY,
+          }
+        );
+
+        return;
+      }
+
+      // Normal wheel/trackpad movement scrolls the board.
       event.preventDefault();
-      const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-      const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
-      setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
-        clientX: event.clientX,
-        clientY: event.clientY,
-      });
+      viewport.scrollLeft += event.deltaX;
+      viewport.scrollTop += event.deltaY;
     }, { passive: false });
 
     const stage = document.createElement("div");
@@ -6727,7 +6846,14 @@ function closePhaseHelp() {
     const clusterGrid = document.createElement("div");
     clusterGrid.className = "story-event-grid mp-all-submissions-puzzle-grid";
     events.forEach((event) => {
-      clusterGrid.append(createAllSubmissionsPuzzleCluster(event, graph, edgeSpecs, placementsBySlotId, submissions.length));
+      clusterGrid.append(createAllSubmissionsPuzzleCluster(
+        event,
+        graph,
+        edgeSpecs,
+        placementsBySlotId,
+        submissions.length,
+        submissions
+      ));
     });
     const pieceLayer = document.createElement("div");
     pieceLayer.className = "argument-piece-layer";
@@ -6757,7 +6883,7 @@ function closePhaseHelp() {
     return bySlot;
   }
 
-  function createAllSubmissionsPuzzleCluster(event, graph, edgeSpecs, placementsBySlotId, submissionCount) {
+  function createAllSubmissionsPuzzleCluster(event, graph, edgeSpecs, placementsBySlotId, submissionCount, submissions) {
     const cluster = document.createElement("div");
     cluster.className = "event-graph-cluster mp-submission-board-cluster mp-all-submissions-puzzle-cluster";
     cluster.dataset.eventId = event.id || "";
@@ -6794,9 +6920,18 @@ function closePhaseHelp() {
 
     sortedSubmissionSlots(event.slots || []).forEach((slot, index) => {
       const edgeId = submittedSlotEdgeId(event, slot, index);
+      const placements = placementsBySlotId.get(slot.slotId) || [];
+
+      const colors = [...new Set(
+        placements.flatMap(group =>
+          group.contributors.map(contributor => contributor.color)
+        )
+      )];
+
       edgeSpecs.push({
         id: edgeId,
         role: slot.role || "",
+        colors,
       });
 
       const branch = document.createElement("div");
@@ -6852,7 +6987,7 @@ function closePhaseHelp() {
     piece.className = `argument-piece argument-node mp-all-submissions-puzzle-piece ${consensusClass} ${group.piece.graphNode ? "" : "nongraph"}`;
     piece.dataset.argumentId = group.pieceId;
     piece.dataset.submissionPlacedPieceId = group.pieceId;
-    piece.style.setProperty("--submission-color", allSubmissionGroupColor(group));
+    //piece.style.setProperty("--submission-color", allSubmissionGroupColor(group));
 
     const role = document.createElement("span");
     role.className = "argument-node-role";
@@ -6860,7 +6995,7 @@ function closePhaseHelp() {
 
     const value = createPuzzlePieceValue(group.piece.value || group.pieceId);
 
-    piece.append(role, value, createPieceContributorDots(group.contributors));
+    piece.append(role, value);
     return piece;
   }
 
@@ -7307,10 +7442,7 @@ function closePhaseHelp() {
     node.append(content);
     return node;
   }
-function createGraphicalLens(alternatives) {
-  const lens = document.createElement("div");
-  lens.className = "mp-unified-player-lens";
-
+  function createPlayerLegend(alternatives) {
   const legendBar = document.createElement("div");
   legendBar.className = "mp-player-legend-bar";
 
@@ -7324,27 +7456,34 @@ function createGraphicalLens(alternatives) {
   alternatives.forEach(alternative => {
     const edges = comparisonEdges(alternative.edges, alternative.id);
     const playerName = alternative.label.replace(/\s+submission$/i, "");
+
     const item = document.createElement("span");
     item.className = "mp-unified-player-legend-item";
+
     item.innerHTML = `
       <i style="--player-color:${comparisonAlternativeColor(alternative)}"></i>
       <strong>${escapeHtml(playerName)}</strong>
       <small>${edges.length} ${edges.length === 1 ? "connection" : "connections"}</small>
     `;
+
     legend.append(item);
   });
 
   legendBar.append(legendLabel, legend);
+  return legendBar;
+}
+function createGraphicalLens(alternatives) {
+  const lens = document.createElement("div");
+  lens.className = "mp-unified-player-lens";
+
+  const legendBar = createPlayerLegend(alternatives);
 
   const graph = createPlayerConnectionsSvg(alternatives);
-
-  const viewport = document.createElement("div");
-  viewport.className = "mp-unified-player-graph-viewport";
-  viewport.append(graph.svg);
+  const zoomViewport = createGraphZoomViewport(graph.svg, graph.layout);
 
   const graphWrapper = document.createElement("div");
   graphWrapper.className = "mp-unified-player-graph";
-  graphWrapper.append(viewport);
+  graphWrapper.append(zoomViewport);
 
   lens.append(legendBar, graphWrapper);
   return lens;
@@ -7434,83 +7573,58 @@ function createEventLens(alternatives) {
     </div>
   `;
 
-const filteredAlternatives = alternatives.map(alternative => ({
-  ...alternative,
-  edges: (alternative.edges || [])
-    .filter(edge => edge.eventId === selectedComparisonEventId)
-    .map(edge => ({
-      ...edge,
-      event: selectedEvent
-    }))
-}));
+  const filteredAlternatives = alternatives.map(alternative => ({
+    ...alternative,
+    edges: (alternative.edges || [])
+      .filter(edge => edge.eventId === selectedComparisonEventId)
+      .map(edge => ({
+        ...edge,
+        event: selectedEvent
+      }))
+  }));
 
-  content.append(
-    title,
-    createEventConnectionsGraph(filteredAlternatives, selectedEvent)
-  );
+  content.append(title, createEventConnectionsGraph(filteredAlternatives, selectedEvent));
 
   lens.append(sidebar, content);
   return lens;
 }
-  function createEventConnectionsGraph(alternatives, selectedEvent) {
-    const wrapper = document.createElement("div");
-    wrapper.className = "mp-event-connections";
+function createEventConnectionsGraph(alternatives, selectedEvent) {
+  const container = document.createElement("div");
+  container.className = "mp-event-connections-graph";
 
-    const alternativesWithConnections = alternatives.filter(alternative =>
-      (alternative.edges || []).length > 0
-    );
+  const legendBar = document.createElement("div");
+  legendBar.className = "mp-player-legend-bar";
 
-    if (!alternativesWithConnections.length) {
-      wrapper.innerHTML = `
-        <div class="mp-event-lens-empty">
-          <strong>No connections for this event</strong>
-          <span>No player connected story elements to this event in their proposal.</span>
-        </div>
-      `;
-      return wrapper;
-    }
+  const legendLabel = document.createElement("span");
+  legendLabel.className = "mp-player-legend-label";
+  legendLabel.textContent = "Player colors";
 
-    const legend = document.createElement("div");
-    legend.className = "mp-player-legend-bar";
+  const legend = document.createElement("div");
+  legend.className = "mp-unified-player-legend";
 
-    const legendLabel = document.createElement("strong");
-    legendLabel.className = "mp-player-legend-label";
-    legendLabel.textContent = "Player colors";
+  alternatives.forEach(alternative => {
+    const edges = comparisonEdges(alternative.edges, alternative.id);
+    if (!edges.length) return;
 
-    const legendItems = document.createElement("div");
-    legendItems.className = "mp-unified-player-legend";
+    const playerName = alternative.label.replace(/\s+submission$/i, "");
+    const item = document.createElement("span");
+    item.className = "mp-unified-player-legend-item";
+    item.innerHTML = `
+      <i style="--player-color:${comparisonAlternativeColor(alternative)}"></i>
+      <strong>${escapeHtml(playerName)}</strong>
+      <small>${edges.length} ${edges.length === 1 ? "connection" : "connections"}</small>
+    `;
+    legend.append(item);
+  });
 
-    alternativesWithConnections.forEach(alternative => {
-      const item = document.createElement("span");
-      item.className = "mp-unified-player-legend-item";
-      const count = alternative.edges.length;
+  legendBar.append(legendLabel, legend);
 
-      item.innerHTML = `
-        <i style="--player-color:${comparisonAlternativeColor(alternative)}"></i>
-        <strong>${escapeHtml(alternative.label.replace(/\s+submission$/i, ""))}</strong>
-        <small>${count} connection${count === 1 ? "" : "s"}</small>
-      `;
+  const graph = createPlayerConnectionsSvg(alternatives);
+  const zoomViewport = createGraphZoomViewport(graph.svg, graph.layout);
 
-      legendItems.append(item);
-    });
-
-    legend.append(legendLabel, legendItems);
-
-    const graphWrapper = document.createElement("div");
-    graphWrapper.className = "mp-unified-player-graph mp-event-player-graph";
-
-    const viewport = document.createElement("div");
-    viewport.className = "mp-unified-player-graph-viewport mp-event-graph-viewport";
-
-    viewport.append(
-      createEventConnectionsSvg(alternativesWithConnections, selectedEvent)
-    );
-
-    graphWrapper.append(viewport);
-    wrapper.append(legend, graphWrapper);
-
-    return wrapper;
-  }
+  container.append(legendBar, zoomViewport);
+  return container;
+}
   function createEventConnectionsSvg(alternatives, selectedEvent) {
   const width = 1000;
   const height = Math.max(420, alternatives.reduce((count, alternative) => count + alternative.edges.length, 0) * 130 + 160);
@@ -7695,6 +7809,165 @@ const filteredAlternatives = alternatives.map(alternative => ({
     card.append(header, graph);
     return card;
   }
+  function createGraphLensEventCard(event, fallbackLabel) {
+  const scene = sceneForSubmittedEvent(event);
+  const card = document.createElement("article");
+  card.className = "mp-graph-original-event-card";
+
+  const art = document.createElement("div");
+  art.className = "puzzle-event-art mp-graph-original-event-art";
+
+  if (scene?.image_url || scene?.image_data_url) {
+    const img = document.createElement("img");
+    img.src = scene.image_url || scene.image_data_url;
+    img.alt = scene.title || "Event scene";
+    art.append(img);
+  }
+
+
+  const body = document.createElement("div");
+  body.className = "mp-graph-original-event-body";
+
+  const heading = document.createElement("div");
+  heading.className = "mp-graph-original-event-heading";
+  const sceneNumber = String(event?.sceneLabel || "").match(/\d+/)?.[0];
+  const eventNumber = String(event?.id || "").match(/\d+$/)?.[0];
+
+  heading.textContent = `SCENE ${sceneNumber || "—"} / EVENT ${eventNumber || "—"}`;
+
+  const role = document.createElement("span");
+  role.className = "argument-node-role";
+  role.textContent = "ACTION";
+
+  const title = document.createElement("strong");
+  title.textContent = event?.trigger || nodeLabel(fallbackLabel);
+
+  body.append(heading, role, title);
+  card.append(art, body);
+  return card;
+}
+function createGraphZoomViewport(graph, layout) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "mp-graph-zoom-wrapper";
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "mp-graph-zoom-toolbar";
+
+  const viewport = document.createElement("div");
+  viewport.className = "mp-graph-zoom-viewport";
+
+  const stage = document.createElement("div");
+  stage.className = "mp-graph-zoom-stage";
+
+  const content = document.createElement("div");
+  content.className = "mp-graph-zoom-content";
+  content.append(graph);
+
+  let scale = 1;
+
+  const zoomOut = document.createElement("button");
+  zoomOut.type = "button";
+  zoomOut.className = "mp-graph-zoom-button";
+  zoomOut.textContent = "−";
+  zoomOut.title = "Zoom out";
+
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.className = "mp-graph-zoom-slider";
+  slider.min = "40";
+  slider.max = "200";
+  slider.step = "10";
+  slider.value = "100";
+  slider.setAttribute("aria-label", "Graph zoom");
+
+  const zoomIn = document.createElement("button");
+  zoomIn.type = "button";
+  zoomIn.className = "mp-graph-zoom-button";
+  zoomIn.textContent = "+";
+  zoomIn.title = "Zoom in";
+
+  const zoomLabel = document.createElement("span");
+  zoomLabel.className = "mp-graph-zoom-label";
+
+  function updateZoom(nextScale) {
+    scale = Math.max(0.4, Math.min(2, nextScale));
+
+    stage.style.width = `${layout.width * scale}px`;
+    stage.style.height = `${layout.height * scale}px`;
+    content.style.transform = `scale(${scale})`;
+
+    slider.value = String(Math.round(scale * 100));
+    zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+  }
+
+  zoomOut.addEventListener("click", () => updateZoom(scale - 0.1));
+  zoomIn.addEventListener("click", () => updateZoom(scale + 0.1));
+  slider.addEventListener("input", () => updateZoom(Number(slider.value) / 100));
+
+  viewport.addEventListener("wheel", event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    updateZoom(scale + (event.deltaY < 0 ? 0.1 : -0.1));
+  }, {passive: false});
+
+  toolbar.append(zoomOut, slider, zoomIn, zoomLabel);
+  stage.append(content);
+  viewport.append(stage);
+  wrapper.append(toolbar, viewport);
+
+  updateZoom(1);
+  requestAnimationFrame(() => {
+    viewport.scrollLeft = Math.max(
+      0,
+      (viewport.scrollWidth - viewport.clientWidth) / 2
+    );
+  });
+    // Two-finger trackpad scrolling moves the graph.
+  viewport.addEventListener("wheel", event => {
+    if (event.ctrlKey || event.metaKey) return;
+
+    event.preventDefault();
+    viewport.scrollLeft += event.deltaX;
+    viewport.scrollTop += event.deltaY;
+  }, {passive: false});
+
+  // Drag an empty area to pan the graph.
+  let isPanning = false;
+  let startX = 0;
+  let startY = 0;
+  let startScrollLeft = 0;
+  let startScrollTop = 0;
+
+  viewport.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    if (event.target.closest("button, input, a")) return;
+
+    isPanning = true;
+    startX = event.clientX;
+    startY = event.clientY;
+    startScrollLeft = viewport.scrollLeft;
+    startScrollTop = viewport.scrollTop;
+
+    viewport.setPointerCapture(event.pointerId);
+    viewport.style.cursor = "grabbing";
+  });
+
+  viewport.addEventListener("pointermove", event => {
+    if (!isPanning) return;
+
+    viewport.scrollLeft = startScrollLeft - (event.clientX - startX);
+    viewport.scrollTop = startScrollTop - (event.clientY - startY);
+  });
+
+  function stopPanning() {
+    isPanning = false;
+    viewport.style.cursor = "grab";
+  }
+
+  viewport.addEventListener("pointerup", stopPanning);
+  viewport.addEventListener("pointercancel", stopPanning);
+  return wrapper;
+}
 function createPlayerConnectionsSvg(alternatives) {
   const players = alternatives.map((alternative, playerIndex) => ({
     alternative,
@@ -7702,19 +7975,33 @@ function createPlayerConnectionsSvg(alternatives) {
     color: comparisonAlternativeColor(alternative),
     edges: comparisonEdges(alternative.edges, alternative.id)
   }));
-
   const connections = players.flatMap(player =>
     player.edges.map(edge => ({...edge, player}))
   );
-
   const width = 1200;
-  const rowHeight = 280;
-  const height = Math.max(560, connections.length * rowHeight + 100);
+  const rowHeight = 440;
+  const groups = new Map();
+
+  connections.forEach((connection, index) => {
+    const event = findGraphConnectionEvent(connection);
+    const eventId = String(connection.eventId || event?.id || connection.source?.id || `event-${index}`);
+    if (!groups.has(eventId)) groups.set(eventId, {event, source: connection.source, connections: []});
+    groups.get(eventId).connections.push(connection);
+  });
+
+  const eventGroups = Array.from(groups.values());
+  const groupHeights = eventGroups.map(group => Math.max(rowHeight, group.connections.length * 155 + 150));
+  const height = Math.max(560, groupHeights.reduce((sum, value) => sum + value, 0) + 220);
+
+  const container = document.createElement("div");
+  container.className = "mp-graph-combined-container";
+  container.style.width = `${width}px`;
+  container.style.height = `${height}px`;
 
   const svg = createSvgElement("svg", {
     viewBox: `0 0 ${width} ${height}`,
     role: "img",
-    "aria-label": "Player proposal connections"
+    "aria-label": "Combined player proposal connections"
   });
 
   const defs = createSvgElement("defs");
@@ -7732,53 +8019,77 @@ function createPlayerConnectionsSvg(alternatives) {
     });
     empty.textContent = "No player connections submitted yet";
     svg.append(empty);
-    return {svg, layout: {width, height}};
+    container.append(svg);
+    return {svg: container, layout: {width, height}};
   }
 
-  connections.forEach((connection, index) => {
-    const y = 160 + index * rowHeight;
-    const sourceX = 280;
+  let offsetY = 180;
+
+  eventGroups.forEach((group, groupIndex) => {
+    const groupHeight = groupHeights[groupIndex];
+    const eventX = 280;
+    const eventY = offsetY + groupHeight / 2;
     const targetX = 920;
 
-    const event = findGraphConnectionEvent(connection);
-    appendGraphEventNode(svg, connection.source, event, sourceX, y);
+    group.connections.forEach((connection, index) => {
+      const targetY = offsetY + 90 + index * 155;
+      const sourceY = eventY + (targetY - eventY) * 0.15;
 
-    const path = createSvgElement("path", {
-      d: `M 420 ${y} C 560 ${y - 35}, 640 ${y + 35}, 780 ${y}`,
-      class: "mp-unified-player-edge",
-      "marker-end": `url(#player-edge-${connection.player.playerIndex})`,
-      style: `stroke:${connection.player.color}`
+      const path = createSvgElement("path", {
+        d: `M 420 ${sourceY} C 590 ${sourceY}, 610 ${targetY}, 780 ${targetY}`,
+        class: "mp-unified-player-edge",
+        "marker-end": `url(#player-edge-${connection.player.playerIndex})`,
+        style: `stroke:${connection.player.color}`
+      });
+
+      const pathTitle = createSvgElement("title");
+      pathTitle.textContent = `${connection.player.alternative.label}: ${connection.label}`;
+      path.append(pathTitle);
+      svg.append(path);
+
+      const label = createSvgElement("text", {
+        x: 605,
+        y: (sourceY + targetY) / 2 - 15,
+        "text-anchor": "middle",
+        class: "mp-unified-player-edge-label",
+        style: `fill:${connection.player.color}`
+      });
+      label.textContent = connection.label;
+      svg.append(label);
+
+      appendUnifiedPlayerNode(
+        svg,
+        connection.target,
+        targetX,
+        targetY,
+        graphConnectionNodeRole(connection)
+      );
     });
 
-    const pathTitle = createSvgElement("title");
-    pathTitle.textContent = `${connection.player.alternative.label}: ${connection.label}`;
-    path.append(pathTitle);
-    svg.append(path);
+    if (group.event) {
+      const card = createGraphLensEventCard(group.event, group.source);
+      card.style.left = `${eventX - 140}px`;
+      card.style.top = `${eventY - 170}px`;
+      container.append(card);
+    } else {
+      appendUnifiedPlayerNode(svg, group.source, eventX, eventY);
+    }
 
-    const label = createSvgElement("text", {
-      x: 600,
-      y: y - 14,
-      "text-anchor": "middle",
-      class: "mp-unified-player-edge-label",
-      style: `fill:${connection.player.color}`
-    });
-    label.textContent = connection.label;
-    svg.append(label);
-
-    appendUnifiedPlayerNode(svg, connection.target, targetX, y);
+    offsetY += groupHeight;
   });
 
-  return {svg, layout: {width, height}};
+  container.prepend(svg);
+  return {svg: container, layout: {width, height}};
 }
-function findGraphConnectionEvent(connection) {
-  const eventId = String(connection.eventId || "").trim();
-  if (!eventId) return null;
+  function findGraphConnectionEvent(connection) {
+    const eventId = String(connection.eventId || "").trim();
+    if (!eventId) return null;
 
-  const puzzle = connection.player?.alternative?.proposal?.metadata?.puzzle;
-  return (puzzle?.events || []).find(event =>
-    String(event.id || "") === eventId
-  ) || null;
-}
+    const puzzle = connection.player?.alternative?.proposal?.metadata?.puzzle;
+    return (puzzle?.events || []).find(event =>
+      String(event.id || "") === eventId
+    ) || null;
+  }
 function appendGraphEventNode(svg, fallbackLabel, event, x, y) {
   if (!event) {
     appendUnifiedPlayerNode(svg, fallbackLabel, x, y);
@@ -7786,9 +8097,10 @@ function appendGraphEventNode(svg, fallbackLabel, event, x, y) {
   }
 
   const scene = sceneForSubmittedEvent(event);
-  const imageSrc = scene?.image_data_url || scene?.image_url || "";
+  const imageSrc = scene?.image_url || scene?.image_data_url || "";
+  const sentence = event.source_text || event.description || "";
   const width = 280;
-  const height = imageSrc ? 200 : 120;
+  const height = 250;
 
   const group = createSvgElement("g", {
     class: "mp-unified-player-node mp-graph-event-node",
@@ -7796,94 +8108,93 @@ function appendGraphEventNode(svg, fallbackLabel, event, x, y) {
   });
 
   group.append(createSvgElement("rect", {
-    x: -width / 2,
-    y: -height / 2,
-    width,
-    height,
-    rx: 12
+    x: -width / 2, y: -height / 2, width, height, rx: 12
   }));
 
   if (imageSrc) {
     group.append(createSvgElement("image", {
-      class: "mp-graph-event-node-image",
       x: -width / 2 + 10,
       y: -height / 2 + 10,
       width: width - 20,
-      height: 110,
+      height: 125,
       href: imageSrc,
       preserveAspectRatio: "xMidYMid slice"
     }));
   }
 
-  const title = createSvgElement("text", {
-    x: 0,
-    y: imageSrc ? 55 : -5,
-    "text-anchor": "middle",
-    class: "mp-unified-player-node-title"
+  const caption = createSvgElement("text", {
+    x: 0, y: 25, "text-anchor": "middle",
+    class: "mp-graph-event-caption"
   });
-  title.textContent = event.trigger || event.sceneLabel || fallbackLabel;
+  caption.textContent = sentence.length > 43
+    ? `${sentence.slice(0, 40)}...`
+    : sentence;
 
-  const type = createSvgElement("text", {
-    x: 0,
-    y: imageSrc ? 76 : 20,
-    "text-anchor": "middle",
+  const role = createSvgElement("text", {
+    x: -width / 2 + 15, y: 65,
     class: "mp-unified-player-node-type"
   });
-  type.textContent = `EVENT ${Number(event.order || 0) + 1}`;
+  role.textContent = "ACTION";
 
-  group.append(title, type);
+  const title = createSvgElement("text", {
+    x: -width / 2 + 15, y: 95,
+    class: "mp-unified-player-node-title"
+  });
+  title.textContent = event.trigger || fallbackLabel;
+
+  group.append(caption, role, title);
   svg.append(group);
 }
-function appendUnifiedPlayerNode(svg, nodeId, x, y) {
-  const event = comparisonEventForNode(nodeId);
-  const scene = event ? sceneForSubmittedEvent(event) : null;
-  const imageSrc = scene?.image_data_url || scene?.image_url || "";
-  const width = 220;
-  const height = imageSrc ? 150 : 100;
+  function graphConnectionNodeRole(connection) {
+    const event = findGraphConnectionEvent(connection);
+    const targetId = String(connection.target || "");
+    const puzzle = connection.player?.alternative?.proposal?.metadata?.puzzle;
+    const eventData = puzzle?.events?.find(item => item.id === event?.id);
 
-  const group = createSvgElement("g", {
-    class: "mp-unified-player-node",
-    transform: `translate(${x} ${y})`
-  });
+    const slot = eventData?.slots?.find(item =>
+      item.placedArgumentId === targetId ||
+      item.placedValue === nodeLabel(targetId) ||
+      item.placedArgumentId === connection.targetId
+    );
 
-  group.append(createSvgElement("rect", {
-    x: -width / 2,
-    y: -height / 2,
-    width,
-    height,
-    rx: 12
-  }));
-
-  if (imageSrc) {
-    group.append(createSvgElement("image", {
-      x: -width / 2 + 8,
-      y: -height / 2 + 8,
-      width: width - 16,
-      height: 76,
-      href: imageSrc,
-      preserveAspectRatio: "xMidYMid slice"
+    return String(
+      slot?.placedRole ||
+      slot?.role ||
+      slot?.label ||
+      connection.targetRole ||
+      connection.role ||
+      ""
+    ).trim();
+  }
+  function appendUnifiedPlayerNode(svg, nodeId, x, y, roleLabel = "") {
+    const event = comparisonEventForNode(nodeId);
+    if (event) {
+      appendGraphEventNode(svg, nodeId, event, x, y);
+      return;
+    }
+    const width = 240;
+    const height = 110;
+    const group = createSvgElement("g", {
+      class: "mp-unified-player-node mp-graph-target-node",
+      transform: `translate(${x} ${y})`
+    });
+    group.append(createSvgElement("rect", {
+      x: -width / 2, y: -height / 2, width, height, rx: 10
     }));
+    const role = createSvgElement("text", {
+      x: -width / 2 + 16, y: -18,
+      class: "mp-unified-player-node-type"
+    });
+    role.textContent = String(roleLabel || "").toUpperCase();
+    const title = createSvgElement("text", {
+      x: -width / 2 + 16, y: 12,
+      class: "mp-unified-player-node-title"
+    });
+    title.textContent = nodeLabel(nodeId);
+    group.append(role, title);
+    svg.append(group);
   }
 
-  const title = createSvgElement("text", {
-    x: 0,
-    y: imageSrc ? 35 : -4,
-    "text-anchor": "middle",
-    class: "mp-unified-player-node-title"
-  });
-  title.textContent = event?.trigger || nodeLabel(nodeId);
-
-  const type = createSvgElement("text", {
-    x: 0,
-    y: imageSrc ? 55 : 20,
-    "text-anchor": "middle",
-    class: "mp-unified-player-node-type"
-  });
-  type.textContent = event ? "ACTION" : "NODE";
-
-  group.append(title, type);
-  svg.append(group);
-}
   function createCombinedComparisonSvg(left, right, analysis) {
     const layout = analysis.layout;
     const svg = createSvgElement("svg", {
@@ -8397,6 +8708,16 @@ function appendUnifiedPlayerNode(svg, nodeId, x, y) {
   function comparisonStat(label, value) {
     return `<span class="mp-comparison-stat"><strong>${escapeHtml(value)}</strong>${escapeHtml(label)}</span>`;
   }
+  function allSubmissionStat(label, value, description) {
+    return `
+      <div class="mp-all-submissions-stat" title="${escapeHtml(description)}">
+        <strong>${value}</strong>
+        <span>${escapeHtml(label)}</span>
+        <span class="mp-all-submissions-stat-info"
+              aria-label="${escapeHtml(description)}">ⓘ</span>
+      </div>
+    `;
+  }
 
   function analyzeGraphAlternatives(leftAlternative, rightAlternative) {
     const leftEdges = comparisonEdges(leftAlternative.edges, leftAlternative.id);
@@ -8814,29 +9135,64 @@ function appendUnifiedPlayerNode(svg, nodeId, x, y) {
     const renderId = `${proposalId}-${submissionBoardRenderCount += 1}`;
     const wrapper = document.createElement("div");
     wrapper.className = "mp-submission-board-review solution-like-board";
+    wrapper.classList.add(roleIsTeacher() ? "mp-zoom-teacher" : "mp-zoom-student");
     wrapper.dataset.proposalId = proposalId;
 
     const toolbar = document.createElement("div");
     toolbar.className = "mp-submission-board-toolbar";
     const summary = document.createElement("div");
     summary.className = "mp-submitted-puzzle-summary";
-    summary.textContent = `${Number(puzzle.filledCount || 0)}/${Number(puzzle.totalSlots || 0)} slots filled`;
-    toolbar.append(summary, createSubmissionBoardZoomControls(wrapper, proposalId));
+
+    const filled = Number(puzzle.filledCount || 0);
+    const total = Number(puzzle.totalSlots || 0);
+
+    summary.textContent = `${filled} of ${total} slots filled`;
+
+    toolbar.append(
+      summary,
+      createSubmissionBoardZoomControls(wrapper, proposalId)
+    );
     wrapper.append(toolbar);
 
     const viewport = document.createElement("div");
     viewport.className = "mp-submission-board-viewport";
     viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
     viewport.addEventListener("click", suppressSubmissionBoardClick, true);
+    // viewport.addEventListener("wheel", (event) => {
+    //   event.preventDefault();
+    //   const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    //   const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
+    //   setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
+    //     clientX: event.clientX,
+    //     clientY: event.clientY,
+    //   });
+    // }, { passive: false });
     viewport.addEventListener("wheel", (event) => {
+    // Ctrl/Cmd + wheel zooms, like Graph Lens.
+    if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
-      const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-      const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
-      setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
-        clientX: event.clientX,
-        clientY: event.clientY,
-      });
-    }, { passive: false });
+
+      setSubmissionReviewZoom(
+        wrapper,
+        proposalId,
+        submissionReviewZoom(proposalId) +
+          (event.deltaY < 0
+            ? SUBMISSION_BOARD_ZOOM_STEP
+            : -SUBMISSION_BOARD_ZOOM_STEP),
+        {
+          clientX: event.clientX,
+          clientY: event.clientY,
+        }
+      );
+
+      return;
+    }
+
+    // Normal wheel/trackpad movement scrolls the board.
+    event.preventDefault();
+    viewport.scrollLeft += event.deltaX;
+    viewport.scrollTop += event.deltaY;
+  }, { passive: false });
     const stage = document.createElement("div");
     stage.className = "mp-submission-board-stage";
 
@@ -8875,47 +9231,71 @@ function appendUnifiedPlayerNode(svg, nodeId, x, y) {
     return wrapper;
   }
 
-  function createSubmissionBoardZoomControls(wrapper, proposalId) {
-    const controls = document.createElement("div");
-    controls.className = "board-zoom-controls mp-submission-board-zoom-controls";
-    controls.setAttribute("aria-label", "Submitted puzzle board zoom controls");
+ function createSubmissionBoardZoomControls(wrapper, proposalId) {
+  const controls = document.createElement("div");
+  controls.className =
+    "board-zoom-controls mp-submission-board-zoom-controls mp-graph-zoom-toolbar";
 
-    const zoomOut = document.createElement("button");
-    zoomOut.type = "button";
-    zoomOut.className = "secondary icon-button";
-    zoomOut.textContent = "-";
-    zoomOut.setAttribute("aria-label", "Zoom out submitted puzzle board");
-    zoomOut.addEventListener("click", () => {
-      setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) - SUBMISSION_BOARD_ZOOM_STEP);
-    });
+  controls.setAttribute(
+    "aria-label",
+    "Submitted puzzle board zoom controls"
+  );
 
-    const slider = document.createElement("input");
-    slider.type = "range";
-    slider.min = String(Math.round(SUBMISSION_BOARD_ZOOM_MIN * 100));
-    slider.max = String(Math.round(SUBMISSION_BOARD_ZOOM_MAX * 100));
-    slider.step = "10";
-    slider.value = String(Math.round(submissionReviewZoom(proposalId) * 100));
-    slider.setAttribute("aria-label", "Submitted puzzle board zoom");
-    slider.addEventListener("input", () => {
-      setSubmissionReviewZoom(wrapper, proposalId, Number(slider.value) / 100);
-    });
+  const zoomOut = document.createElement("button");
+  zoomOut.type = "button";
+  zoomOut.className = "mp-graph-zoom-button";
+  zoomOut.textContent = "−";
+  zoomOut.title = "Zoom out";
+  zoomOut.setAttribute("aria-label", "Zoom out submitted puzzle board");
 
-    const zoomIn = document.createElement("button");
-    zoomIn.type = "button";
-    zoomIn.className = "secondary icon-button";
-    zoomIn.textContent = "+";
-    zoomIn.setAttribute("aria-label", "Zoom in submitted puzzle board");
-    zoomIn.addEventListener("click", () => {
-      setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) + SUBMISSION_BOARD_ZOOM_STEP);
-    });
+  zoomOut.addEventListener("click", () => {
+    setSubmissionReviewZoom(
+      wrapper,
+      proposalId,
+      submissionReviewZoom(proposalId) - SUBMISSION_BOARD_ZOOM_STEP
+    );
+  });
 
-    const value = document.createElement("span");
-    value.className = "zoom-value";
-    value.textContent = `${Math.round(submissionReviewZoom(proposalId) * 100)}%`;
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.className = "mp-graph-zoom-slider";
+  slider.min = String(Math.round(SUBMISSION_BOARD_ZOOM_MIN * 100));
+  slider.max = String(Math.round(SUBMISSION_BOARD_ZOOM_MAX * 100));
+  slider.step = "10";
+  slider.value = String(Math.round(submissionReviewZoom(proposalId) * 100));
+  slider.setAttribute("aria-label", "Submitted puzzle board zoom");
 
-    controls.append(zoomOut, slider, zoomIn, value);
-    return controls;
-  }
+  slider.addEventListener("input", () => {
+    setSubmissionReviewZoom(
+      wrapper,
+      proposalId,
+      Number(slider.value) / 100
+    );
+  });
+
+  const zoomIn = document.createElement("button");
+  zoomIn.type = "button";
+  zoomIn.className = "mp-graph-zoom-button";
+  zoomIn.textContent = "+";
+  zoomIn.title = "Zoom in";
+  zoomIn.setAttribute("aria-label", "Zoom in submitted puzzle board");
+
+  zoomIn.addEventListener("click", () => {
+    setSubmissionReviewZoom(
+      wrapper,
+      proposalId,
+      submissionReviewZoom(proposalId) + SUBMISSION_BOARD_ZOOM_STEP
+    );
+  });
+
+  const value = document.createElement("span");
+  value.className = "zoom-value mp-graph-zoom-label";
+  value.textContent =
+    `${Math.round(submissionReviewZoom(proposalId) * 100)}%`;
+
+  controls.append(zoomOut, slider, zoomIn, value);
+  return controls;
+}
 
   function submissionReviewZoom(proposalId) {
     return clampNumber(
@@ -9422,19 +9802,34 @@ function appendUnifiedPlayerNode(svg, nodeId, x, y) {
       class: "argument-edges",
       "aria-hidden": "true",
     });
-    const defs = createSvgElement("defs");
-    const markerId = `submitted-arrow-${String(renderId || "proposal").replace(/[^a-zA-Z0-9_-]/g, "")}`;
-    appendSvgArrowMarker(defs, markerId, "#617189");
-    svg.append(defs);
 
-    edgeSpecs.forEach((edge) => {
-      svg.append(createSvgElement("path", {
+    const defs = createSvgElement("defs");
+
+    const baseId = `submitted-arrow-${String(renderId || "proposal")
+      .replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+    const defaultColor = "#617189";
+
+    edgeSpecs.forEach((edge, index) => {
+      const colors = edge.colors || [];
+      const color = colors[0] || defaultColor;
+
+      const markerId = `${baseId}-${index}`;
+
+      appendSvgArrowMarker(defs, markerId, color);
+
+      const path = createSvgElement("path", {
         class: `argument-edge-line ${edge.role}-edge-line`,
         "data-edge-id": edge.id,
         "data-edge-role": edge.role,
         "marker-end": `url(#${markerId})`,
-      }));
+        style: `stroke:${color};stroke-width:3px;fill:none;`,
+      });
+
+      svg.append(path);
     });
+
+    svg.prepend(defs);
     return svg;
   }
 
@@ -9450,11 +9845,22 @@ function appendUnifiedPlayerNode(svg, nodeId, x, y) {
   }
 
   function sceneForSubmittedEvent(event) {
-    const sourceEvent = (state.game.puzzleData?.events || []).find((candidate) => candidate.id === event.id);
-    const sceneIndex = Number(sourceEvent?.scene_index ?? sourceEvent?.image_index ?? sourceEvent?.order ?? event.order ?? 0);
-    return (state.game.puzzleData?.scenes || []).find((scene) => Number(scene.order) === sceneIndex)
-      || (state.game.puzzleData?.scenes || [])[sceneIndex]
-      || null;
+    if (!event) return null;
+
+    const puzzle = state.game?.puzzleData;
+    const scenes = puzzle?.scenes || [];
+
+    const sceneNumber = Number(
+      String(event.sceneLabel || "").match(/\d+/)?.[0]
+    );
+
+    if (!Number.isInteger(sceneNumber) || sceneNumber < 1) return null;
+
+    const sceneIndex = sceneNumber - 1;
+
+    return scenes.find(scene =>
+      Number(scene.order) === sceneIndex
+    ) || scenes[sceneIndex] || null;
   }
 
   function updateSubmittedPuzzleEdges(graph) {
