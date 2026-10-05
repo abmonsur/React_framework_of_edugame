@@ -5,7 +5,10 @@
   "description": "Vanilla JS educational graph puzzle with a local multiplayer prototype.",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/game_engine.test.js"
+    "test": "node test/game_engine.test.js",
+    "test:browser": "playwright test",
+    "test:browser:headed": "playwright test --headed",
+    "test:all": "npm test && npm run test:browser"
   },
   "engines": {
     "node": ">=20"
