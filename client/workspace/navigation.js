@@ -1,7 +1,39 @@
 export function createWorkspaceNavigation({
-  state, els, workspace, roleIsTeacher, closeGameView, loadGames,
+  state, els, roleIsTeacher, closeGameView, loadGames,
   renderGameList, setStatus, refreshSession, setPrivateBoardMode, renderComparisonView,
 }) {
+  const workspace = { activeWorkspaceTab: null };
+
+  function getActiveWorkspaceTab() {
+    return workspace.activeWorkspaceTab;
+  }
+
+  function bindJoinCodeCopy() {
+    document
+    .querySelector("#mpCopyJoinCodeButton")
+    ?.addEventListener("click", async () => {
+      const code =
+        document
+          .querySelector("#mpJoinCode")
+          ?.textContent
+          ?.trim();
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code);
+        const button =
+          document.querySelector("#mpCopyJoinCodeButton");
+        if (!button) return;
+        const originalText = button.textContent;
+        button.textContent = "Copied ✓";
+        setTimeout(() => {
+          button.textContent = originalText;
+        }, 1500);
+      } catch (error) {
+        setStatus("Could not copy the join code.", true);
+      }
+    });
+  }
+
   let previousWorkspacePhase = null;
   const DEFAULT_PHASE_TAB = {
     setup: "source",
@@ -464,6 +496,6 @@ function renderWorkspaceTabs() {
     }
   }
 
-  return { showHomeView, showMyGamesView, renderWorkspaceTabs, renderWorkspacePanels,
+  return { getActiveWorkspaceTab, bindJoinCodeCopy, showHomeView, showMyGamesView, renderWorkspaceTabs, renderWorkspacePanels,
     showGameWorkspace, bindWorkspaceNavigation, bindLobbyNavigation };
 }

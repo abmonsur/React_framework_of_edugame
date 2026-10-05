@@ -11,8 +11,12 @@ export function setFormPending(form, pending) {
 
 export function createAuthentication({
   state, els, api, setStatus, loadGames, stopPolling, invalidateGameLoads,
-  renderGame, showHomeView, syncSubmitPuzzleButton, formData, normalizeLocalUsername,
+  renderGame, showHomeView, syncSubmitPuzzleButton, formData,
 }) {
+  function normalizeLocalUsername(username) {
+    return String(username || "").trim().toLowerCase();
+  }
+
   async function applyAuthResult(result) {
     state.token = result.token;
     state.user = result.user;

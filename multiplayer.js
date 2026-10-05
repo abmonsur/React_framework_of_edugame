@@ -6,7 +6,7 @@ import "./app.js?v=80";
 import { createMultiplayerPuzzleProgress } from "./client/puzzle/progress.js";
 import { createMultiplayerPuzzleBridge } from "./client/puzzle/multiplayer-bridge.js";
 import { createSharedGraph } from "./client/graphs/shared.js";
-import { createSubmissionGraph } from "./client/graphs/submission.js";
+import { createSubmissionGraph, SUBMISSION_BOARD_ZOOM_STEP } from "./client/graphs/submission.js";
 import { createProposals } from "./client/multiplayer/proposals.js";
 import { createComparisonController } from "./client/comparison/controller.js";
 import { createComparisonModel } from "./client/comparison/model.js";
@@ -20,11 +20,12 @@ import { createChat } from "./client/multiplayer/chat.js";
 import { createCorrectionsResults } from "./client/multiplayer/corrections-results.js";
 import { createApiClient } from "./client/core/api.js";
 import { createAuthentication } from "./client/session/authentication.js";
+import { createGraphPresentation } from "./client/graphs/presentation.js";
 import { createSessionPlayers } from "./client/session/players.js";
 import { createGameSession } from "./client/session/games.js";
 import { createMultiplayerState } from "./client/core/state.js";
 import {
-  collectMultiplayerElements, cssEscape, escapeMultiplayerHtml as escapeHtml,
+  collectMultiplayerElements, formData, cssEscape, escapeMultiplayerHtml as escapeHtml,
 } from "./client/core/dom.js";
 import {
   safeStorageGet,
@@ -38,15 +39,6 @@ import {
 } from "./client/graphs/geometry.js";
 
 (() => {
-  const SUBMISSION_BOARD_ZOOM_MIN = 0.5;
-  const SUBMISSION_BOARD_ZOOM_MAX = 2.4;
-  const SUBMISSION_BOARD_ZOOM_STEP = 0.1;
-  const SUBMISSION_BOARD_BASE_SIDE = 2800;
-  const SHARED_PUZZLE_BOARD_SIDE = 2800;
-  const SHARED_GRAPH_ZOOM_FLOOR = 0.1;
-  const SHARED_GRAPH_ZOOM_MAX = 2.4;
-  const SHARED_GRAPH_ZOOM_STEP = 0.1;
-
 
   const state = createMultiplayerState(safeStorageGet);
   const els = collectMultiplayerElements();
@@ -54,7 +46,8 @@ import {
 
   if (!els.authView) return;
 
-  let activeWorkspaceTab = null;
+  const { nodeLabel, edgeLabel } = createGraphPresentation({ state });
+
   clearLegacySessionStorage();
 
   const { api, discoverApiBase } = createApiClient({
@@ -64,14 +57,14 @@ import {
   const { loadGames, closeGameView, stopPolling, renderGameList, refreshSession, bindGameSessionForms, bindEndGameButton, invalidateGameLoads } = createGameSession({
     state, els, api, setStatus, renderGame,
     renderAuthState: () => renderAuthState(), showHomeView: () => showHomeView(),
-    roleIsTeacher, phaseLabel, formData, resetForm,
+    roleIsTeacher, phaseLabel, formData, resetForm: (...args) => proposals.resetForm(...args),
   });
   const {
     renderAuthState, handleSessionExpired, restoreAuthentication,
     bindAuthenticationDialogs, bindAuthenticationForms,
   } = createAuthentication({
     state, els, api, setStatus, loadGames, stopPolling, invalidateGameLoads,
-    renderGame, showHomeView: () => showHomeView(), syncSubmitPuzzleButton: (...args) => multiplayerPuzzleBridge.syncSubmitPuzzleButton(...args), formData, normalizeLocalUsername,
+    renderGame, showHomeView: () => showHomeView(), syncSubmitPuzzleButton: (...args) => multiplayerPuzzleBridge.syncSubmitPuzzleButton(...args), formData,
   });
 
   const {
@@ -81,12 +74,8 @@ import {
     state, els, api, loadGames, renderGame, setStatus, roleIsTeacher, escapeHtml,
   });
 
-  const { showHomeView, renderWorkspaceTabs, renderWorkspacePanels, showGameWorkspace, bindWorkspaceNavigation, bindLobbyNavigation } = createWorkspaceNavigation({
+  const { showHomeView, renderWorkspaceTabs, renderWorkspacePanels, showGameWorkspace, bindWorkspaceNavigation, bindLobbyNavigation, getActiveWorkspaceTab, bindJoinCodeCopy } = createWorkspaceNavigation({
     state, els,
-    workspace: {
-      get activeWorkspaceTab() { return activeWorkspaceTab; },
-      set activeWorkspaceTab(value) { activeWorkspaceTab = value; },
-    },
     roleIsTeacher, closeGameView, loadGames, renderGameList, setStatus,
     refreshSession, setPrivateBoardMode: (...args) => multiplayerPuzzleBridge.setPrivateBoardMode(...args), renderComparisonView: (...args) => renderComparisonView(...args),
   });
@@ -95,9 +84,9 @@ import {
     state, els, api, renderGame, setStatus, roleIsTeacher, userName,
     nodeLabel, edgeLabel, scoreStatusLabel: (...args) => sharedGraph.scoreStatusLabel(...args), graphScoreForPhase: (...args) => sharedGraph.graphScoreForPhase(...args), missingDiscussionEdgeId: (...args) => sharedGraph.missingDiscussionEdgeId(...args), escapeHtml,
   });
-  const { renderChat, phaseAllowsChat, bindChatToggle, bindChatMessages } = createChat({
+  const { renderChat, bindChatToggle, bindChatMessages } = createChat({
     state, els, api, renderGame, setStatus, roleIsTeacher, userName, phaseLabel,
-    formData, resetForm, syncLayoutAfterChatDockChange: (...args) => sharedGraph.syncLayoutAfterChatDockChange(...args),
+    formData, resetForm: (...args) => proposals.resetForm(...args), syncLayoutAfterChatDockChange: (...args) => sharedGraph.syncLayoutAfterChatDockChange(...args),
   });
   const { renderScoring, stat, renderCorrections } = createCorrectionsResults({
     state, els, api, renderGame, setStatus, userName, edgeLabel, escapeHtml,
@@ -112,9 +101,9 @@ import {
     escapeHtml,
     formData,
     nodeLabel,
+    edgeLabel,
     renderComparisonView: (...args) => comparisonController.renderComparisonView(...args),
     renderGame,
-    resetForm,
     roleIsTeacher,
     saveCurrentPuzzleProgress: (...args) => multiplayerPuzzleProgress.saveCurrentPuzzleProgress(...args),
     setStatus,
@@ -134,7 +123,7 @@ import {
     createGraphicalLens: (...args) => comparisonGraphEvent.createGraphicalLens(...args),
     createSourceLens: (...args) => comparisonSource.createSourceLens(...args),
     els,
-    getActiveWorkspaceTab: () => activeWorkspaceTab,
+    getActiveWorkspaceTab: () => getActiveWorkspaceTab(),
     latestSubmissionAlternatives: (...args) => comparisonSubmissions.latestSubmissionAlternatives(...args),
     roleIsTeacher,
     selectedComparisonAlternatives: (...args) => comparisonSubmissions.selectedComparisonAlternatives(...args),
@@ -227,15 +216,8 @@ import {
     edgeLabel,
     escapeHtml,
   });
-  const { syncProposalFields, renderProposals, bindProposalHelp, bindProposalForms } = proposals;
+  const { populateNodeAndEdgeControls, renderProposals, bindProposalHelp, bindProposalForms } = proposals;
   const { syncHighlightGuide, renderComparisonView, bindComparisonControls } = comparisonController;
-
-
-
-
-
-
-
 
 const multiplayerPuzzleProgress = createMultiplayerPuzzleProgress({
   api,
@@ -247,7 +229,6 @@ const multiplayerPuzzleProgress = createMultiplayerPuzzleProgress({
 });
 
 const multiplayerPuzzleBridge = createMultiplayerPuzzleBridge({
-  clone,
   collaborativeProgressChange: (...args) => sharedGraph.collaborativeProgressChange(...args),
   els,
   puzzleProgressSignature: (...args) => multiplayerPuzzleProgress.puzzleProgressSignature(...args),
@@ -261,10 +242,6 @@ const multiplayerPuzzleBridge = createMultiplayerPuzzleBridge({
 });
 
 const sharedGraph = createSharedGraph({
-  SHARED_GRAPH_ZOOM_FLOOR,
-  SHARED_GRAPH_ZOOM_MAX,
-  SHARED_GRAPH_ZOOM_STEP,
-  SHARED_PUZZLE_BOARD_SIDE,
   api,
   appendSvgArrowMarker,
   canEditCollaborativePuzzleBoard: (...args) => multiplayerPuzzleBridge.canEditCollaborativePuzzleBoard(...args),
@@ -301,10 +278,6 @@ const sharedGraph = createSharedGraph({
 });
 
 const submissionGraph = createSubmissionGraph({
-  SUBMISSION_BOARD_BASE_SIDE,
-  SUBMISSION_BOARD_ZOOM_MAX,
-  SUBMISSION_BOARD_ZOOM_MIN,
-  SUBMISSION_BOARD_ZOOM_STEP,
   appendSvgArrowMarker,
   appendSvgLabel: (...args) => sharedGraph.appendSvgLabel(...args),
   clampNumber,
@@ -323,22 +296,9 @@ const submissionGraph = createSubmissionGraph({
   submissionRectCenter,
 });
 
-
-
 const { usesPrivatePuzzleBoard, syncSubmitPuzzleButton, syncImportedPuzzleBoard, usesCollaborativePuzzleBoard, bindMultiplayerPuzzleProgress } = multiplayerPuzzleBridge;
 
 const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSharedGraphCanvas, bindSharedGraphControls, bindConstructionControls, observeMultiplayerGraphLayout } = sharedGraph;
-
-
-
-  function formData(form) {
-    return Object.fromEntries(new FormData(form).entries());
-  }
-
-  function resetForm(form) {
-    form.reset();
-    syncProposalFields();
-  }
 
   function roleIsTeacher() {
     return state.user?.role === "teacher";
@@ -348,25 +308,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     return state.game?.players.find((user) => user.id === userId)?.username || userId;
   }
 
-
-
-
-  function nodeLabel(nodeId) {
-    return state.game?.nodes.find((node) => node.id === nodeId)?.label || nodeId;
-  }
-
-  function edgeLabel(edge) {
-    if (!edge) return "Unknown edge";
-    return `${nodeLabel(edge.source)} ${edge.label} ${nodeLabel(edge.target)}`;
-  }
-
-
-
-
-
-
-
-
     function renderBoardBanner() {
       if (!els.boardBanner) return;
 
@@ -374,8 +315,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
       // Board access is handled through workspace tabs.
       els.boardBanner.hidden = true;
     }
-
-
 
   async function boot() {
     bindEvents();
@@ -391,14 +330,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     await restoreAuthentication();
   }
 
-  function clone(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
-
-  function normalizeLocalUsername(username) {
-    return String(username || "").trim().toLowerCase();
-  }
-
   function bindEvents() {
     bindAuthenticationDialogs();
     els.toastClose?.addEventListener("click", closeToast);
@@ -409,48 +340,11 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     bindSharedGraphControls();
     bindAuthenticationForms();
     bindHeaderPlayerToggle();
-    els.backToMenuButton?.addEventListener("click", () => {
-      closeGameView();
-      loadGames().catch((error) => setStatus(error.message, true));
-    });
-    document
-    .querySelector("#mpCopyJoinCodeButton")
-    ?.addEventListener("click", async () => {
-      const code =
-        document
-          .querySelector("#mpJoinCode")
-          ?.textContent
-          ?.trim();
-      if (!code) return;
-      try {
-        await navigator.clipboard.writeText(code);
-        const button =
-          document.querySelector("#mpCopyJoinCodeButton");
-        if (!button) return;
-        const originalText = button.textContent;
-        button.textContent = "Copied ✓";
-        setTimeout(() => {
-          button.textContent = originalText;
-        }, 1500);
-      } catch (error) {
-        setStatus("Could not copy the join code.", true);
-      }
-    });
+    bindJoinCodeCopy();
     bindPlayerOutsideClick();
     bindWorkspaceNavigation();
     bindPhaseHelpControls();
     bindLobbyNavigation();
-    // els.showPuzzleButton.addEventListener("click", () => {
-    //   const target = usesPuzzleBoardSharedGraph() ? els.sharedGraphPanel : document.querySelector(".game-panel");
-    //   target?.scrollIntoView({ behavior: "smooth", block: "start" });
-    // });
-    els.solutionBoardButton?.addEventListener("click", () => {
-      const target = document.querySelector(".game-panel");
-      target?.scrollIntoView({
-        behavior: "smooth",
-        block: "start"
-      });
-    });
     bindComparisonControls();
 
     bindGameSessionForms();
@@ -463,17 +357,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
 
     bindChatMessages();
   }
-
-
-
-
-
-
-
-
-
-
-
 
   function renderGame() {
     document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game));
@@ -488,10 +371,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     els.sharedPuzzleLayout?.classList.toggle("mp-shared-puzzle-live", usesCollaborativePuzzleBoard());
     renderBoardBanner();
     renderHeaderPlayers();
-    const showSolutionBoard = roleIsTeacher() && ["setup", "initial_proposals"].includes(state.game?.phase);
-    if (els.solutionBoardAction) {
-      els.solutionBoardAction.hidden = !showSolutionBoard;
-    }
     // Students must not sit on the Review tab (the answer key) during live play.
     if (state.user?.role === "student" && state.game && state.game.phase !== "final_results") {
       const reviewActive = document.querySelector("#reviewMode")?.classList.contains("active");
@@ -499,23 +378,11 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     }
     if (!state.game) {
       els.workspace.hidden = true;
-      // // Hide the puzzle/board navigation when no game is open.
-      // if (els.showPuzzleButton) {
-      //   els.showPuzzleButton.hidden = true;
-      // }
       state.pendingCollaborativeMove = null;
       syncCollaborativeMoveSubmitButton();
-      if (els.backToMenuButton) {
-        els.backToMenuButton.hidden = true;
-      }
       if (els.phaseControlRow) {
         els.phaseControlRow.hidden = true;
       }
-      // const missionGuide = document.querySelector("#mpMissionGuide");
-
-      // if (missionGuide) {
-      //   missionGuide.hidden = true;
-      // }
       document.body.classList.remove("mp-chat-docked");
       document.body.classList.remove("mp-chat-collapsed");
       document.body.classList.remove("mp-collaborative-puzzle");
@@ -534,17 +401,9 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     els.joinCode.textContent = state.game.joinCode;
     renderPhaseProgress();
     renderPhaseDropdown();
-    //renderMissionGuide();
     renderWorkspaceTabs();
     renderPhaseControls();
-    // els.showPuzzleButton.hidden = !state.game.puzzleData?.events?.length;
-    // els.showPuzzleButton.textContent = usesPuzzleBoardSharedGraph() ? "Shared board" : "View puzzle";
     syncSubmitPuzzleButton();
-    // // The shared puzzle board is only built from Collaborative Construction onward,
-    // // and turns only exist in the two round-robin phases.
-    // if (els.sharedGraphPanel) {
-    //   els.sharedGraphPanel.hidden = ["setup", "initial_proposals"].includes(state.game.phase);
-    // }
     if (els.resetConstructionButton) {
       const collaborativePhase = state.game.phase === "collaborative_construction";
       const teacherReset = roleIsTeacher();
@@ -558,21 +417,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     }
     syncCollaborativeMoveSubmitButton();
     syncHighlightGuide();
-    // if (els.proposalsPanel) {
-    //   // Teacher-only proposal review/scoring. Students submit from the board
-    //   // controls and execute later from node detail in the puzzle board.
-    //   els.proposalsPanel.hidden = state.game.phase === "setup" || !roleIsTeacher();
-    // }
-    // Students read the story on their board, so the duplicated source text is
-    // teacher-only (kept for students in graph-only games where it is the only
-    // copy of their assigned texts).
-    //els.assignedTexts.hidden = !roleIsTeacher() && boardVisible;
-    // if (els.proposalsPanel && els.belowBoard && proposalsHome) {
-    //   if (els.proposalsPanel.parentElement === els.belowBoard) {
-    //     proposalsHome.insertBefore(els.proposalsPanel, els.scoringPanel);
-    //   }
-    //   els.belowBoard.hidden = true;
-    // }
     if (els.proposalsTitle) {
       els.proposalsTitle.textContent = "Proposals";
     }
@@ -602,490 +446,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     renderWorkspacePanels();
     maybeOpenPhaseHelpForPhase();
   }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  function populateNodeAndEdgeControls() {
-    const nodeSelects = [
-      els.proposalForm.elements.source,
-      els.proposalForm.elements.target,
-    ];
-    nodeSelects.forEach((select) => fillNodeSelect(select));
-    fillEdgeSelect(els.proposalForm.elements.edgeId);
-    syncProposalFields();
-  }
-
-  function fillNodeSelect(select) {
-    const current = select.value;
-    select.innerHTML = state.game.nodes.map((node) => (
-      `<option value="${escapeHtml(node.id)}">${escapeHtml(node.label)}</option>`
-    )).join("");
-    if ([...select.options].some((option) => option.value === current)) select.value = current;
-  }
-
-  function fillEdgeSelect(select) {
-    const current = select.value;
-    select.innerHTML = state.game.sharedEdges.map((edge) => (
-      `<option value="${escapeHtml(edge.id)}">${escapeHtml(edgeLabel(edge))}</option>`
-    )).join("");
-    if ([...select.options].some((option) => option.value === current)) select.value = current;
-  }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
   observeMultiplayerGraphLayout();
 

@@ -155,7 +155,6 @@ window.applyPuzzleProgress = applyPuzzleProgress;
 }
 
 export function createMultiplayerPuzzleBridge({
-  clone,
   collaborativeProgressChange,
   els,
   puzzleProgressSignature,
@@ -167,6 +166,10 @@ export function createMultiplayerPuzzleBridge({
   state,
   userName,
 }) {
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
   let privateBoardMode = null;
 
   function usesInitialProposalPuzzleBoard() {

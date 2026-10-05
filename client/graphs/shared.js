@@ -1,8 +1,4 @@
 export function createSharedGraph({
-  SHARED_GRAPH_ZOOM_FLOOR,
-  SHARED_GRAPH_ZOOM_MAX,
-  SHARED_GRAPH_ZOOM_STEP,
-  SHARED_PUZZLE_BOARD_SIDE,
   api,
   appendSvgArrowMarker,
   canEditCollaborativePuzzleBoard,
@@ -37,6 +33,11 @@ export function createSharedGraph({
   usesPrivatePuzzleBoard,
   usesPuzzleBoardSharedGraph,
 }) {
+  const SHARED_PUZZLE_BOARD_SIDE = 2800;
+  const SHARED_GRAPH_ZOOM_FLOOR = 0.1;
+  const SHARED_GRAPH_ZOOM_MAX = 2.4;
+  const SHARED_GRAPH_ZOOM_STEP = 0.1;
+
   let activeSharedGraphPan = null;
 
   function canExecuteProposal(proposal) {

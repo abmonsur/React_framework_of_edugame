@@ -6,9 +6,9 @@ export function createProposals({
   escapeHtml,
   formData,
   nodeLabel,
+  edgeLabel,
   renderComparisonView,
   renderGame,
-  resetForm,
   roleIsTeacher,
   saveCurrentPuzzleProgress,
   setStatus,
@@ -17,6 +17,37 @@ export function createProposals({
   state,
   userName,
 }) {
+  function resetForm(form) {
+    form.reset();
+    syncProposalFields();
+  }
+
+  function populateNodeAndEdgeControls() {
+    const nodeSelects = [
+      els.proposalForm.elements.source,
+      els.proposalForm.elements.target,
+    ];
+    nodeSelects.forEach((select) => fillNodeSelect(select));
+    fillEdgeSelect(els.proposalForm.elements.edgeId);
+    syncProposalFields();
+  }
+
+  function fillNodeSelect(select) {
+    const current = select.value;
+    select.innerHTML = state.game.nodes.map((node) => (
+      `<option value="${escapeHtml(node.id)}">${escapeHtml(node.label)}</option>`
+    )).join("");
+    if ([...select.options].some((option) => option.value === current)) select.value = current;
+  }
+
+  function fillEdgeSelect(select) {
+    const current = select.value;
+    select.innerHTML = state.game.sharedEdges.map((edge) => (
+      `<option value="${escapeHtml(edge.id)}">${escapeHtml(edgeLabel(edge))}</option>`
+    )).join("");
+    if ([...select.options].some((option) => option.value === current)) select.value = current;
+  }
+
   let selectedTeacherProposalPlayerId = null;
 
   function canSubmitProposal() {
@@ -939,6 +970,8 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
   }
 
   return {
+    resetForm,
+    populateNodeAndEdgeControls,
     canSubmitProposal,
     submitProposal,
     submitPuzzleProposal,

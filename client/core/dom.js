@@ -223,3 +223,7 @@ export function escapeMultiplayerHtml(value) {
     "'": "&#039;",
   }[char]));
 }
+
+export function formData(form) {
+    return Object.fromEntries(new FormData(form).entries());
+  }

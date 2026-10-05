@@ -1,8 +1,6 @@
+export const SUBMISSION_BOARD_ZOOM_STEP = 0.1;
+
 export function createSubmissionGraph({
-  SUBMISSION_BOARD_BASE_SIDE,
-  SUBMISSION_BOARD_ZOOM_MAX,
-  SUBMISSION_BOARD_ZOOM_MIN,
-  SUBMISSION_BOARD_ZOOM_STEP,
   appendSvgArrowMarker,
   appendSvgLabel,
   clampNumber,
@@ -20,6 +18,10 @@ export function createSubmissionGraph({
   submissionRectAnchor,
   submissionRectCenter,
 }) {
+  const SUBMISSION_BOARD_ZOOM_MIN = 0.5;
+  const SUBMISSION_BOARD_ZOOM_MAX = 2.4;
+  const SUBMISSION_BOARD_BASE_SIDE = 2800;
+
   let submissionBoardRenderCount = 0;
 
   let activeSubmissionBoardPan = null;
