@@ -76,7 +76,6 @@ export function createGameSession({
 
   function startPolling() {
     stopPolling();
-    if (state.localMode) return;
     let pollBusy = false;
     state.pollId = window.setInterval(() => {
       // Never stack a new poll on one still in flight (slow links pile up otherwise).

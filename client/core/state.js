@@ -42,7 +42,6 @@ export function createMultiplayerState(safeStorageGet) {
     user: null,
     games: [],
     game: null,
-    localMode: false,
     selectedGameId: safeStorageGet("mpGameId"),
     selectedProposalId: "",
     comparisonLeftId: "",
