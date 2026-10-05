@@ -3,6 +3,9 @@
 // The matching URL guarantees the puzzle entry runs before multiplayer,
 // including when both entries are requested independently by index.html.
 import "./app.js?v=80";
+import { createApiClient } from "./client/core/api.js";
+import { createAuthentication, setFormPending } from "./client/session/authentication.js";
+import { createGameSession } from "./client/session/games.js";
 import { createMultiplayerState } from "./client/core/state.js";
 import {
   collectMultiplayerElements, cssEscape, escapeMultiplayerHtml as escapeHtml,
@@ -269,91 +272,31 @@ function getAvailableWorkspaceTabs() {
 }
   clearLegacySessionStorage();
 
+  const { api, discoverApiBase } = createApiClient({
+    state, setStatus, updateBuildBadge,
+    handleSessionExpired: () => handleSessionExpired(),
+  });
+  const {
+    loadGames, loadGame, closeGameView, startPolling, stopPolling,
+    renderGameList, renderCompletedGameList, refreshSession,
+    bindGameSessionForms, bindEndGameButton, invalidateGameLoads,
+  } = createGameSession({
+    state, els, api, setStatus, renderGame,
+    renderAuthState: () => renderAuthState(), showHomeView,
+    roleIsTeacher, phaseLabel, formData, resetForm,
+  });
+  const {
+    renderAuthState, handleSessionExpired, restoreAuthentication,
+    bindAuthenticationDialogs, bindAuthenticationForms,
+  } = createAuthentication({
+    state, els, api, setStatus, loadGames, stopPolling, invalidateGameLoads,
+    renderGame, showHomeView, syncSubmitPuzzleButton, formData, normalizeLocalUsername,
+  });
 
 
 
 
-  function apiUrl(path) {
-    return `${state.apiBase || ""}${path}`;
-  }
 
-  async function api(path, options = {}) {
-    if (!state.apiReady) {
-      const ready = await discoverApiBase();
-      if (!ready) {
-        throw new Error("Shared multiplayer server is not reachable. Start it with node server.js and open the URL it prints.");
-      }
-    }
-
-    const headers = {
-      ...(options.headers || {}),
-    };
-    if (options.ifNoneMatch) headers["If-None-Match"] = options.ifNoneMatch;
-    if (state.token) headers.Authorization = `Bearer ${state.token}`;
-    if (options.rawBody !== undefined && options.contentType) headers["content-type"] = options.contentType;
-    if (options.body !== undefined) headers["content-type"] = "application/json";
-
-    let response;
-    try {
-      response = await fetch(apiUrl(path), {
-        method: options.method || "GET",
-        headers,
-        body: options.rawBody !== undefined
-          ? options.rawBody
-          : options.body === undefined
-            ? undefined
-            : JSON.stringify(options.body),
-      });
-    } catch {
-      state.apiReady = false;
-      const rediscovered = await discoverApiBase();
-      if (rediscovered) return api(path, options);
-      throw new Error("Shared multiplayer server is not reachable. Start it with node server.js and open the URL it prints.");
-    }
-
-    api.lastEtag = response.headers.get("etag") || "";
-    if (response.status === 304) return { notModified: true };
-
-    const responseText = await response.text();
-    let payload = {};
-    if (responseText) {
-      try {
-        payload = JSON.parse(responseText);
-      } catch {
-        payload = {};
-      }
-    }
-
-    if (!response.ok) {
-      const previousApiBase = state.apiBase || "";
-      const authEndpoint = ["/api/login", "/api/register"].includes(path);
-      const hasApiErrorPayload = Object.prototype.hasOwnProperty.call(payload, "error");
-      const shouldTryAnotherApiBase = (!hasApiErrorPayload && [404, 405, 501].includes(response.status))
-        || (authEndpoint && Boolean(previousApiBase) && [401, 409].includes(response.status));
-      if (shouldTryAnotherApiBase) {
-        state.apiReady = false;
-        const rediscovered = await discoverApiBase({ skip: [previousApiBase] });
-        if (rediscovered && (state.apiBase || "") !== previousApiBase) return api(path, options);
-        state.apiBase = previousApiBase;
-      }
-      if (response.status === 401 && state.token && !authEndpoint && path !== "/api/logout") {
-        // The stored token no longer matches a server session (logged out in
-        // another tab, server store reset, ...). Return to the landing page.
-        handleSessionExpired();
-        const sessionError = new Error("Your session has expired. Please log in again.");
-        sessionError.status = 401;
-        throw sessionError;
-      }
-      const textDetail = responseText && !payload.error
-        ? ` ${responseText.slice(0, 120).replace(/\s+/g, " ")}`
-        : "";
-      const error = new Error(payload.error || `HTTP ${response.status} from ${apiUrl(path)}.${textDetail}`);
-      error.status = response.status;
-      error.payload = payload;
-      throw error;
-    }
-    return payload;
-  }
 
   function formData(form) {
     return Object.fromEntries(new FormData(form).entries());
@@ -572,102 +515,7 @@ function getAvailableWorkspaceTabs() {
       return;
     }
 
-    if (!state.token) {
-      renderAuthState();
-      return;
-    }
-
-    try {
-      const { user } = await api("/api/me");
-      state.user = user;
-      renderAuthState();
-      await loadGames();
-    } catch (error) {
-      state.token = "";
-      safeStorageRemove("mpToken");
-      renderAuthState();
-      setStatus(error.message, true);
-    }
-  }
-
-  async function discoverApiBase(options = {}) {
-    return discoverApiBaseFromCandidates(apiBaseCandidates(options));
-  }
-
-  async function discoverApiBaseFromCandidates(candidates) {
-    for (const candidate of candidates) {
-      try {
-        const response = await fetch(`${candidate}/api/health`, {
-          method: "GET",
-          cache: "no-store",
-        });
-        if (!response.ok) continue;
-        const info = await response.json();
-        state.apiInfo = info && typeof info === "object" ? info : null;
-        updateBuildBadge();
-        state.apiBase = candidate;
-        if (candidate) {
-          safeStorageSet("mpApiBase", candidate);
-        } else {
-          safeStorageRemove("mpApiBase");
-        }
-        state.apiReady = true;
-        if (candidate && shouldMoveToDiscoveredServer(candidate)) {
-          setStatus(`Opening shared server at ${candidate}...`);
-          window.location.replace(`${candidate}${window.location.pathname}${window.location.search}${window.location.hash}`);
-        }
-        return true;
-      } catch {
-        // Try the next likely local server.
-      }
-    }
-    state.apiReady = false;
-    return false;
-  }
-
-  function shouldMoveToDiscoveredServer(candidate) {
-    if (!candidate || candidate === window.location.origin) return false;
-    try {
-      const current = new URL(window.location.origin);
-      const discovered = new URL(candidate);
-      const localHosts = new Set(["localhost", "127.0.0.1", "::1"]);
-      return current.protocol === discovered.protocol
-        && localHosts.has(current.hostname)
-        && localHosts.has(discovered.hostname)
-        && current.port !== discovered.port;
-    } catch {
-      return false;
-    }
-  }
-
-  function apiBaseCandidates(options = {}) {
-    const candidates = [];
-    const skip = new Set(options.skip || []);
-    const add = (value) => {
-      if (skip.has(value)) return;
-      if (!candidates.includes(value)) candidates.push(value);
-    };
-
-    add("");
-    const cachedApiBase = state.apiBase || "";
-    if (cachedApiBase) add(cachedApiBase);
-
-    const protocols = window.location.protocol === "https:" ? ["https:", "http:"] : ["http:"];
-    const hosts = [
-      window.location.hostname,
-      "localhost",
-      "127.0.0.1",
-    ].filter(Boolean);
-
-    protocols.forEach((protocol) => {
-      [...new Set(hosts)].forEach((host) => {
-        for (let port = 8000; port <= 8010; port += 1) {
-          const candidate = `${protocol}//${host}:${port}`;
-          if (candidate !== window.location.origin) add(candidate);
-        }
-      });
-    });
-    return candidates;
+    await restoreAuthentication();
   }
 
   let localStoreMemory = null;
@@ -2743,20 +2591,7 @@ function getAvailableWorkspaceTabs() {
   }
 
   function bindEvents() {
-    function openAuthDialog(dialog, statusLine) {
-      if (!dialog) return;
-      if (statusLine) {
-        statusLine.textContent = "";
-        statusLine.classList.remove("error");
-      }
-      dialog.showModal();
-      dialog.querySelector("input")?.focus();
-    }
-
-    els.showLoginButton?.addEventListener("click", () => openAuthDialog(els.loginDialog, els.loginDialogStatus));
-    els.showRegisterButton?.addEventListener("click", () => openAuthDialog(els.registerDialog, els.registerDialogStatus));
-    els.loginCancelButton?.addEventListener("click", () => els.loginDialog?.close());
-    els.registerCancelButton?.addEventListener("click", () => els.registerDialog?.close());
+    bindAuthenticationDialogs();
     els.toastClose?.addEventListener("click", closeToast);
     els.chatToggleButton?.addEventListener("click", () => {
       setChatCollapsed(!state.chatCollapsed);
@@ -2868,114 +2703,7 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
       toggleSharedPuzzleSidePanel("arguments");
     });
 
-    function setFormPending(form, pending) {
-      if (!form) return;
-      form.classList.toggle("pending", pending);
-      form.querySelectorAll("button").forEach((button) => {
-        button.disabled = pending;
-      });
-    }
-
-    function resetJoinFormForRetry() {
-      setFormPending(els.joinGameForm, false);
-      const joinInput = els.joinGameForm?.elements?.joinCode;
-      if (joinInput) {
-        joinInput.value = "";
-        if (!els.joinGameForm.hidden) joinInput.focus();
-      }
-    }
-
-    async function refreshSession() {
-      joinSubmitSeq += 1;
-      gameLoadSeq += 1;
-      setFormPending(els.createGameForm, false);
-      resetJoinFormForRetry();
-
-      if (!state.user) {
-        renderAuthState();
-        setStatus("");
-        return;
-      }
-
-      const openGameId = state.game?.id || "";
-      setStatus("Refreshing...");
-      try {
-        await loadGames();
-        if (openGameId) {
-          await loadGame(openGameId);
-          setStatus("Game refreshed.");
-          return;
-        }
-        state.selectedGameId = "";
-        safeStorageRemove("mpGameId");
-        renderGame();
-        renderGameList();
-        setStatus("");
-      } catch (error) {
-        setStatus(error.message, true);
-      }
-    }
-
-    // Enter in any dialog field submits its form (explicitly, so exactly once).
-    [els.loginForm, els.registerForm].forEach((form) => {
-      form.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && event.target.matches("input")) {
-          event.preventDefault();
-          form.requestSubmit();
-        }
-      });
-    });
-
-    els.loginForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      setFormPending(els.loginForm, true);
-      try {
-        await submitAuth("/api/login", formData(els.loginForm));
-      } finally {
-        setFormPending(els.loginForm, false);
-      }
-    });
-
-    els.registerForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      setFormPending(els.registerForm, true);
-      try {
-        await submitRegister(formData(els.registerForm));
-      } finally {
-        setFormPending(els.registerForm, false);
-      }
-    });
-
-    els.logoutButton.addEventListener("click", async () => {
-      try {
-        await api("/api/logout", { method: "POST", body: {} });
-      } catch {
-        // Local cleanup still matters if the server session was already gone.
-      }
-      gameLoadSeq += 1;
-      state.token = "";
-      state.user = null;
-      state.game = null;
-      state.games = [];
-      state.selectedGameId = "";
-      state.selectedProposalId = "";
-      state.comparisonLeftId = "";
-      state.comparisonRightId = "";
-      state.comparisonOverlayOpen = false;
-      state.comparisonHost = "graph";
-      state.renderedPuzzleKey = "";
-      state.pendingPuzzleProgress = null;
-      if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
-      state.puzzleSaveTimer = null;
-      state.collaborativeMovePending = false;
-      state.collaborativePuzzleRenderBaseline = null;
-      safeStorageRemove("mpToken");
-      safeStorageRemove("mpGameId");
-      stopPolling();
-      renderGame();
-      renderAuthState();
-      setStatus("Logged out.");
-    });
+    bindAuthenticationForms();
     els.headerPlayersButton?.addEventListener("click", event => {
       event.stopPropagation();
       const isOpen = !els.headerPlayersCard.hidden;
@@ -3191,53 +2919,7 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
       return submissionCount >= 2 ? "submissions" : "";
     }
 
-    els.createGameForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const file = els.createGameForm.elements.zipFile.files[0];
-      if (!file) {
-        setStatus("Choose a game file (SIM ZIP) first.", true);
-        return;
-      }
-      setFormPending(els.createGameForm, true);
-      try {
-        const data = formData(els.createGameForm);
-        const title = String(data.title || "").trim() || file.name.replace(/\.zip$/i, "");
-        const { game } = await api("/api/games", { method: "POST", body: { title } });
-        setStatus(`Importing ${file.name}...`);
-        const buffer = await file.arrayBuffer();
-        await api(`/api/games/${game.id}/import-zip?title=${encodeURIComponent(title)}`, {
-          method: "POST",
-          rawBody: buffer,
-          contentType: "application/zip",
-        });
-        resetForm(els.createGameForm);
-        await loadGame(game.id);
-        setStatus(`Game "${title}" created. Join code: ${state.game?.joinCode || ""}.`);
-      } catch (error) {
-        setStatus(error.message, true);
-      } finally {
-        setFormPending(els.createGameForm, false);
-      }
-    });
-
-    els.joinGameForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const joinSeq = ++joinSubmitSeq;
-      setFormPending(els.joinGameForm, true);
-      try {
-        const data = formData(els.joinGameForm);
-        const { game } = await api("/api/games/join", { method: "POST", body: { joinCode: data.joinCode } });
-        if (joinSeq !== joinSubmitSeq) return;
-        resetForm(els.joinGameForm);
-        await loadGame(game.id);
-        if (joinSeq !== joinSubmitSeq) return;
-        setStatus("Joined game.");
-      } catch (error) {
-        if (joinSeq === joinSubmitSeq) setStatus(error.message, true);
-      } finally {
-        if (joinSeq === joinSubmitSeq) setFormPending(els.joinGameForm, false);
-      }
-    });
+    bindGameSessionForms();
 
     async function changePhase(targetPhase, button) {
       if (!targetPhase) return;
@@ -3267,32 +2949,8 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
       const index = PHASE_ORDER.indexOf(state.game?.phase);
       changePhase(index > 0 ? PHASE_ORDER[index - 1] : null, els.prevPhaseButton);
     });
-    els.endGameButton?.addEventListener("click", async () => {
-      if (!state.game || state.game.phase !== "final_results") {
-        return;
-      }
+    bindEndGameButton();
 
-      const confirmed = window.confirm(
-        "End this game? It will be moved to Completed Games."
-      );
-
-      if (!confirmed) return;
-
-      try {
-
-        const result = await api(`/api/games/${state.game.id}/end`, {
-          method: "POST"
-        });
-
-        closeGameView();
-
-        await loadGames();
-
-        showHomeView();
-      } catch (error) {
-      }
-    });
-    
     els.resetConstructionButton?.addEventListener("click", () => {
       resetConstruction().catch((error) => setStatus(error.message, true));
     });
@@ -3354,45 +3012,6 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
     });
   }
 
-  async function applyAuthResult(result) {
-    state.token = result.token;
-    state.user = result.user;
-    const savedToken = safeStorageSet("mpToken", state.token);
-    // A fresh login always lands in the lobby, never in a leftover game.
-    state.selectedGameId = "";
-    state.game = null;
-    safeStorageRemove("mpGameId");
-    // Show the signed-in workspace right away; the game data streams in behind it.
-    renderAuthState();
-    // Every fresh login starts on the Home page.
-    showHomeView();
-    setStatus(sharedServerStatus(`Signed in as ${state.user.username}.${savedToken ? "" : " Session storage is unavailable, so reload will sign out."}`), !savedToken);
-    els.gameList.innerHTML = "<p>Loading your games…</p>";
-    await loadGames();
-  }
-
-  async function submitRegister(body) {
-    try {
-      const result = await api("/api/register", { method: "POST", body });
-      await applyAuthResult(result);
-    } catch (error) {
-      if (error.status === 409) {
-        try {
-          const result = await api("/api/login", {
-            method: "POST",
-            body: { username: body.username, password: body.password },
-          });
-          await applyAuthResult(result);
-          setStatus(sharedServerStatus(`Signed in as ${state.user.username}.`));
-          return;
-        } catch {
-          setStatus("That username already exists. Use Login, or choose a different username.", true);
-          return;
-        }
-      }
-      setStatus(error.message, true);
-    }
-  }
   function maybeOpenPhaseHelpForPhase() {
     const phase = state.game?.phase;
     if (!phase || phase === lastPhaseHelpPhase) return;
@@ -3406,62 +3025,6 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
       }, 5000);
     });
   }
-  function localStoredUserForCredentials(body) {
-    try {
-      const localStore = JSON.parse(safeStorageGet(LOCAL_STORE_KEY) || "null");
-      const username = normalizeLocalUsername(body.username);
-      const password = String(body.password || "");
-      return (localStore?.users || []).find((user) => (
-        normalizeLocalUsername(user.username) === username
-        && String(user.password || "") === password
-        && ["teacher", "student"].includes(user.role)
-      )) || null;
-    } catch {
-      return null;
-    }
-  }
-
-  async function migrateLocalLoginToServer(body) {
-    const localUser = localStoredUserForCredentials(body);
-    if (!localUser) return false;
-    try {
-      const result = await api("/api/register", {
-        method: "POST",
-        body: {
-          username: normalizeLocalUsername(localUser.username),
-          password: String(body.password || ""),
-          role: localUser.role,
-        },
-      });
-      await applyAuthResult(result);
-      setStatus(sharedServerStatus(`Signed in as ${state.user.username}.`));
-      return true;
-    } catch (error) {
-      if (error.status === 409) {
-        setStatus("That account exists on the shared server with a different password.", true);
-        return true;
-      }
-      throw error;
-    }
-  }
-
-  async function submitAuth(path, body) {
-    try {
-      const result = await api(path, { method: "POST", body });
-      await applyAuthResult(result);
-    } catch (error) {
-      if (path === "/api/login" && error.status === 401) {
-        try {
-          if (await migrateLocalLoginToServer(body)) return;
-        } catch (migrationError) {
-          setStatus(migrationError.message, true);
-          return;
-        }
-      }
-      setStatus(error.message, true);
-    }
-  }
-
   async function submitProposal() {
     const data = formData(els.proposalForm);
     const change = { action: data.action };
@@ -3671,163 +3234,6 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
     setStatus("Correction approval recorded.");
   }
 
-  async function loadGames() {
-    if (!state.user) return;
-    const payload = await api("/api/games");
-    const games = payload.games || [];
-
-    state.games = games.filter((game) => !game.completedAt);
-    state.completedGames = games.filter((game) => game.completedAt);
-
-    renderGameList();
-    renderCompletedGameList();
-
-    if (state.selectedGameId && !state.games.some((game) => game.id === state.selectedGameId)) {
-      closeGameView();
-    }
-    // Never auto-open a game: the game view only opens on an explicit click/join/create.
-  }
-
-  // Generation counter: leaving a game (or losing the session) invalidates any
-  // game fetch still in flight, so a slow response can't reopen the game view.
-  let gameLoadSeq = 0;
-  // Generation counter for join attempts: Refresh can abandon a slow join
-  // request so its late response does not reopen the loading state.
-  let joinSubmitSeq = 0;
-  // Last-seen etag per game: unchanged games poll as cheap 304s.
-  const gameEtags = new Map();
-
-  async function loadGame(gameId = state.selectedGameId) {
-    if (!gameId) return;
-    const seq = gameLoadSeq;
-    const sameGameOpen = state.game?.id === gameId;
-    const payload = await api(`/api/games/${gameId}`, {
-      ifNoneMatch: sameGameOpen ? gameEtags.get(gameId) : undefined,
-    });
-    if (seq !== gameLoadSeq) return;
-    if (payload.notModified) return;
-    gameEtags.set(gameId, api.lastEtag);
-    const { game } = payload;
-    if (state.game?.id && state.game.id !== game.id) {
-      state.selectedProposalId = "";
-      state.comparisonLeftId = "";
-      state.comparisonRightId = "";
-      state.comparisonOverlayOpen = false;
-      state.comparisonHost = "graph";
-    }
-    state.game = game;
-    state.selectedGameId = game.id;
-    safeStorageSet("mpGameId", game.id);
-    renderGame();
-    if (!state.pollId) startPolling();
-  }
-
-  function handleSessionExpired() {
-    gameLoadSeq += 1;
-    state.token = "";
-    state.user = null;
-    state.game = null;
-    state.games = [];
-    state.selectedGameId = "";
-    state.selectedProposalId = "";
-    state.comparisonLeftId = "";
-    state.comparisonRightId = "";
-    state.comparisonOverlayOpen = false;
-    state.comparisonHost = "graph";
-    state.renderedPuzzleKey = "";
-    state.pendingPuzzleProgress = null;
-    if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
-    state.puzzleSaveTimer = null;
-    state.collaborativeMovePending = false;
-    state.collaborativePuzzleRenderBaseline = null;
-    safeStorageRemove("mpToken");
-    safeStorageRemove("mpGameId");
-    stopPolling();
-    renderGame();
-    renderAuthState();
-  }
-
-  function closeGameView() {
-    gameLoadSeq += 1;
-    state.game = null;
-    state.selectedGameId = "";
-    state.selectedProposalId = "";
-    state.comparisonLeftId = "";
-    state.comparisonRightId = "";
-    state.comparisonOverlayOpen = false;
-    state.comparisonHost = "graph";
-    state.renderedPuzzleKey = "";
-    state.collaborativeMovePending = false;
-    state.collaborativePuzzleRenderBaseline = null;
-    safeStorageRemove("mpGameId");
-    stopPolling();
-    renderGame();
-    renderGameList();
-  }
-
-  function startPolling() {
-    stopPolling();
-    if (state.localMode) return;
-    let pollBusy = false;
-    state.pollId = window.setInterval(() => {
-      // Never stack a new poll on one still in flight (slow links pile up otherwise).
-      if (!state.selectedGameId || pollBusy) return;
-      pollBusy = true;
-      loadGame(state.selectedGameId)
-        .catch((error) => setStatus(error.message, true))
-        .finally(() => { pollBusy = false; });
-    }, 3000);
-  }
-
-  function stopPolling() {
-    if (state.pollId) window.clearInterval(state.pollId);
-    state.pollId = null;
-  }
-
-  function renderAuthState() {
-    const signedIn = Boolean(state.user);
-    document.body.classList.toggle("pre-auth", !signedIn);
-    if (signedIn) {
-      if (els.loginDialog?.open) els.loginDialog.close();
-      if (els.registerDialog?.open) els.registerDialog.close();
-    }
-    els.authView.hidden = signedIn;
-    els.sessionView.hidden = !signedIn;
-    els.logoutButton.hidden = !signedIn;
-    if (els.backToMenuButton) els.backToMenuButton.hidden = !signedIn || !state.game;
-    els.userBadge.textContent = signedIn ? `${state.user.username} (${state.user.role})` : "Not signed in";
-    const isTeacher = state.user?.role === "teacher";
-    const dashboardEyebrow = document.querySelector("#mpDashboardEyebrow");
-    const dashboardTitle = document.querySelector("#mpDashboardTitle");
-    const dashboardSubtitle = document.querySelector("#mpDashboardSubtitle");
-    if (dashboardEyebrow) {
-      dashboardEyebrow.textContent =
-        isTeacher ? "TEACHER DASHBOARD" : "STUDENT DASHBOARD";
-    }
-    if (dashboardTitle) {
-      dashboardTitle.textContent =
-        isTeacher ? "Manage Your Games" : `Welcome, ${state.user?.username || "Student"}`;
-    }
-    if (dashboardSubtitle) {
-      dashboardSubtitle.textContent = isTeacher
-        ? "Create a new game or continue an active classroom session."
-        : "Join your class game or continue where you left off.";
-    }
-    document.body.classList.toggle("mp-teacher", signedIn && isTeacher);
-    document.body.classList.toggle("mp-student",signedIn && !isTeacher);
-    els.createGameForm.hidden = !isTeacher;
-    els.joinGameForm.hidden = signedIn && isTeacher;
-    if (els.gameListTitle) {
-      els.gameListTitle.textContent = isTeacher ? "Moderate an ongoing game" : "Rejoin your game";
-    }
-    document.body.classList.toggle("mp-in-game", signedIn && Boolean(state.game));
-    if (!signedIn) {
-      els.workspace.hidden = true;
-      els.gameList.innerHTML = "";
-    }
-    syncSubmitPuzzleButton();
-  }
-
   function showHomeView() {
     if (!els.homeView || !els.myGamesView) return;
     // If a game is currently open, exit it using the
@@ -3883,218 +3289,6 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
       setStatus(error.message, true);
     });
   }
-  function renderGameList() {
-    els.gameList.innerHTML = "";
-    const isTeacher = roleIsTeacher();
-    // Change heading based on role.
-    if (els.gameListTitle) {
-      els.gameListTitle.textContent = isTeacher
-        ? "Active Games"
-        : "Your Active Games";
-    }
-    // Update active game count.
-    const countBadge = document.querySelector("#mpActiveGameCount");
-    if (countBadge) {
-      countBadge.textContent =
-        `${state.games.length} ${state.games.length === 1 ? "Game" : "Games"}`;
-      countBadge.hidden = state.games.length === 0;
-    }
-    // Empty state.
-    if (!state.games.length) {
-      const empty = document.createElement("div");
-      empty.className = "mp-games-empty";
-      empty.innerHTML = `
-        <div class="mp-games-empty-icon" aria-hidden="true">○</div>
-        <strong>
-          ${isTeacher
-            ? "No active games"
-            : "You haven't joined a game yet"}
-        </strong>
-        <p>
-          ${isTeacher
-            ? "Create a new game to start a classroom session."
-            : "Enter the code from your teacher to join a game."}
-        </p>
-      `;
-      els.gameList.append(empty);
-      return;
-    }
-    state.games.forEach((game) => {
-      const card = document.createElement("article");
-      card.className = "mp-game-card";
-      // Highlight currently selected game if there is one.
-      if (game.id === state.selectedGameId) {
-        card.classList.add("selected");
-      }
-      const content = document.createElement("div");
-      content.className = "mp-game-card-content";
-
-
-      // -----------------------------------------
-      // Card heading
-      // -----------------------------------------
-      const heading = document.createElement("div");
-      heading.className = "mp-game-card-heading";
-      const titleGroup = document.createElement("div");
-      titleGroup.className = "mp-game-card-title-group";
-      const title = document.createElement("h4");
-      title.textContent = game.title || "MOSAIC Game";
-      const phase = document.createElement("p");
-      phase.className = "mp-game-card-phase";
-      phase.textContent = phaseLabel(game.phase);
-      titleGroup.append(title, phase);
-      // Active status
-      const status = document.createElement("span");
-      status.className = "mp-game-status";
-      const statusDot = document.createElement("span");
-      statusDot.className = "mp-game-status-dot";
-      statusDot.setAttribute("aria-hidden", "true");
-      const statusText = document.createElement("span");
-      statusText.textContent = "Active";
-      status.append(statusDot, statusText);
-      heading.append(titleGroup, status);
-      // -----------------------------------------
-      // Card footer
-      // -----------------------------------------
-
-      const footer = document.createElement("div");
-      footer.className = "mp-game-card-footer";
-      const helper = document.createElement("span");
-      helper.className = "mp-game-card-helper";
-      helper.textContent = isTeacher
-        ? "Classroom session"
-        : "Continue your session";
-
-      // Open / Continue button
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "mp-open-game-button";
-      button.textContent = isTeacher
-        ? "Open Game →"
-        : "Continue →";
-      // IMPORTANT:
-      // Keep your existing loadGame logic.
-      button.addEventListener("click", async () => {
-        const buttons =
-          Array.from(els.gameList.querySelectorAll("button"));
-        buttons.forEach((candidate) => {
-          candidate.disabled = true;
-        });
-        button.classList.add("mp-btn-loading");
-        try {
-          await loadGame(game.id);
-        } catch (error) {
-          setStatus(error.message, true);
-        } finally {
-          button.classList.remove("mp-btn-loading");
-          buttons.forEach((candidate) => {
-            candidate.disabled = false;
-          });
-        }
-      });
-      footer.append(helper, button);
-      content.append(heading, footer);
-      card.append(content);
-      els.gameList.append(card);
-    });
-  }
-    function renderCompletedGameList() {
-      if (!els.pastGamesList) return;
-
-      els.pastGamesList.innerHTML = "";
-      const games = state.completedGames || [];
-
-      if (!games.length) {
-        const empty = document.createElement("div");
-        empty.className = "mp-games-empty";
-        empty.innerHTML = `
-          <div class="mp-games-empty-icon" aria-hidden="true">✓</div>
-          <strong>No completed games yet</strong>
-          <p>Completed MOSAIC sessions will appear here.</p>
-        `;
-        els.pastGamesList.append(empty);
-        return;
-      }
-
-      games
-        .slice()
-        .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt))
-        .forEach((game) => {
-          const card = document.createElement("article");
-          card.className = "mp-game-card mp-completed-game-card";
-
-          const content = document.createElement("div");
-          content.className = "mp-game-card-content";
-
-          const heading = document.createElement("div");
-          heading.className = "mp-game-card-heading";
-
-          const titleGroup = document.createElement("div");
-          titleGroup.className = "mp-game-card-title-group";
-
-          const title = document.createElement("h4");
-          title.textContent = game.title || "MOSAIC Game";
-
-          const phase = document.createElement("p");
-          phase.className = "mp-game-card-phase";
-          phase.textContent = "Final Results";
-
-          titleGroup.append(title, phase);
-
-          const status = document.createElement("span");
-          status.className = "mp-game-status mp-game-status-completed";
-
-          const statusDot = document.createElement("span");
-          statusDot.className = "mp-game-status-dot";
-          statusDot.setAttribute("aria-hidden", "true");
-
-          const statusText = document.createElement("span");
-          statusText.textContent = "Completed";
-
-          status.append(statusDot, statusText);
-          heading.append(titleGroup, status);
-
-          const footer = document.createElement("div");
-          footer.className = "mp-game-card-footer";
-
-          const helper = document.createElement("span");
-          helper.className = "mp-game-card-helper";
-
-          const completedDate = new Date(game.completedAt);
-
-          helper.textContent = Number.isNaN(completedDate.getTime())
-            ? "Completed session"
-            : `Completed ${completedDate.toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-                year: "numeric"
-              })}`;
-
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "mp-open-game-button";
-          button.textContent = "View Results →";
-
-          button.addEventListener("click", async () => {
-            button.disabled = true;
-            button.classList.add("mp-btn-loading");
-
-            try {
-              await loadGame(game.id);
-            } catch (error) {
-              setStatus(error.message, true);
-            } finally {
-              button.classList.remove("mp-btn-loading");
-              button.disabled = false;
-            }
-          });
-
-          footer.append(helper, button);
-          content.append(heading, footer);
-          card.append(content);
-          els.pastGamesList.append(card);
-        });
-    }
   function renderPhaseProgress() {
     if (!els.phaseProgress) return;
     els.phaseProgress.innerHTML = "";
