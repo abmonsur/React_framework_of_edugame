@@ -3,6 +3,11 @@
 // The matching URL guarantees the puzzle entry runs before multiplayer,
 // including when both entries are requested independently by index.html.
 import "./app.js?v=80";
+import { createWorkspaceNavigation } from "./client/workspace/navigation.js";
+import { createPhaseControls, PHASE_LABELS, PHASE_ORDER, phaseLabel } from "./client/workspace/phases.js";
+import { createDiscussion } from "./client/multiplayer/discussion.js";
+import { createChat } from "./client/multiplayer/chat.js";
+import { createCorrectionsResults } from "./client/multiplayer/corrections-results.js";
 import { createApiClient } from "./client/core/api.js";
 import { createAuthentication, setFormPending } from "./client/session/authentication.js";
 import { createGameSession } from "./client/session/games.js";
@@ -33,15 +38,6 @@ import {
   const SHARED_GRAPH_ZOOM_FLOOR = 0.1;
   const SHARED_GRAPH_ZOOM_MAX = 2.4;
   const SHARED_GRAPH_ZOOM_STEP = 0.1;
-  const PHASE_LABELS = {
-    setup: "Setup",
-    initial_proposals: "Initial Proposals",
-    collaborative_construction: "Collaborative Construction",
-    scoring_discussion: "Scoring and Discussion",
-    corrections: "Corrections",
-    final_results: "Final Results",
-  };
-  const PHASE_ORDER = Object.keys(PHASE_LABELS);
   const COMPARISON_LENSES = [
     {
       id: "submissions",
@@ -80,59 +76,6 @@ import {
   const els = collectMultiplayerElements();
   const { setStatus, showToast, closeToast, updateBuildBadge } = createMultiplayerFeedback(els);
 
-  const PHASE_HELP = {
-    setup: {
-      title: "Setup",
-      description: "Prepare for the activity and review the source material.",
-      teacher: "Review the game setup, make sure players are ready, then begin Initial Proposals.",
-      student: "Review the source material and assignments. Wait for the teacher to begin Initial Proposals."
-    },
-
-    initial_proposals: {
-      title: "Initial Proposals",
-      description: "Each player creates their own interpretation of the story.",
-      teacher: "Monitor student submissions. When everyone has submitted their proposal, move the group to Collaborative Construction.",
-      student: "Build your own story graph by connecting story elements to events, then submit your proposal."
-    },
-
-    collaborative_construction: {
-      title: "Collaborative Construction",
-      description: "Compare ideas and work together to create a shared story graph.",
-      teacher: "Guide the group as students compare proposals and construct their shared graph.",
-      student: "Compare proposals, discuss different connections, and work with your group to build the shared story graph."
-    },
-
-    scoring_discussion: {
-      title: "Scoring & Discussion",
-      description: "Review the shared graph and discuss the group's reasoning.",
-      teacher: "Review the group's result and guide discussion around the connections and scoring.",
-      student: "Review the shared graph, discuss the group's choices, and explain the reasoning behind the connections."
-    },
-
-    corrections: {
-      title: "Corrections",
-      description: "Review the results and improve the story graph.",
-      teacher: "Guide students as they review their results and make final corrections.",
-      student: "Use the feedback and discussion to identify mistakes and correct the shared story graph."
-    },
-
-    final_results: {
-      title: "Final Results",
-      description: "Review the completed activity and final results.",
-      teacher: "Review the final graph and results with the group and discuss what they learned.",
-      student: "Review the final graph, your group's results, and how the completed story compares with your earlier ideas."
-    }
-  };
-
-  const DEFAULT_PHASE_TAB = {
-    setup: "source",
-    initial_proposals: "proposals",
-    collaborative_construction: "shared",
-    scoring_discussion: "results",
-    corrections: "corrections",
-    final_results: "results"
-  };
-
   if (!els.authView) return;
 
   // The proposals panel moves below the board for students; remember its home.
@@ -142,134 +85,9 @@ import {
   let activeSharedGraphPan = null;
   let selectedTeacherProposalPlayerId = null;
   let activeWorkspaceTab = null;
-  let previousWorkspacePhase = null;
   let privateBoardMode = null;
   let phaseIntroStep = 0;
   let selectedComparisonEventId = "";
-  let lastPhaseHelpPhase = null;
-function getAvailableWorkspaceTabs() {
-  const phase = state.game?.phase;
-
-  if (!phase) return [];
-
-  /* ============================
-     TEACHER
-     ============================ */
-
-  if (roleIsTeacher()) {
-    switch (phase) {
-      case "setup":
-        return [
-          "source",
-          "players",
-          "solution"
-        ];
-
-      case "initial_proposals":
-        return [
-          "source",
-          "proposals",
-          "solution"
-        ];
-
-      case "collaborative_construction":
-        return [
-          "source",
-          "proposals",
-          "shared",
-          "lenses"
-        ];
-
-      case "scoring_discussion":
-        return [
-          "source",
-          "proposals",
-          "shared",
-          "lenses",
-          "results"
-        ];
-
-      case "corrections":
-        return [
-          "source",
-          "proposals",
-          "shared",
-          "lenses",
-          "results",
-          "corrections"
-        ];
-
-      case "final_results":
-        return [
-          "source",
-          "proposals",
-          "shared",
-          "lenses",
-          "results"
-        ];
-
-      default:
-        return [];
-    }
-  }
-
-  /* ============================
-     STUDENT
-     ============================ */
-
-  switch (phase) {
-    case "setup":
-      return [
-        "source",
-        "players"
-      ];
-
-    case "initial_proposals":
-      return [
-        "source",
-        "proposals"
-      ];
-
-    case "collaborative_construction":
-      return [
-        "source",
-        "proposals",
-        "shared",
-        "lenses"
-      ];
-
-    case "scoring_discussion":
-      return [
-        "source",
-        "proposals",
-        "shared",
-        "lenses",
-        "results"
-      ];
-
-    case "corrections":
-      return [
-        "source",
-        "proposals",
-        "shared",
-        "lenses",
-        "results",
-        "corrections"
-      ];
-
-    case "final_results":
-      return [
-        "source",
-        "proposals",
-        "shared",
-        "lenses",
-        "results"
-      ];
-
-    default:
-      return [];
-  }
-}
   clearLegacySessionStorage();
 
   const { api, discoverApiBase } = createApiClient({
@@ -282,7 +100,7 @@ function getAvailableWorkspaceTabs() {
     bindGameSessionForms, bindEndGameButton, invalidateGameLoads,
   } = createGameSession({
     state, els, api, setStatus, renderGame,
-    renderAuthState: () => renderAuthState(), showHomeView,
+    renderAuthState: () => renderAuthState(), showHomeView: () => showHomeView(),
     roleIsTeacher, phaseLabel, formData, resetForm,
   });
   const {
@@ -290,8 +108,44 @@ function getAvailableWorkspaceTabs() {
     bindAuthenticationDialogs, bindAuthenticationForms,
   } = createAuthentication({
     state, els, api, setStatus, loadGames, stopPolling, invalidateGameLoads,
-    renderGame, showHomeView, syncSubmitPuzzleButton, formData, normalizeLocalUsername,
+    renderGame, showHomeView: () => showHomeView(), syncSubmitPuzzleButton, formData, normalizeLocalUsername,
   });
+
+  const {
+    showHomeView, showMyGamesView, renderWorkspaceTabs, renderWorkspacePanels,
+    showGameWorkspace, bindWorkspaceNavigation, bindLobbyNavigation,
+  } = createWorkspaceNavigation({
+    state, els,
+    workspace: {
+      get activeWorkspaceTab() { return activeWorkspaceTab; },
+      set activeWorkspaceTab(value) { activeWorkspaceTab = value; },
+    },
+    roleIsTeacher, closeGameView, loadGames, renderGameList, setStatus,
+    refreshSession, setPrivateBoardMode, renderComparisonView,
+  });
+  const {
+    renderPhaseProgress, renderPhaseDropdown, renderPhaseHelp, openPhaseHelp,
+    closePhaseHelp, maybeOpenPhaseHelpForPhase, renderPhaseControls,
+    bindPhaseHelpControls, bindPhaseTransitions,
+  } = createPhaseControls({ state, els, roleIsTeacher, api, renderGame, setStatus, escapeHtml });
+  const {
+    updateDiscussionFocus, discussionEventIdForNode, discussionEventLabel,
+    discussionFocusEventId, discussionItemForEvent, renderDiscussionPriorities,
+  } = createDiscussion({
+    state, els, api, renderGame, setStatus, roleIsTeacher, userName,
+    nodeLabel, edgeLabel, scoreStatusLabel, graphScoreForPhase, missingDiscussionEdgeId, escapeHtml,
+  });
+  const { renderChat, deleteChat, setChatCollapsed, syncChatDockState, phaseAllowsChat,
+    bindChatToggle, bindChatMessages } = createChat({
+    state, els, api, renderGame, setStatus, roleIsTeacher, userName, phaseLabel,
+    formData, resetForm, syncLayoutAfterChatDockChange,
+  });
+  const { submitCorrection, approveCorrection, renderScoring, renderFlatScoreIssues,
+    stat, renderFinalResults, renderCorrections } = createCorrectionsResults({
+    state, els, api, renderGame, setStatus, userName, edgeLabel, escapeHtml,
+    graphScoreForPhase, renderDiscussionPriorities,
+  });
+
 
 
 
@@ -309,10 +163,6 @@ function getAvailableWorkspaceTabs() {
 
   function roleIsTeacher() {
     return state.user?.role === "teacher";
-  }
-
-  function phaseLabel(phase) {
-    return PHASE_LABELS[phase] || phase || "Unknown";
   }
 
   function userName(userId) {
@@ -345,10 +195,6 @@ function getAvailableWorkspaceTabs() {
   function edgeLabel(edge) {
     if (!edge) return "Unknown edge";
     return `${nodeLabel(edge.source)} ${edge.label} ${nodeLabel(edge.target)}`;
-  }
-
-  function phaseAllowsChat(phase) {
-    return ["collaborative_construction", "scoring_discussion", "corrections", "final_results"].includes(phase);
   }
 
   function canSubmitProposal() {
@@ -2593,10 +2439,7 @@ function getAvailableWorkspaceTabs() {
   function bindEvents() {
     bindAuthenticationDialogs();
     els.toastClose?.addEventListener("click", closeToast);
-    els.chatToggleButton?.addEventListener("click", () => {
-      setChatCollapsed(!state.chatCollapsed);
-    });
-
+    bindChatToggle();
     els.graph?.addEventListener("click", (event) => {
       const nodeEl = event.target.closest(".mp-node");
       if (!nodeEl) return;
@@ -2757,127 +2600,9 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
         );
       }
     });
-    document
-      .querySelector("#mpMissionToggleButton")
-      ?.addEventListener("click", () => {
-        const body = document.querySelector("#mpMissionBody");
-        const button =
-          document.querySelector("#mpMissionToggleButton");
-
-        if (!body || !button) return;
-
-        body.hidden = !body.hidden;
-
-        button.textContent = body.hidden
-          ? "Show details"
-          : "Hide details";
-
-        button.setAttribute(
-          "aria-expanded",
-          String(!body.hidden)
-        );
-      });
-    document
-      .querySelector("#mpWorkspaceTabs")
-      ?.addEventListener("click", event => {
-
-        const button =
-          event.target.closest("[data-workspace-tab]");
-
-        if (!button || button.hidden) return;
-
-        activeWorkspaceTab =
-          button.dataset.workspaceTab;
-
-        renderWorkspaceTabs();
-        renderWorkspacePanels();
-      });
-    document.addEventListener("click", (event) => {
-      /* ============================
-        PHASE INFO
-        ============================ */
-        if (event.target.closest("#mpPhaseInfoButton")) {
-          const popover = document.querySelector("#mpPhaseHelpPopover");
-          if (!popover) return;
-
-          if (popover.hidden) {
-            openPhaseHelp();
-          } else {
-            closePhaseHelp();
-          }
-          return;
-        }
-      /* ============================
-        CLOSE PHASE INFO
-        ============================ */
-      const phaseHelpPopover = document.querySelector("#mpPhaseHelpPopover");
-
-      if (
-        phaseHelpPopover &&
-        !phaseHelpPopover.hidden &&
-        !event.target.closest(".mp-phase-help-wrap")
-      ) {
-        phaseHelpPopover.hidden = true;
-        document
-          .querySelector("#mpPhaseInfoButton")
-          ?.setAttribute("aria-expanded", "false");
-      }
-      /* ============================
-        PHASE DROPDOWN
-        ============================ */
-
-      const phaseDropdownButton =
-        event.target.closest("#mpPhaseDropdownButton");
-
-      const phaseDropdown =
-        document.querySelector("#mpPhaseDropdown");
-
-      if (phaseDropdownButton && phaseDropdown) {
-        const opening = phaseDropdown.hidden;
-
-        phaseDropdown.hidden = !opening;
-
-        phaseDropdownButton.setAttribute(
-          "aria-expanded",
-          String(opening)
-        );
-
-        return;
-      }
-      /* ============================
-        CLOSE PHASE DROPDOWN
-        WHEN CLICKING OUTSIDE
-        ============================ */
-      if (
-        phaseDropdown &&
-        !phaseDropdown.hidden &&
-        !event.target.closest(".mp-game-header-phase")
-      ) {
-        phaseDropdown.hidden = true;
-
-        document
-          .querySelector("#mpPhaseDropdownButton")
-          ?.setAttribute(
-            "aria-expanded",
-            "false"
-          );
-      }
-    });
-    const phaseHelpWrap = document.querySelector(".mp-phase-help-wrap");
-    phaseHelpWrap?.addEventListener("mouseenter", () => {
-      openPhaseHelp();
-    });
-    phaseHelpWrap?.addEventListener("mouseleave", () => {
-      closePhaseHelp();
-    });
-    els.homeNavButton?.addEventListener("click", () => {
-      showHomeView();
-    });
-
-    els.myGamesNavButton?.addEventListener("click", () => {
-      showMyGamesView();
-    });
-    els.refreshButton.addEventListener("click", () => refreshSession());
+    bindWorkspaceNavigation();
+    bindPhaseHelpControls();
+    bindLobbyNavigation();
     // els.showPuzzleButton.addEventListener("click", () => {
     //   const target = usesPuzzleBoardSharedGraph() ? els.sharedGraphPanel : document.querySelector(".game-panel");
     //   target?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2921,34 +2646,7 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
 
     bindGameSessionForms();
 
-    async function changePhase(targetPhase, button) {
-      if (!targetPhase) return;
-      button.disabled = true;
-      button.classList.add("mp-btn-loading");
-      try {
-        const { game } = await api(`/api/games/${state.game.id}/phase`, {
-          method: "POST",
-          body: { phase: targetPhase },
-        });
-        state.game = game;
-        renderGame();
-        setStatus(`Phase set to ${phaseLabel(game.phase)}.`);
-      } catch (error) {
-        setStatus(error.message, true);
-      } finally {
-        button.disabled = false;
-        button.classList.remove("mp-btn-loading");
-      }
-    }
-
-    els.nextPhaseButton?.addEventListener("click", () => {
-      changePhase(PHASE_ORDER[PHASE_ORDER.indexOf(state.game?.phase) + 1], els.nextPhaseButton);
-    });
-
-    els.prevPhaseButton?.addEventListener("click", () => {
-      const index = PHASE_ORDER.indexOf(state.game?.phase);
-      changePhase(index > 0 ? PHASE_ORDER[index - 1] : null, els.prevPhaseButton);
-    });
+    bindPhaseTransitions();
     bindEndGameButton();
 
     els.resetConstructionButton?.addEventListener("click", () => {
@@ -2991,40 +2689,9 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
       });
     });
 
-    els.chatForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const data = formData(els.chatForm);
-      if (!data.message) return;
-      const { game } = await api(`/api/games/${state.game.id}/chat`, {
-        method: "POST",
-        body: { message: data.message },
-      });
-      state.game = game;
-      resetForm(els.chatForm);
-      renderGame();
-    });
-    els.chatLog?.addEventListener("click", (event) => {
-      const button = event.target instanceof Element
-        ? event.target.closest("[data-chat-delete-id]")
-        : null;
-      if (!button) return;
-      deleteChat(button.dataset.chatDeleteId, button).catch((error) => setStatus(error.message, true));
-    });
+    bindChatMessages();
   }
 
-  function maybeOpenPhaseHelpForPhase() {
-    const phase = state.game?.phase;
-    if (!phase || phase === lastPhaseHelpPhase) return;
-
-    lastPhaseHelpPhase = phase;
-
-    requestAnimationFrame(() => {
-      openPhaseHelp();
-      setTimeout(() => {
-        closePhaseHelp();
-      }, 5000);
-    });
-  }
   async function submitProposal() {
     const data = formData(els.proposalForm);
     const change = { action: data.action };
@@ -3184,18 +2851,6 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
     if (!options.silent) setStatus(`Scored ${username}'s submission.`);
   }
 
-  async function updateDiscussionFocus(focusEventId, leaderUserId = undefined) {
-    const body = { focusEventId };
-    if (leaderUserId !== undefined) body.leaderUserId = leaderUserId;
-    const { game } = await api(`/api/games/${state.game.id}/discussion`, {
-      method: "POST",
-      body,
-    });
-    state.game = game;
-    renderGame();
-    setStatus("Discussion focus updated.");
-  }
-
   async function removePlayer(playerId, username) {
     if (!roleIsTeacher()) throw new Error("Only teachers can remove players.");
     const confirmed = window.confirm(`Remove ${username} from this game?`);
@@ -3209,234 +2864,6 @@ els.proposalInfoGotIt?.addEventListener("click", () => {
     setStatus(`Removed ${username} from the game.`);
   }
 
-  async function submitCorrection(choiceId, optionId) {
-    const { game } = await api(`/api/games/${state.game.id}/corrections`, {
-      method: "POST",
-      body: {
-        choiceId,
-        optionId,
-        hintUsed: els.hintToggle.checked,
-      },
-    });
-    state.game = game;
-    els.hintToggle.checked = false;
-    renderGame();
-    setStatus("Correction submitted.");
-  }
-
-  async function approveCorrection(correctionId) {
-    const { game } = await api(`/api/games/${state.game.id}/corrections/${correctionId}/approve`, {
-      method: "POST",
-      body: {},
-    });
-    state.game = game;
-    renderGame();
-    setStatus("Correction approval recorded.");
-  }
-
-  function showHomeView() {
-    if (!els.homeView || !els.myGamesView) return;
-    // If a game is currently open, exit it using the
-    // application's existing cleanup logic.
-    if (state.game) {
-      closeGameView();
-    }
-    // Show Home.
-    els.homeView.hidden = false;
-    els.myGamesView.hidden = true;
-    // Game workspace should not be visible on Home.
-    if (els.workspace) {
-      els.workspace.hidden = true;
-    }
-    // // Puzzle/Shared Board only belongs inside a game.
-    // if (els.showPuzzleButton) {
-    //   els.showPuzzleButton.hidden = true;
-    // }
-    // Navigation state.
-    els.homeNavButton?.classList.add("active");
-    els.myGamesNavButton?.classList.remove("active");
-    document.body.classList.add("mp-view-home");
-    document.body.classList.remove("mp-view-my-games");
-  }
-
-  function showMyGamesView() {
-    if (!els.homeView || !els.myGamesView) return;
-    // If a game is currently open, exit it using the
-    // application's existing cleanup logic.
-    if (state.game) {
-      closeGameView();
-    }
-    // Hide Home and show My Games.
-    els.homeView.hidden = true;
-    els.myGamesView.hidden = false;
-    // Game workspace should not be visible here.
-    if (els.workspace) {
-      els.workspace.hidden = true;
-    }
-    // // Puzzle/Shared Board only belongs inside a game.
-    // if (els.showPuzzleButton) {
-    //   els.showPuzzleButton.hidden = true;
-    // }
-    // Navigation state.
-    els.homeNavButton?.classList.remove("active");
-    els.myGamesNavButton?.classList.add("active");
-    document.body.classList.remove("mp-view-home");
-    document.body.classList.add("mp-view-my-games");
-    // Render the games already stored in state.
-    renderGameList();
-    // Refresh from the server so My Games is current.
-    loadGames().catch((error) => {
-      setStatus(error.message, true);
-    });
-  }
-  function renderPhaseProgress() {
-    if (!els.phaseProgress) return;
-    els.phaseProgress.innerHTML = "";
-    if (!state.game?.phase) return;
-    const phase = document.createElement("span");
-    phase.className = "mp-current-phase-badge";
-    phase.textContent = phaseLabel(state.game.phase);
-    els.phaseProgress.append(phase);
-  }
-
-  // function renderMissionGuide() {
-  //   const guide = document.querySelector("#mpMissionGuide");
-  //   if (!guide) return;
-  //   const phase = state.game?.phase;
-  //   const role = roleIsTeacher() ? "teacher" : "student";
-  //   const mission = PHASE_MISSIONS[phase]?.[role];
-  //   // Only phases with configured missions display the guide.
-  //   if (!state.game || !mission) {
-  //     guide.hidden = true;
-  //     return;
-  //   }
-  //   guide.hidden = false;
-  //   document.querySelector("#mpMissionEyebrow").textContent =mission.eyebrow;
-  //   document.querySelector("#mpMissionTitle").textContent =mission.title;
-  //   document.querySelector("#mpMissionDescription").textContent =mission.description;
-  //   document.querySelector("#mpMissionNextText").textContent = mission.next;
-  //   const stepsContainer = document.querySelector("#mpMissionSteps");
-  //   stepsContainer.replaceChildren();
-  //   mission.steps.forEach((step, index) => {
-  //     const item = document.createElement("article");
-  //     item.className = "mp-mission-step";
-  //     const icon = document.createElement("span");
-  //     icon.className = "mp-mission-step-icon";
-  //     icon.setAttribute("aria-hidden", "true");
-  //     icon.textContent = step.icon;
-  //     const content = document.createElement("div");
-
-  //     const title = document.createElement("strong");
-  //     title.textContent = `${index + 1}. ${step.title}`;
-  //     const description = document.createElement("p");
-  //     description.textContent = step.description;
-  //     content.append(title, description);
-  //     item.append(icon, content);
-  //     stepsContainer.append(item);
-  //   });
-  // }
-  function renderPhaseDropdown() {
-    const dropdown =
-      document.querySelector("#mpPhaseDropdown");
-
-    if (!dropdown || !state.game) {
-      return;
-    }
-
-    const currentPhaseIndex =
-      PHASE_ORDER.indexOf(state.game.phase);
-
-    dropdown.innerHTML = PHASE_ORDER
-      .map((phase, index) => {
-
-        const isCurrent =
-          phase === state.game.phase;
-
-        const isCompleted =
-          index < currentPhaseIndex;
-
-        const statusClass =
-          isCurrent
-            ? "current"
-            : isCompleted
-              ? "completed"
-              : "upcoming";
-
-        const statusIcon =
-          isCompleted
-            ? "✓"
-            : isCurrent
-              ? "●"
-              : "○";
-
-        return `
-          <div
-            class="mp-phase-dropdown-item ${statusClass}">
-
-            <span class="mp-phase-dropdown-status">
-              ${statusIcon}
-            </span>
-
-            <div class="mp-phase-dropdown-item-content">
-              <span class="mp-phase-dropdown-number">
-                Phase ${index + 1}
-              </span>
-
-              <strong>
-                ${escapeHtml(phaseLabel(phase))}
-              </strong>
-            </div>
-
-            ${
-              isCurrent
-                ? `<span class="mp-phase-current-label">Current</span>`
-                : ""
-            }
-
-          </div>
-        `;
-      })
-      .join("");
-  }
-  function renderPhaseHelp() {
-  const help = PHASE_HELP[state.game?.phase];
-  if (!help) return;
-
-  const title = document.querySelector("#mpPhaseHelpTitle");
-  const description = document.querySelector("#mpPhaseHelpDescription");
-  const roleLabel = document.querySelector("#mpPhaseHelpRoleLabel");
-  const roleText = document.querySelector("#mpPhaseHelpRoleText");
-
-  if (title) title.textContent = help.title;
-  if (description) description.textContent = help.description;
-
-  if (roleIsTeacher()) {
-    if (roleLabel) roleLabel.textContent = "Teacher guidance";
-    if (roleText) roleText.textContent = help.teacher;
-  } else {
-    if (roleLabel) roleLabel.textContent = "Your task";
-    if (roleText) roleText.textContent = help.student;
-  }
-}
-
-function openPhaseHelp() {
-  const popover = document.querySelector("#mpPhaseHelpPopover");
-  const button = document.querySelector("#mpPhaseInfoButton");
-  if (!popover || !button) return;
-
-  renderPhaseHelp();
-  popover.hidden = false;
-  button.setAttribute("aria-expanded", "true");
-}
-
-function closePhaseHelp() {
-  const popover = document.querySelector("#mpPhaseHelpPopover");
-  const button = document.querySelector("#mpPhaseInfoButton");
-  if (!popover || !button) return;
-
-  popover.hidden = true;
-  button.setAttribute("aria-expanded", "false");
-}
   function renderGame() {
     document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game));
     // The lower puzzle shell is private: teachers use it for setup preview,
@@ -3491,48 +2918,14 @@ function closePhaseHelp() {
       syncHighlightGuide();
       return;
     }
-    // A game is open.
-    // Hide the Home and My Games views.
-    if (els.homeView) {
-      els.homeView.hidden = true;
-    }
-    if (els.myGamesView) {
-      els.myGamesView.hidden = true;
-    }
-    // Neither Home nor My Games is selected while playing.
-    els.homeNavButton?.classList.remove("active");
-    els.myGamesNavButton?.classList.remove("active");
-    // Show the existing game workspace.
-    els.workspace.hidden = false;
-    if (els.backToMenuButton) {
-      els.backToMenuButton.hidden = false;
-    }
+    showGameWorkspace();
     els.gameTitle.textContent = state.game.title;
     els.joinCode.textContent = state.game.joinCode;
     renderPhaseProgress();
     renderPhaseDropdown();
     //renderMissionGuide();
     renderWorkspaceTabs();
-    const phaseIndex = PHASE_ORDER.indexOf(state.game.phase);
-    const nextPhase = PHASE_ORDER[phaseIndex + 1];
-    const prevPhase = phaseIndex > 0 ? PHASE_ORDER[phaseIndex - 1] : null;
-    if (els.phaseControlRow) els.phaseControlRow.hidden = !roleIsTeacher() || !(prevPhase || nextPhase);
-    els.nextPhaseButton.hidden = !roleIsTeacher() || !nextPhase;
-    if (nextPhase) {
-      els.nextPhaseButton.textContent = `Next Phase →`;
-    }
-    els.prevPhaseButton.hidden = !roleIsTeacher() || !prevPhase;
-    if (prevPhase) {
-      els.prevPhaseButton.textContent =`← Prev Phase`;
-
-      els.prevPhaseButton.title =`Go back to ${phaseLabel(prevPhase)}`;
-    }
-    if (els.endGameButton) {
-      els.endGameButton.hidden = !(
-          roleIsTeacher() &&
-          state.game?.phase === "final_results"
-        );
-      }
+    renderPhaseControls();
     // els.showPuzzleButton.hidden = !state.game.puzzleData?.events?.length;
     // els.showPuzzleButton.textContent = usesPuzzleBoardSharedGraph() ? "Shared board" : "View puzzle";
     syncSubmitPuzzleButton();
@@ -3658,212 +3051,6 @@ function closePhaseHelp() {
     }
 
 
-function renderWorkspaceTabs() {
-  const tabBar = document.querySelector("#mpWorkspaceTabs");
-
-  if (!tabBar || !state.game) {
-    if (tabBar) tabBar.hidden = true;
-    return;
-  }
-
-  const phase = state.game.phase;
-
-  // Source & Assignments is available only during Setup.
-  const availableTabs = getAvailableWorkspaceTabs().filter(
-    tab => tab !== "source" || phase === "setup"
-  );
-
-  if (!availableTabs.length) {
-    tabBar.hidden = true;
-    return;
-  }
-
-  tabBar.hidden = false;
-
-  if (
-    previousWorkspacePhase !== phase ||
-    !availableTabs.includes(activeWorkspaceTab)
-  ) {
-    const defaultTab = DEFAULT_PHASE_TAB[phase];
-
-    activeWorkspaceTab = availableTabs.includes(defaultTab)
-      ? defaultTab
-      : availableTabs[0];
-
-    previousWorkspacePhase = phase;
-  }
-
-  tabBar.querySelectorAll("[data-workspace-tab]").forEach(button => {
-    const tabName = button.dataset.workspaceTab;
-    const available = availableTabs.includes(tabName);
-
-    // Teacher sees All Submissions; student sees Lenses.
-    if (tabName === "lenses") {
-      button.textContent = roleIsTeacher()
-        ? "All Submissions"
-        : "Lenses";
-    }
-
-    button.hidden = !available;
-
-    const active = available && tabName === activeWorkspaceTab;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-selected", String(active));
-  });
-}
-
-  function renderWorkspacePanels() {
-    if (!state.game) return;
-    const assignmentsWorkspace = document.querySelector("#mpAssignmentsWorkspace");
-    const playersWorkspace = document.querySelector("#mpPlayersWorkspace");
-    const sourceWorkspace = document.querySelector("#mpSourceWorkspace");
-    const proposalsPanel = document.querySelector("#mpProposalsPanel");
-    const sharedPanel = document.querySelector("#mpSharedGraphPanel");
-    const scoringPanel = document.querySelector("#mpScoringPanel");
-    const lensesPanel = document.querySelector("#mpLensesPanel");
-    const correctionsPanel = document.querySelector("#mpCorrectionsPanel");
-    const privateBoardPanel = document.querySelector("#mpPrivateBoardPanel");
-    const assignmentsTitle = document.querySelector("#mpAssignmentsWorkspaceTitle");
-    document.body.classList.toggle("mp-solution-workspace-active", activeWorkspaceTab === "solution");
-    /* ============================
-      HIDE ALL WORKSPACES
-      ============================ */
-    if (lensesPanel)
-       lensesPanel.hidden = true;
-    if (assignmentsWorkspace)
-      assignmentsWorkspace.hidden = true;
-    if (playersWorkspace)
-      playersWorkspace.hidden = true;
-    if (sourceWorkspace)
-      sourceWorkspace.hidden = true;
-    if (proposalsPanel)
-      proposalsPanel.hidden = true;
-    if (sharedPanel)
-      sharedPanel.hidden = true;
-    if (scoringPanel)
-      scoringPanel.hidden = true;
-    if (correctionsPanel)
-      correctionsPanel.hidden = true;
-    if (privateBoardPanel)
-      privateBoardPanel.hidden = true;
-
-    setPrivateBoardMode(null);
-
-
-    /* ============================
-      SOURCE
-      ============================ */
-
-    if (activeWorkspaceTab === "source") {
-      if (assignmentsWorkspace)
-        assignmentsWorkspace.hidden = false;
-
-      if (sourceWorkspace)
-        sourceWorkspace.hidden = false;
-
-      if (assignmentsTitle) {
-        assignmentsTitle.hidden = false;
-        assignmentsTitle.textContent =
-          "Source & Assignments";
-      }
-
-      return;
-    }
-    /* ============================
-      PLAYERS
-      ============================ */
-
-    if (activeWorkspaceTab === "players") {
-      if (assignmentsWorkspace)
-        assignmentsWorkspace.hidden = false;
-
-      if (playersWorkspace)
-        playersWorkspace.hidden = false;
-
-      if (assignmentsTitle)
-        assignmentsTitle.hidden = true;
-
-      return;
-    }
-    /* ============================
-      PROPOSALS
-      ============================ */
-
-      if (activeWorkspaceTab === "proposals") {
-
-        /* Teacher: review student submissions */
-        if (roleIsTeacher()) {
-          if (proposalsPanel) {
-            proposalsPanel.hidden = false;
-          }
-          return;
-        }
-
-        /* Student: actively building proposal */
-        if (state.game.phase === "initial_proposals") {
-          const host = document.querySelector("#mpWorkspacePanelHost");
-
-          if (privateBoardPanel && host) {
-            host.appendChild(privateBoardPanel);
-            privateBoardPanel.hidden = false;
-          }
-
-          setPrivateBoardMode("proposal");
-          return;
-        }
-
-        /*
-        * Student: proposal phase is over.
-        * Show their saved submission instead.
-        */
-        if (proposalsPanel) {
-          proposalsPanel.hidden = false;
-        }
-
-        return;
-      }
-    if (activeWorkspaceTab === "shared") {
-      if (sharedPanel)
-        sharedPanel.hidden = false;
-
-      return;
-    }
-
-      /* ============================
-        ALL SUBMISSIONS / LENSES
-        ============================ */
-      if (activeWorkspaceTab === "lenses") {
-        if (lensesPanel) {
-          lensesPanel.hidden = false;
-        }
-
-        renderComparisonView(state.game?.proposals || []);
-        return;
-      }
-    if (activeWorkspaceTab === "solution" && roleIsTeacher()) {
-      const host = document.querySelector("#mpWorkspacePanelHost");
-
-      if (privateBoardPanel && host) {
-        host.appendChild(privateBoardPanel);
-        privateBoardPanel.hidden = false;
-      }
-
-      setPrivateBoardMode("solution");
-      return;
-    }
-    if (activeWorkspaceTab === "results") {
-      if (scoringPanel)
-        scoringPanel.hidden = false;
-
-      return;
-    }
-    if (activeWorkspaceTab === "corrections") {
-      if (correctionsPanel)
-        correctionsPanel.hidden = false;
-
-      return;
-    }
-  }
   function syncImportedPuzzleBoard() {
     const puzzleData = state.game?.puzzleData;
     if (!puzzleData?.events?.length) return;
@@ -9009,81 +8196,8 @@ function graphEdgesFromPuzzleSubmission(proposal) {
     return statuses;
   }
 
-  function discussionEventIdForNode(nodeId) {
-    const id = String(nodeId || "").trim();
-    return id.includes(":") ? id.split(":")[0] : id;
-  }
-
-  function discussionEventLabel(eventId) {
-    const event = (state.game?.puzzleData?.events || []).find((candidate) => candidate.id === eventId);
-    if (event) {
-      const order = Number(event.order ?? event.scene_index ?? event.image_index);
-      const prefix = Number.isFinite(order) ? `Event ${order + 1}` : "Event";
-      return `${prefix}: ${event.trigger || event.description || event.id}`;
-    }
-    return nodeLabel(eventId);
-  }
-
-  function discussionEventIdsForIssue(issue) {
-    const edge = issue.edge || {};
-    const expected = issue.expected || {};
-    return [...new Set([edge.source, edge.target, expected.source, expected.target].map(discussionEventIdForNode).filter(Boolean))];
-  }
-
   function missingDiscussionEdgeId(edge, index = 0) {
     return `missing:${edge?.id || `${edge?.source || "source"}:${edge?.label || "edge"}:${edge?.target || "target"}:${index}`}`;
-  }
-
-  function discussionItemsForScore(score) {
-    const itemsByEvent = new Map();
-    const ensureItem = (eventId) => {
-      if (!itemsByEvent.has(eventId)) {
-        itemsByEvent.set(eventId, {
-          eventId,
-          label: discussionEventLabel(eventId),
-          count: 0,
-          issues: [],
-          edgeIds: new Set(),
-        });
-      }
-      return itemsByEvent.get(eventId);
-    };
-    const addIssue = (issue) => {
-      discussionEventIdsForIssue(issue).forEach((eventId) => {
-        const item = ensureItem(eventId);
-        item.count += 1;
-        item.issues.push(issue);
-        if (issue.edge?.id) item.edgeIds.add(issue.edge.id);
-      });
-    };
-    (score?.edgeAnalyses || [])
-      .filter((analysis) => analysis.status !== "correct")
-      .forEach((analysis) => addIssue({ ...analysis, kind: "edge" }));
-    (score?.missingEdges || [])
-      .forEach((item, index) => addIssue({ ...item, kind: "missing", edgeId: missingDiscussionEdgeId(item.edge, index) }));
-    return [...itemsByEvent.values()]
-      .map((item) => ({
-        ...item,
-        issues: item.issues.slice(0, 5),
-        edgeIds: [...item.edgeIds],
-      }))
-      .sort((left, right) => (right.count - left.count) || left.label.localeCompare(right.label));
-  }
-
-  function discussionFocusEventId(score = graphScoreForPhase()) {
-    const stored = String(state.game?.discussion?.focusEventId || "").trim();
-    if (stored) return stored;
-    return discussionItemsForScore(score)[0]?.eventId || "";
-  }
-
-  function issueSummary(issue) {
-    const status = scoreStatusLabel(issue.status || issue.kind) || issue.status || "Issue";
-    const expected = issue.expected ? ` Expected: ${edgeLabel(issue.expected)}.` : "";
-    return `${status}: ${edgeLabel(issue.edge)}.${expected}`;
-  }
-
-  function discussionItemForEvent(eventId, score = graphScoreForPhase()) {
-    return discussionItemsForScore(score).find((item) => item.eventId === eventId) || null;
   }
 
   function discussionRenderEdges(sharedEdges, score) {
@@ -9252,308 +8366,6 @@ function graphEdgesFromPuzzleSubmission(proposal) {
         <div><dt>Target</dt><dd>${escapeHtml(nodeLabel(edge.target))}</dd></div>
       </dl>
     `;
-  }
-
-  function renderScoring() {
-    const phase = state.game.phase;
-    const show = ["scoring_discussion", "corrections", "final_results"].includes(phase);
-    els.scoringPanel.hidden = !show;
-    if (!show) return;
-
-    const score = graphScoreForPhase();
-    els.scoringSummary.innerHTML = score ? [
-      stat("Precision", score.precision),
-      stat("Recall", score.recall),
-      stat("F1", score.f1),
-      stat("Correct", `${score.correctEdgeCount}/${score.goldEdgeCount}`),
-    ].join("") : "<p>No score yet.</p>";
-
-    if (phase === "scoring_discussion") {
-      renderDiscussionPriorities(score);
-      renderFinalResults();
-      return;
-    }
-
-    renderFlatScoreIssues(score);
-    renderFinalResults();
-  }
-
-  function renderFlatScoreIssues(score) {
-    const issues = [];
-    (score?.edgeAnalyses || [])
-      .filter((item) => item.status !== "correct")
-      .forEach((item) => {
-        issues.push(`
-          <article class="mp-issue-card">
-            <strong>${escapeHtml(item.status.replace(/_/g, " "))}</strong>
-            <p>${escapeHtml(edgeLabel(item.edge))}</p>
-            ${item.expected ? `<p>Expected: ${escapeHtml(edgeLabel(item.expected))}</p>` : ""}
-          </article>
-        `);
-      });
-    (score?.missingEdges || []).forEach((item) => {
-      issues.push(`
-        <article class="mp-issue-card">
-          <strong>missing</strong>
-          <p>${escapeHtml(edgeLabel(item.edge))}</p>
-        </article>
-      `);
-    });
-    els.issueList.innerHTML = issues.join("") || "<p>No scoring issues.</p>";
-  }
-
-  function renderDiscussionPriorities(score) {
-    const items = discussionItemsForScore(score);
-    if (!items.length) {
-      els.issueList.innerHTML = "<p>No scoring issues to discuss.</p>";
-      return;
-    }
-
-    const focusEventId = discussionFocusEventId(score);
-    const leaderId = state.game.discussion?.leaderUserId || "";
-    const leaderName = leaderId ? userName(leaderId) : "Unassigned";
-    const canChangeFocus = roleIsTeacher() || leaderId === state.user?.id;
-    const leaderOptions = [
-      `<option value="">Unassigned</option>`,
-      ...(state.game.players || [])
-        .filter((player) => player.role === "student")
-        .map((player) => `<option value="${escapeHtml(player.id)}" ${player.id === leaderId ? "selected" : ""}>${escapeHtml(player.username)}</option>`),
-    ].join("");
-
-    els.issueList.innerHTML = `
-      <section class="mp-discussion-focus">
-        <div class="mp-discussion-focus-heading">
-          <div>
-            <strong>${escapeHtml(discussionEventLabel(focusEventId))}</strong>
-            <span>Leader: ${escapeHtml(leaderName)}</span>
-          </div>
-          ${roleIsTeacher() ? `
-            <label class="mp-discussion-leader">
-              <span>Leader</span>
-              <select id="mpDiscussionLeaderSelect">${leaderOptions}</select>
-            </label>
-          ` : ""}
-        </div>
-      </section>
-      <div class="mp-discussion-priority-list">
-        ${items.map((item, index) => `
-          <article class="mp-issue-card mp-discussion-item ${item.eventId === focusEventId ? "focused" : ""}">
-            <div class="mp-discussion-item-heading">
-              <div>
-                <span class="mp-discussion-rank">#${index + 1}</span>
-                <strong>${escapeHtml(item.label)}</strong>
-              </div>
-              <span class="mp-badge">${item.count} issue${item.count === 1 ? "" : "s"}</span>
-            </div>
-            <div class="mp-discussion-issue-list">
-              ${item.issues.map((issue) => `<p>${escapeHtml(issueSummary(issue))}</p>`).join("")}
-            </div>
-            <button type="button" data-discussion-focus="${escapeHtml(item.eventId)}" ${canChangeFocus || item.eventId === focusEventId ? "" : "disabled"}>
-              ${item.eventId === focusEventId ? "Focused in graph" : "Focus graph"}
-            </button>
-          </article>
-        `).join("")}
-      </div>
-    `;
-
-    els.issueList.querySelectorAll("[data-discussion-focus]").forEach((button) => {
-      button.addEventListener("click", () => {
-        if (button.dataset.discussionFocus === focusEventId) return;
-        updateDiscussionFocus(button.dataset.discussionFocus).catch((error) => setStatus(error.message, true));
-      });
-    });
-    const leaderSelect = els.issueList.querySelector("#mpDiscussionLeaderSelect");
-    leaderSelect?.addEventListener("change", () => {
-      updateDiscussionFocus(focusEventId, leaderSelect.value).catch((error) => setStatus(error.message, true));
-    });
-  }
-
-  function stat(label, value) {
-    const display = typeof value === "number" ? `${Math.round(value * 100)}%` : value;
-    return `<div class="mp-stat"><strong>${escapeHtml(display)}</strong><span>${escapeHtml(label)}</span></div>`;
-  }
-
-  function renderFinalResults() {
-    const results = state.game.finalResults;
-    if (!results) {
-      els.finalResults.innerHTML = "";
-      return;
-    }
-    els.finalResults.innerHTML = `
-      <article class="mp-final-card">
-        <p>Phase 2 F1: ${Math.round(results.phase2Accuracy.f1 * 100)}%</p>
-        <p>Final graph F1: ${Math.round(results.finalGraphAccuracy.f1 * 100)}%</p>
-        <p>Hint penalties: ${results.hintPenalties}</p>
-        <p>Correction points: ${results.correctionPoints}</p>
-        <p>Team score: ${results.teamScore}</p>
-      </article>
-      ${results.individualParticipation.map((entry) => `
-        <article class="mp-final-card">
-          <strong>${escapeHtml(entry.user.username)}</strong>
-          <p>Proposals: ${entry.proposalsSubmitted} submitted, ${entry.proposalsExecuted} executed</p>
-          <p>Corrections: ${entry.correctionsSubmitted} submitted, ${entry.correctionsApplied} applied</p>
-          <p>Approvals: ${entry.approvalsGiven}; chat messages: ${entry.chatsSent}; hints: ${entry.hintsUsed}</p>
-        </article>
-      `).join("")}
-    `;
-  }
-
-  function renderCorrections() {
-    const show = state.game.phase === "corrections";
-    els.correctionsPanel.hidden = !show;
-    if (!show) return;
-
-    const canAct = state.user?.role === "student" && state.game.currentTurnUserId === state.user.id;
-    const choices = state.game.correctionChoices.map((choice) => {
-      const optionButtons = choice.options.map((option) => `
-        <div class="mp-stack">
-          <button type="button" data-choice-id="${escapeHtml(choice.id)}" data-option-id="${escapeHtml(option.id)}" ${canAct && choice.status === "open" ? "" : "disabled"}>
-            ${escapeHtml(option.label)}
-          </button>
-          <details>
-            <summary>Hint</summary>
-            <p>${escapeHtml(option.hint || "No hint entered.")}</p>
-          </details>
-        </div>
-      `).join("");
-      return `
-        <article class="mp-correction-card">
-          <strong>${escapeHtml(choice.prompt)}</strong>
-          <p>Status: ${escapeHtml(choice.status || "open")}</p>
-          ${optionButtons}
-        </article>
-      `;
-    }).join("");
-
-    const pending = state.game.corrections.map((correction) => {
-      const needsApproval = correction.status === "pending"
-        && correction.requiredApprovals.includes(state.user.id)
-        && !correction.approvals.includes(state.user.id);
-      return `
-        <article class="mp-correction-card">
-          <strong>Correction by ${escapeHtml(userName(correction.requestedBy))}</strong>
-          <p>Status: ${escapeHtml(correction.status)}; approvals ${correction.approvals.length}/${correction.requiredApprovals.length}</p>
-          <p>Hint penalty: ${correction.hintPenalty}; score: ${correction.scoreAwarded}</p>
-          ${needsApproval ? `<button type="button" data-approve-id="${escapeHtml(correction.id)}">Approve</button>` : ""}
-        </article>
-      `;
-    }).join("");
-
-    els.correctionList.innerHTML = `${choices || "<p>No correction choices.</p>"}${pending}`;
-    els.correctionList.querySelectorAll("[data-choice-id]").forEach((button) => {
-      button.addEventListener("click", () => {
-        submitCorrection(button.dataset.choiceId, button.dataset.optionId).catch((error) => setStatus(error.message, true));
-      });
-    });
-    els.correctionList.querySelectorAll("[data-approve-id]").forEach((button) => {
-      button.addEventListener("click", () => {
-        approveCorrection(button.dataset.approveId).catch((error) => setStatus(error.message, true));
-      });
-    });
-  }
-
-  function renderChat() {
-    const show = phaseAllowsChat(state.game.phase);
-    els.chatPanel.hidden = !show;
-    syncChatDockState(show);
-    if (!show) return;
-    let lastDividerPhase = null;
-    const fragment = document.createDocumentFragment();
-    state.game.chat.forEach((message) => {
-      if (message.phase !== lastDividerPhase) {
-        const divider = document.createElement("div");
-        divider.className = "mp-chat-divider";
-        const label = document.createElement("span");
-        label.textContent = phaseLabel(message.phase);
-        divider.append(label);
-        fragment.append(divider);
-        lastDividerPhase = message.phase;
-      }
-      const author = (state.game.players || []).find((player) => player.id === message.userId);
-      const item = document.createElement("div");
-      item.className = "mp-chat-message";
-
-      const meta = document.createElement("div");
-      meta.className = "mp-chat-message-meta";
-      const authorName = document.createElement("strong");
-      authorName.textContent = userName(message.userId);
-      meta.append(authorName);
-      if (author?.role === "teacher") {
-        const teacherBadge = document.createElement("small");
-        teacherBadge.className = "mp-role-badge";
-        teacherBadge.textContent = "teacher";
-        authorName.append(" ", teacherBadge);
-      }
-      if (roleIsTeacher()) {
-        const deleteButton = document.createElement("button");
-        deleteButton.type = "button";
-        deleteButton.className = "mp-chat-delete-button";
-        deleteButton.dataset.chatDeleteId = message.id;
-        deleteButton.setAttribute("aria-label", `Delete chat from ${userName(message.userId)}`);
-        deleteButton.title = "Delete chat";
-        deleteButton.textContent = "x";
-        meta.append(deleteButton);
-      }
-
-      const text = document.createElement("span");
-      text.textContent = message.message;
-      item.append(meta, text);
-      fragment.append(item);
-    });
-    const nearBottom = els.chatLog.scrollHeight - els.chatLog.scrollTop - els.chatLog.clientHeight < 40;
-    els.chatLog.innerHTML = "";
-    if (state.game.chat.length) {
-      els.chatLog.append(fragment);
-    } else {
-      const empty = document.createElement("p");
-      empty.textContent = "No messages yet.";
-      els.chatLog.append(empty);
-    }
-    // Follow new messages only when already at the bottom; don't yank the view
-    // away from someone reading history.
-    if (nearBottom) els.chatLog.scrollTop = els.chatLog.scrollHeight;
-  }
-
-  async function deleteChat(chatId, button = null) {
-    if (!roleIsTeacher() || !state.game?.id || !chatId) return;
-    if (button) button.disabled = true;
-    try {
-      const { game } = await api(`/api/games/${state.game.id}/chat/${encodeURIComponent(chatId)}`, {
-        method: "DELETE",
-      });
-      state.game = game;
-      renderGame();
-      setStatus("Chat deleted.");
-    } finally {
-      if (button) button.disabled = false;
-    }
-  }
-
-  function setChatCollapsed(collapsed) {
-    state.chatCollapsed = Boolean(collapsed);
-    syncChatDockState(phaseAllowsChat(state.game?.phase));
-  }
-
-  function syncChatDockState(show) {
-    const docked = Boolean(show);
-    const collapsed = Boolean(docked && state.chatCollapsed);
-    const wasDocked = document.body.classList.contains("mp-chat-docked");
-    const wasCollapsed = document.body.classList.contains("mp-chat-collapsed");
-
-    document.body.classList.toggle("mp-chat-docked", docked);
-    document.body.classList.toggle("mp-chat-collapsed", collapsed);
-    if (els.chatBody) els.chatBody.hidden = collapsed;
-    if (els.chatToggleButton) {
-      els.chatToggleButton.hidden = !docked;
-      els.chatToggleButton.textContent = collapsed ? "‹" : "›";
-      els.chatToggleButton.setAttribute("aria-expanded", String(!collapsed));
-      els.chatToggleButton.setAttribute("aria-label", collapsed ? "Show discussion" : "Hide discussion");
-      els.chatToggleButton.title = collapsed ? "Show discussion" : "Hide discussion";
-    }
-
-    if (wasDocked !== docked || wasCollapsed !== collapsed) {
-      syncLayoutAfterChatDockChange();
-    }
   }
 
   function syncLayoutAfterChatDockChange() {
