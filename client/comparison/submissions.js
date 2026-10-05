@@ -324,22 +324,6 @@ export function createComparisonSubmissions({
     return labelByNodeId.get(nodeId) || nodeLabel(nodeId);
   }
 
-  function createAllSubmissionLegend(submissions) {
-    const legend = document.createElement("div");
-    legend.className = "mp-all-submission-legend";
-    submissions.forEach((submission) => {
-      const item = document.createElement("span");
-      item.style.setProperty("--submission-color", submission.color);
-      const placementCount = submission.placements?.length || submission.edges.length;
-      item.innerHTML = `
-        <i></i>
-        <strong>${escapeHtml(userName(submission.proposal?.playerId))}</strong>
-        <small>${escapeHtml(`${placementCount} piece${placementCount === 1 ? "" : "s"}`)}</small>
-      `;
-      legend.append(item);
-    });
-    return legend;
-  }
 
   function submissionPuzzlePlacements(submission) {
     const proposal = submission.proposal;
@@ -711,19 +695,6 @@ export function createComparisonSubmissions({
     return piece;
   }
 
-  function createPieceContributorDots(contributors) {
-    const dots = document.createElement("span");
-    dots.className = "mp-piece-player-dots";
-    dots.setAttribute("aria-label", `Placed by ${contributors.map((contributor) => contributor.label).join(", ")}`);
-    contributors.forEach((contributor) => {
-      const dot = document.createElement("span");
-      dot.className = "mp-piece-player-dot";
-      dot.style.setProperty("--player-color", contributor.color);
-      dot.title = contributor.label;
-      dots.append(dot);
-    });
-    return dots;
-  }
 
   function comparisonPuzzleSlotMap(submissions = []) {
     const slots = new Map();
@@ -1040,7 +1011,6 @@ export function createComparisonSubmissions({
     allSubmissionEdgeGroups,
     allSubmissionNodeLabels,
     allSubmissionNodeLabel,
-    createAllSubmissionLegend,
     submissionPuzzlePlacements,
     submissionPlacementSlots,
     fallbackSubmissionProgressSlots,
@@ -1053,7 +1023,6 @@ export function createComparisonSubmissions({
     createAllSubmissionsPuzzleCluster,
     createAllSubmissionsPuzzleSlot,
     createAllSubmissionPuzzlePiece,
-    createPieceContributorDots,
     comparisonPuzzleSlotMap,
     allSubmissionComparisonEvents,
     comparisonPieceInfoMap,

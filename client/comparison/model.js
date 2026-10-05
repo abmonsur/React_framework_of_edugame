@@ -1,9 +1,8 @@
-// Existing comparison algorithms, including retained Prediction/Context analysis.
+// Active comparison and evidence/source analysis.
 export function createComparisonModel({
   comparisonGraphLayout,
   discussionEventIdForNode,
   discussionEventLabel,
-  edgeLabel,
   graphEdgesFromChange,
   graphEdgesFromPuzzleSubmission,
   nodeLabel,
@@ -13,7 +12,6 @@ export function createComparisonModel({
   submittedRoleLabel,
   userName,
 }) {
-  const PREDICTION_MAX_DEPTH = 3;
   function comparisonAlternatives(visibleProposals = []) {
     const alternatives = [];
     const sharedEdges = comparisonEdges(state.game?.sharedEdges || [], "shared");
@@ -261,136 +259,12 @@ export function createComparisonModel({
     return `${start > 0 ? "... " : ""}${text.slice(start, end).trim()}${end < text.length ? " ..." : ""}`;
   }
 
-  function comparisonScenarioNodeIds(analysis) {
-    const changed = [];
-    [analysis.left.nodeStatuses, analysis.right.nodeStatuses].forEach((statuses) => {
-      statuses.forEach((status, nodeId) => {
-        if (status !== "same" && !changed.includes(nodeId)) changed.push(nodeId);
-      });
-    });
-    const all = analysis.layout.nodeIds.length
-      ? analysis.layout.nodeIds
-      : (state.game?.nodes || []).map((node) => node.id);
-    return [...new Set([...changed, ...all])]
-      .map((id) => ({ id, label: nodeLabel(id) }))
-      .filter((node) => node.id);
-  }
 
-  function compareAlternativePredictions(leftAlternative, rightAlternative, scenarioNodeId) {
-    const leftItems = predictionItemsForAlternative(leftAlternative, scenarioNodeId);
-    const rightItems = predictionItemsForAlternative(rightAlternative, scenarioNodeId);
-    const leftKeys = new Set(leftItems.map((item) => item.key));
-    const rightKeys = new Set(rightItems.map((item) => item.key));
-    return {
-      left: leftItems.map((item) => ({ ...item, status: rightKeys.has(item.key) ? "same" : "unique" })),
-      right: rightItems.map((item) => ({ ...item, status: leftKeys.has(item.key) ? "same" : "unique" })),
-    };
-  }
 
-  function predictionItemsForAlternative(alternative, scenarioNodeId) {
-    if (!scenarioNodeId) return [];
-    const edges = comparisonEdges(alternative.edges, alternative.id)
-      .slice()
-      .sort((left, right) => edgeLabel(left).localeCompare(edgeLabel(right)));
-    const outgoing = new Map();
-    edges.forEach((edge) => {
-      if (!outgoing.has(edge.source)) outgoing.set(edge.source, []);
-      outgoing.get(edge.source).push(edge);
-    });
 
-    const queue = [{ nodeId: scenarioNodeId, path: [] }];
-    const expanded = new Set([scenarioNodeId]);
-    const seenKeys = new Set();
-    const items = [];
-    while (queue.length && items.length < 16) {
-      const current = queue.shift();
-      (outgoing.get(current.nodeId) || []).forEach((edge) => {
-        const path = [...current.path, edge];
-        const key = path.map(comparisonEdgeKey).join(">");
-        if (seenKeys.has(key)) return;
-        seenKeys.add(key);
-        items.push({
-          key,
-          depth: path.length,
-          target: edge.target,
-          text: predictionText(scenarioNodeId, path),
-        });
-        if (path.length < PREDICTION_MAX_DEPTH && !expanded.has(edge.target)) {
-          expanded.add(edge.target);
-          queue.push({ nodeId: edge.target, path });
-        }
-      });
-    }
-    return items;
-  }
 
-  function predictionText(startNodeId, path) {
-    const last = path[path.length - 1];
-    if (path.length === 1) {
-      return `${nodeLabel(startNodeId)} may ${last.label} ${nodeLabel(last.target)}.`;
-    }
-    const route = path.map((edge) => `${nodeLabel(edge.source)} ${edge.label} ${nodeLabel(edge.target)}`).join(" -> ");
-    return `${nodeLabel(startNodeId)} may reach ${nodeLabel(last.target)} through ${route}.`;
-  }
 
-  function analyzeContextAlternatives(leftAlternative, rightAlternative) {
-    const fragmentAnalysis = analyzeGraphAlternatives(leftAlternative, rightAlternative);
-    const contextEdges = comparisonEdges(state.game?.sharedEdges || [], "context");
-    const leftFragmentEdges = comparisonEdges(leftAlternative.edges, leftAlternative.id);
-    const rightFragmentEdges = comparisonEdges(rightAlternative.edges, rightAlternative.id);
-    const leftEdgeAnalyses = contextEdgeAnalyses(leftFragmentEdges, fragmentAnalysis.left.edges, contextEdges);
-    const rightEdgeAnalyses = contextEdgeAnalyses(rightFragmentEdges, fragmentAnalysis.right.edges, contextEdges);
-    const nodeIds = comparisonNodeIds(
-      leftEdgeAnalyses.map((analysis) => analysis.edge),
-      rightEdgeAnalyses.map((analysis) => analysis.edge),
-    );
-    return {
-      layout: comparisonGraphLayout(nodeIds),
-      left: {
-        edges: leftEdgeAnalyses,
-        nodeStatuses: comparisonContextNodeStatuses(nodeIds, leftEdgeAnalyses, fragmentAnalysis.left.nodeStatuses),
-      },
-      right: {
-        edges: rightEdgeAnalyses,
-        nodeStatuses: comparisonContextNodeStatuses(nodeIds, rightEdgeAnalyses, fragmentAnalysis.right.nodeStatuses),
-      },
-    };
-  }
 
-  function contextEdgeAnalyses(fragmentEdges, fragmentAnalyses, contextEdges) {
-    const fragmentKeys = new Set(fragmentEdges.map(comparisonEdgeKey));
-    const fragmentStatusByKey = new Map(fragmentAnalyses.map((analysis) => [comparisonEdgeKey(analysis.edge), analysis.status]));
-    const seenContextKeys = new Set();
-    const contextual = contextEdges
-      .filter((edge) => {
-        const key = comparisonEdgeKey(edge);
-        if (fragmentKeys.has(key) || seenContextKeys.has(key)) return false;
-        seenContextKeys.add(key);
-        return true;
-      })
-      .map((edge) => ({ edge, status: "context" }));
-    return [
-      ...contextual,
-      ...fragmentEdges.map((edge) => ({
-        edge,
-        status: fragmentStatusByKey.get(comparisonEdgeKey(edge)) || "unique",
-      })),
-    ];
-  }
-
-  function comparisonContextNodeStatuses(nodeIds, edgeAnalyses, fragmentNodeStatuses) {
-    const displayNodeIds = new Set(comparisonNodeIds(edgeAnalyses.map((analysis) => analysis.edge), []));
-    const statuses = new Map();
-    nodeIds.forEach((nodeId) => {
-      if (!displayNodeIds.has(nodeId)) {
-        statuses.set(nodeId, "ghost");
-        return;
-      }
-      const fragmentStatus = fragmentNodeStatuses.get(nodeId);
-      statuses.set(nodeId, fragmentStatus && fragmentStatus !== "ghost" ? fragmentStatus : "context");
-    });
-    return statuses;
-  }
 
   function analyzeGraphAlternatives(leftAlternative, rightAlternative) {
     const leftEdges = comparisonEdges(leftAlternative.edges, leftAlternative.id);
@@ -549,13 +423,6 @@ export function createComparisonModel({
     comparisonEvidenceSources,
     comparisonEvidenceScore,
     comparisonSnippet,
-    comparisonScenarioNodeIds,
-    compareAlternativePredictions,
-    predictionItemsForAlternative,
-    predictionText,
-    analyzeContextAlternatives,
-    contextEdgeAnalyses,
-    comparisonContextNodeStatuses,
     analyzeGraphAlternatives,
     comparisonEdgeStatus,
     normalizeComparisonText,
