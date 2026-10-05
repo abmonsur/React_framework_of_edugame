@@ -421,7 +421,7 @@ export function createGameSession({
       } catch (error) {
       }
     });
-    
+
   }
 
   function invalidateGameLoads() { gameLoadSeq += 1; }

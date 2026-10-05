@@ -221,4 +221,3 @@ export function clampNumber(value, min, max) {
 export function pointInDomRect(x, y, rect) {
   return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
-

@@ -386,4 +386,3 @@ export function createMultiplayerPuzzleProgress({
     restorePuzzleProgressForCurrentBoard,
   };
 }
-

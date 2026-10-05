@@ -316,4 +316,3 @@ els.buildButton.addEventListener("click", () => {
     bindPuzzleImportControls,
   };
 }
-

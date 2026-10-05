@@ -991,4 +991,3 @@ if (window.ResizeObserver && els.puzzleBoardViewport) {
     observePuzzleLayout,
   };
 }
-

@@ -1024,4 +1024,3 @@ function graphEdgesFromPuzzleSubmission(proposal) {
     nextSubmissionBoardRenderCount,
   };
 }
-

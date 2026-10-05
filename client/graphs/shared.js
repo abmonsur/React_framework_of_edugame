@@ -1213,4 +1213,3 @@ function observeMultiplayerGraphLayout() {
     observeMultiplayerGraphLayout,
   };
 }
-
