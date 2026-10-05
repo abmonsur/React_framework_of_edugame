@@ -77,26 +77,6 @@ export function createSessionPlayers({
   }
 
   /*
-   * Small overlapping avatars in header.
-   */
-  if (els.headerPlayerAvatars) {
-    els.headerPlayerAvatars.innerHTML = "";
-
-    players.slice(0, 3).forEach(player => {
-      const name =
-        player.name ||
-        player.username ||
-        "Player";
-
-      const avatar = document.createElement("span");
-      avatar.className = "mp-header-mini-avatar";
-      avatar.textContent = name.charAt(0).toUpperCase();
-
-      els.headerPlayerAvatars.appendChild(avatar);
-    });
-  }
-
-  /*
    * Roster card.
    */
   if (els.headerPlayersList) {

@@ -1,6 +1,6 @@
 import { safeStorageSet, safeStorageRemove } from "./storage.js";
 
-export function createApiClient({ state, setStatus, updateBuildBadge, handleSessionExpired }) {
+export function createApiClient({ state, setStatus, handleSessionExpired }) {
   function apiUrl(path) {
     return `${state.apiBase || ""}${path}`;
   }
@@ -97,7 +97,6 @@ export function createApiClient({ state, setStatus, updateBuildBadge, handleSess
         if (!response.ok) continue;
         const info = await response.json();
         state.apiInfo = info && typeof info === "object" ? info : null;
-        updateBuildBadge();
         state.apiBase = candidate;
         if (candidate) {
           safeStorageSet("mpApiBase", candidate);

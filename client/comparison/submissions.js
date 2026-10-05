@@ -11,7 +11,6 @@ export function createComparisonSubmissions({
   comparisonGraphLayout,
   comparisonNodeIds,
   comparisonNodeSortKey,
-  createComparisonPreview,
   createLensEmptyState,
   createPlayerLegend,
   createPuzzlePieceValue,
@@ -167,14 +166,6 @@ export function createComparisonSubmissions({
   function previewComparisonAlternative(alternatives, alternativeId) {
     if (state.comparisonRightId === alternativeId) return;
     state.comparisonRightId = alternativeId;
-    const { left, right } = selectedComparisonAlternatives(alternatives);
-    const preview = els.comparisonPanel?.querySelector(".mp-comparison-preview");
-    if (preview) preview.replaceWith(createComparisonPreview(left, right));
-    els.comparisonPanel?.querySelectorAll(".mp-comparison-choice").forEach((button) => {
-      const selected = button.dataset.comparisonAlternativeId === alternativeId;
-      button.classList.toggle("selected", selected);
-      button.setAttribute("aria-pressed", String(selected));
-    });
   }
 
   function createAllSubmissionsComparisonPreview(proposalAlternatives) {

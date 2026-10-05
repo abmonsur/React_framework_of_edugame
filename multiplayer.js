@@ -42,7 +42,7 @@ import {
 
   const state = createMultiplayerState(safeStorageGet);
   const els = collectMultiplayerElements();
-  const { setStatus, showToast, closeToast, updateBuildBadge } = createMultiplayerFeedback(els);
+  const { setStatus, showToast, closeToast } = createMultiplayerFeedback(els);
 
   if (!els.authView) return;
 
@@ -51,7 +51,7 @@ import {
   clearLegacySessionStorage();
 
   const { api, discoverApiBase } = createApiClient({
-    state, setStatus, updateBuildBadge,
+    state, setStatus,
     handleSessionExpired: () => handleSessionExpired(),
   });
   const { loadGames, closeGameView, stopPolling, renderGameList, refreshSession, bindGameSessionForms, bindEndGameButton, invalidateGameLoads } = createGameSession({
@@ -156,7 +156,6 @@ import {
     comparisonGraphLayout: (...args) => comparisonGraphEvent.comparisonGraphLayout(...args),
     comparisonNodeIds: (...args) => comparisonModel.comparisonNodeIds(...args),
     comparisonNodeSortKey: (...args) => comparisonModel.comparisonNodeSortKey(...args),
-    createComparisonPreview: (...args) => comparisonController.createComparisonPreview(...args),
     createLensEmptyState: (...args) => comparisonGraphEvent.createLensEmptyState(...args),
     createPlayerLegend: (...args) => comparisonGraphEvent.createPlayerLegend(...args),
     createPuzzlePieceValue: (...args) => submissionGraph.createPuzzlePieceValue(...args),
@@ -308,14 +307,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     return state.game?.players.find((user) => user.id === userId)?.username || userId;
   }
 
-    function renderBoardBanner() {
-      if (!els.boardBanner) return;
-
-      // Old board banner is no longer used.
-      // Board access is handled through workspace tabs.
-      els.boardBanner.hidden = true;
-    }
-
   async function boot() {
     bindEvents();
     bindMultiplayerPuzzleProgress();
@@ -369,7 +360,6 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     document.body.classList.toggle("mp-phase-initial-proposals", state.game?.phase === "initial_proposals" || state.game?.phase === "collaborative_construction");
     document.body.classList.toggle("mp-collaborative-puzzle", usesCollaborativePuzzleBoard());
     els.sharedPuzzleLayout?.classList.toggle("mp-shared-puzzle-live", usesCollaborativePuzzleBoard());
-    renderBoardBanner();
     renderHeaderPlayers();
     // Students must not sit on the Review tab (the answer key) during live play.
     if (state.user?.role === "student" && state.game && state.game.phase !== "final_results") {

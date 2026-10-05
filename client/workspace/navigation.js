@@ -181,10 +181,6 @@ function getAvailableWorkspaceTabs() {
     if (els.workspace) {
       els.workspace.hidden = true;
     }
-    // // Puzzle/Shared Board only belongs inside a game.
-    // if (els.showPuzzleButton) {
-    //   els.showPuzzleButton.hidden = true;
-    // }
     // Navigation state.
     els.homeNavButton?.classList.add("active");
     els.myGamesNavButton?.classList.remove("active");
@@ -206,10 +202,6 @@ function getAvailableWorkspaceTabs() {
     if (els.workspace) {
       els.workspace.hidden = true;
     }
-    // // Puzzle/Shared Board only belongs inside a game.
-    // if (els.showPuzzleButton) {
-    //   els.showPuzzleButton.hidden = true;
-    // }
     // Navigation state.
     els.homeNavButton?.classList.remove("active");
     els.myGamesNavButton?.classList.add("active");
@@ -430,26 +422,6 @@ function renderWorkspaceTabs() {
   }
   function bindWorkspaceNavigation() {
     document
-      .querySelector("#mpMissionToggleButton")
-      ?.addEventListener("click", () => {
-        const body = document.querySelector("#mpMissionBody");
-        const button =
-          document.querySelector("#mpMissionToggleButton");
-
-        if (!body || !button) return;
-
-        body.hidden = !body.hidden;
-
-        button.textContent = body.hidden
-          ? "Show details"
-          : "Hide details";
-
-        button.setAttribute(
-          "aria-expanded",
-          String(!body.hidden)
-        );
-      });
-    document
       .querySelector("#mpWorkspaceTabs")
       ?.addEventListener("click", event => {
 
@@ -491,9 +463,6 @@ function renderWorkspaceTabs() {
     els.myGamesNavButton?.classList.remove("active");
     // Show the existing game workspace.
     els.workspace.hidden = false;
-    if (els.backToMenuButton) {
-      els.backToMenuButton.hidden = false;
-    }
   }
 
   return { getActiveWorkspaceTab, bindJoinCodeCopy, showHomeView, showMyGamesView, renderWorkspaceTabs, renderWorkspacePanels,

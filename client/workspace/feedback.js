@@ -37,18 +37,12 @@ export function createMultiplayerFeedback(els) {
       });
   }
 
-  function updateBuildBadge() {
-    if (!els.buildBadge) return;
-    els.buildBadge.hidden = true;
-    els.buildBadge.textContent = "";
-  }
-
   function closeToast() {
     if (toastTimer) window.clearTimeout(toastTimer);
     els.toast.hidden = true;
   }
 
-  return { setStatus, showToast, closeToast, updateBuildBadge };
+  return { setStatus, showToast, closeToast };
 }
 
 export function sharedServerStatus(prefix) {

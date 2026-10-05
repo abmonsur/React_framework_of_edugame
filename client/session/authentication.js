@@ -147,25 +147,8 @@ export function createAuthentication({
     els.authView.hidden = signedIn;
     els.sessionView.hidden = !signedIn;
     els.logoutButton.hidden = !signedIn;
-    if (els.backToMenuButton) els.backToMenuButton.hidden = !signedIn || !state.game;
     els.userBadge.textContent = signedIn ? `${state.user.username} (${state.user.role})` : "Not signed in";
     const isTeacher = state.user?.role === "teacher";
-    const dashboardEyebrow = document.querySelector("#mpDashboardEyebrow");
-    const dashboardTitle = document.querySelector("#mpDashboardTitle");
-    const dashboardSubtitle = document.querySelector("#mpDashboardSubtitle");
-    if (dashboardEyebrow) {
-      dashboardEyebrow.textContent =
-        isTeacher ? "TEACHER DASHBOARD" : "STUDENT DASHBOARD";
-    }
-    if (dashboardTitle) {
-      dashboardTitle.textContent =
-        isTeacher ? "Manage Your Games" : `Welcome, ${state.user?.username || "Student"}`;
-    }
-    if (dashboardSubtitle) {
-      dashboardSubtitle.textContent = isTeacher
-        ? "Create a new game or continue an active classroom session."
-        : "Join your class game or continue where you left off.";
-    }
     document.body.classList.toggle("mp-teacher", signedIn && isTeacher);
     document.body.classList.toggle("mp-student",signedIn && !isTeacher);
     els.createGameForm.hidden = !isTeacher;

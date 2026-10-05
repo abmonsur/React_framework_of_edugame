@@ -422,12 +422,6 @@ function syncHighlightGuide() {
     }
 
   function bindComparisonControls() {
-    els.comparisonToggleButton?.addEventListener("click", () => {
-      toggleComparisonHost("graph", preferredPuzzleComparisonLens());
-    });
-    els.proposalComparisonToggleButton?.addEventListener("click", () => {
-      toggleComparisonHost("proposals", "submissions");
-    });
     els.highlightGuideButton?.addEventListener("click", () => {
       setHighlightGuideOpen(!state.highlightGuideOpen);
     });

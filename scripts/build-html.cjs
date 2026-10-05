@@ -12,7 +12,6 @@ const requiredIncludes = {
     "multiplayer-workspace.html",
     "puzzle-workspace.html",
     "dialogs-templates.html#argument-piece",
-    "dialogs-templates.html#phase-intro",
   ],
   "authentication-lobby.html": ["dialogs-templates.html#authentication-dialogs"],
   "multiplayer-workspace.html": [],

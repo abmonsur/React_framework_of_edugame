@@ -38,13 +38,6 @@
           class="mp-nav-button">
           My Games
         </button>
-        <!-- <button
-          id="mpShowPuzzleButton"
-          type="button"
-          class="mp-nav-button"
-          hidden>
-          View Puzzle
-        </button> -->
          <button
           id="mpRefreshButton"
           type="button"
@@ -443,44 +436,6 @@
             </button>
           </div>
         </div>
-          <!-- PHASE MISSION GUIDE
-          <section
-            id="mpMissionGuide"
-            class="mp-mission-guide"
-            aria-labelledby="mpMissionTitle"
-            hidden
-          >
-            <div class="mp-mission-heading">
-              <div class="mp-mission-icon" aria-hidden="true">✦</div>
-
-              <div class="mp-mission-heading-text">
-                <span id="mpMissionEyebrow" class="mp-mission-eyebrow">
-                  PHASE 1 · YOUR MISSION
-                </span>
-                <h2 id="mpMissionTitle">Welcome to MOSAIC</h2>
-                <p id="mpMissionDescription"></p>
-              </div>
-
-              <button
-                id="mpMissionToggleButton"
-                type="button"
-                class="mp-mission-toggle"
-                aria-controls="mpMissionBody"
-                aria-expanded="true"
-              >
-                Hide details
-              </button>
-            </div>
-
-            <div id="mpMissionBody" class="mp-mission-body">
-              <div id="mpMissionSteps" class="mp-mission-steps"></div>
-
-              <div class="mp-mission-next">
-                <span>COMING NEXT</span>
-                <p id="mpMissionNextText"></p>
-              </div>
-            </div>
-          </section> -->
           <div id="mpWorkspaceContainer" class="mp-workspace-container">
           <!-- =====================================================
           PHASE WORKSPACE TABS
@@ -661,7 +616,6 @@
                   </div>
                   <button id="mpResetConstructionButton" type="button" class="secondary mp-reset-construction-button" hidden>Reset Board</button>
                   <button id="mpSubmitCollaborativeMoveButton" type="button" hidden>Submit move</button>
-                 <!-- <button id="mpComparisonToggleButton" type="button" class="secondary" aria-controls="mpComparisonPanel" aria-expanded="false" hidden>Compare</button> -->
                   <button id="mpHighlightGuideButton" type="button" class="secondary" aria-controls="mpHighlightGuidePanel" aria-expanded="false" hidden>Highlights</button>
                   <span id="mpTurnSummary" class="mp-badge"></span>
                 </div>
@@ -672,7 +626,6 @@
                     <div id="mpSharedPuzzleBoard" class="puzzle-board" aria-live="polite"></div>
                   </div>
                 </div>
-                <section id="mpComparisonPanel" class="mp-comparison-panel" aria-labelledby="mpComparisonTitle" hidden></section>
                 <aside id="mpHighlightGuidePanel" class="mp-highlight-guide" aria-labelledby="mpHighlightGuideTitle" hidden>
                   <div class="mp-highlight-guide-heading">
                     <div>
@@ -745,9 +698,7 @@
         <section id="mpProposalsPanel" class="mp-panel" data-workspace-panel="proposals">
             <div class="mp-proposals-heading">
               <h3 id="mpProposalsTitle">Proposals</h3>
-              <!-- <button id="mpProposalComparisonToggleButton" type="button" class="secondary" aria-controls="mpProposalComparisonPanel" aria-expanded="false" hidden>Compare submissions</button> -->
             </div>
-            <section id="mpProposalComparisonPanel" class="mp-comparison-panel mp-proposal-comparison-panel" aria-labelledby="mpComparisonTitle" hidden></section>
             <div id="mpPuzzleProposalTools" class="mp-puzzle-proposal-tools" hidden>
               <button id="mpSubmitPuzzleProposalButton" type="button">Submit initial proposal</button>
             </div>
@@ -808,10 +759,6 @@
     </div>
   </section>
 
-  <div id="boardBanner" class="board-banner" hidden>
-    <h2 id="boardBannerTitle">Puzzle board</h2>
-    <p id="boardBannerHint"></p>
-  </div>
 
   <main class="app-shell">
     <section id="setupPanel" class="setup-panel" aria-labelledby="setup-title">
@@ -995,62 +942,5 @@
 
   <script type="module" src="./app.js?v=80"></script>
   <script type="module" src="./multiplayer.js?v=80"></script>
-    <div
-    id="mpPhaseIntroModal"
-    class="mp-phase-intro-backdrop"
-    hidden>
-    <section
-      class="mp-phase-intro-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="mpPhaseIntroTitle">
-      <div class="mp-phase-intro-top">
-        <span
-          id="mpPhaseIntroStepLabel"
-          class="mp-phase-intro-label">
-          PHASE
-        </span>
-        <button
-          id="mpPhaseIntroClose"
-          type="button"
-          class="mp-phase-intro-close"
-          aria-label="Close phase instructions">
-          ×
-        </button>
-      </div>
-      <div class="mp-phase-intro-icon" aria-hidden="true">
-        i
-      </div>
-      <h2 id="mpPhaseIntroTitle"></h2>
-      <p
-        id="mpPhaseIntroDescription"
-        class="mp-phase-intro-description">
-      </p>
-      <div
-        id="mpPhaseIntroContent"
-        class="mp-phase-intro-content">
-      </div>
-      <div class="mp-phase-intro-footer">
-        <div
-          id="mpPhaseIntroDots"
-          class="mp-phase-intro-dots">
-        </div>
-        <div class="mp-phase-intro-actions">
-          <button
-            id="mpPhaseIntroBack"
-            type="button"
-            class="secondary"
-            hidden>
-            Back
-          </button>
-          <button
-            id="mpPhaseIntroNext"
-            type="button">
-            Next →
-          </button>
-        </div>
-      </div>
-    </section>
-  </div>
 </body>
 </html>

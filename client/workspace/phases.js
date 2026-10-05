@@ -67,42 +67,6 @@ export function createPhaseControls({ state, els, roleIsTeacher, api, renderGame
     els.phaseProgress.append(phase);
   }
 
-  // function renderMissionGuide() {
-  //   const guide = document.querySelector("#mpMissionGuide");
-  //   if (!guide) return;
-  //   const phase = state.game?.phase;
-  //   const role = roleIsTeacher() ? "teacher" : "student";
-  //   const mission = PHASE_MISSIONS[phase]?.[role];
-  //   // Only phases with configured missions display the guide.
-  //   if (!state.game || !mission) {
-  //     guide.hidden = true;
-  //     return;
-  //   }
-  //   guide.hidden = false;
-  //   document.querySelector("#mpMissionEyebrow").textContent =mission.eyebrow;
-  //   document.querySelector("#mpMissionTitle").textContent =mission.title;
-  //   document.querySelector("#mpMissionDescription").textContent =mission.description;
-  //   document.querySelector("#mpMissionNextText").textContent = mission.next;
-  //   const stepsContainer = document.querySelector("#mpMissionSteps");
-  //   stepsContainer.replaceChildren();
-  //   mission.steps.forEach((step, index) => {
-  //     const item = document.createElement("article");
-  //     item.className = "mp-mission-step";
-  //     const icon = document.createElement("span");
-  //     icon.className = "mp-mission-step-icon";
-  //     icon.setAttribute("aria-hidden", "true");
-  //     icon.textContent = step.icon;
-  //     const content = document.createElement("div");
-
-  //     const title = document.createElement("strong");
-  //     title.textContent = `${index + 1}. ${step.title}`;
-  //     const description = document.createElement("p");
-  //     description.textContent = step.description;
-  //     content.append(title, description);
-  //     item.append(icon, content);
-  //     stepsContainer.append(item);
-  //   });
-  // }
   function renderPhaseDropdown() {
     const dropdown =
       document.querySelector("#mpPhaseDropdown");
