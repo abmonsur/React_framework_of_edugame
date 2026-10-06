@@ -595,6 +595,11 @@
   background: #fffaf0;
 }
 
+.mp-all-submissions-preview .mp-comparison-piece-stack.has-conflicts {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
 .dropzone .mp-comparison-piece-stack .argument-piece {
   width: 100%;
   margin: 0;

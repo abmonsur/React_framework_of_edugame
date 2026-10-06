@@ -228,11 +228,11 @@ for (const puzzle of [false, true]) test(`large ${puzzle ? "puzzle" : "fallback"
 });
 
 // A real imported story reproduces the vertically stacked WHEN conflict.
-function attributionZip() {
+function attributionZip(exact = false) {
   const events = Array.from({ length: 8 }, (_, i) => ({
-    id: `event-${i + 1}`, trigger: i === 6 ? "changes" : "observes",
-    agent: ["Researchers"], patient: [i === 6 ? "AI data centers" : "systems"],
-    time: i === 6 ? "a day" : "another data center", scene_index: 0,
+    id: `event-${i + 1}`, trigger: i === (exact ? 3 : 6) ? (exact ? "deliver" : "changes") : "observes",
+    agent: ["Researchers"], patient: [i === (exact ? 3 : 6) ? "AI data centers" : "systems"],
+    time: exact ? (i === 3 ? "data center" : "another AI data centers") : (i === 6 ? "a day" : "another data center"), scene_index: 0,
   }));
   const files = { "story.txt": "Researchers observe systems. Event 7 changes AI data centers in a day.", "events.json": JSON.stringify(events) };
   const locals = [], directory = []; let offset = 0;
@@ -249,67 +249,88 @@ function attributionZip() {
   return Buffer.concat([...locals, central, end]);
 }
 
-for (const mixed of [false, true]) test(`Event 7 placement endpoints: ${mixed ? "mixed consensus and conflict" : "different WHEN and shared PATIENT"}`, async ({ classroom }, testInfo) => {
+for (const scenario of ["different WHEN and shared PATIENT", "mixed consensus and conflict", "Event 4 Maya/Noah conflict"]) test(`placement endpoints: ${scenario}`, async ({ classroom }, testInfo) => {
+  const mixed = scenario === "mixed consensus and conflict", exact = scenario.startsWith("Event 4");
   const teacher = await classroom.actor();
   await teacher.locator('#mpCreateGameForm [name="title"]').fill("Event 7 attribution");
-  await teacher.locator('#mpCreateGameForm [name="zipFile"]').setInputFiles({ name: "attribution.zip", mimeType: "application/zip", buffer: attributionZip() });
+  await teacher.locator('#mpCreateGameForm [name="zipFile"]').setInputFiles({ name: "attribution.zip", mimeType: "application/zip", buffer: attributionZip(exact) });
   await teacher.locator("#mpCreateGameForm").getByRole("button", { name: /Create Game/ }).click();
   await expect(teacher.locator("#mpGameTitle")).toHaveText("Event 7 attribution");
   const imported = await game(teacher), students = [];
-  for (const name of (mixed ? ["maya", "noah", "liam"] : ["maya", "liam"])) {
+  for (const name of (exact ? ["maya", "liam", "noah"] : mixed ? ["maya", "noah", "liam"] : ["maya", "liam"])) {
     const student = await classroom.actor(name); await join(student, imported.joinCode); students.push(student);
   }
   await phase(teacher, "initial_proposals");
   for (const [index, student] of students.entries()) {
+    if (exact && index === 1) continue;
     await expect(student.locator("#mpSubmitPuzzleButton")).toBeVisible();
-    await student.evaluate(({ index, mixed }) => {
+    await student.evaluate(({ index, mixed, exact }) => {
       const progress = window.exportPuzzleProgress();
+      const event = exact ? "event-4" : "event-7";
       progress.slots = [
-        { slotId: "event-7:patient", pieceId: "event-7:patient", mode: "placed" },
-        { slotId: "event-7:time", pieceId: (mixed ? index === 1 : index === 0) ? "event-1:time" : "event-7:time", mode: "placed" },
+        ...(!exact || index === 2 ? [{ slotId: `${event}:patient`, pieceId: `${event}:patient`, mode: "placed" }] : []),
+        { slotId: `${event}:time`, pieceId: (mixed ? index === 1 : index === 0) ? "event-1:time" : `${event}:time`, mode: "placed" },
       ];
       window.applyPuzzleProgress(progress);
-    }, { index, mixed });
+    }, { index, mixed, exact });
     await student.locator("#mpSubmitPuzzleButton").click();
     await expect(student.locator("#mpStatus")).toContainText("Initial proposal submitted");
   }
   await show(teacher);
-  const count = students.length * 2;
+  const count = exact ? 3 : students.length * 2;
   await expect(teacher.locator(paths)).toHaveCount(count);
   const check = async () => {
     const data = await snapshot(teacher); verifyColors(data);
     expect(data.pieces).toHaveLength(3);
-    const patient = data.pieces.find(p => p.value.includes("AI data centers"));
-    expect(patient.contributors).toHaveLength(students.length);
-    const time = data.pieces.filter(p => !p.value.includes("AI data centers"));
-    expect(time.map(p => p.value).sort()).toEqual(["a day", "another data center"]);
+    const patient = data.pieces.find(p => p.value === "AI data centers");
+    expect(patient.contributors).toHaveLength(exact ? 1 : students.length);
+    const time = data.pieces.filter(p => p.value !== "AI data centers");
+    expect(time.map(p => p.value).sort()).toEqual(exact ? ["another AI data centers", "data center"] : ["a day", "another data center"]);
     let geometry;
     await expect.poll(async () => {
       geometry = await teacher.locator(paths).evaluateAll(elements => elements.map(path => {
       const graph = path.closest(".mp-submission-argument-graph"), ctm = path.getScreenCTM();
       if (!ctm || !path.getAttribute("d") || !path.getTotalLength()) return null;
       const piece = [...graph.querySelectorAll("[data-submission-placed-piece-id]")].find(el => path.dataset.placementTarget ? el.dataset.submissionPlacementTarget === path.dataset.placementTarget : el.dataset.submissionPlacedPieceId === path.dataset.targetPieceId);
-      const point = path.getPointAtLength(path.getTotalLength()).matrixTransform(ctm), rect = piece?.getBoundingClientRect();
+      const length = path.getTotalLength(), point = path.getPointAtLength(length).matrixTransform(ctm), previous = path.getPointAtLength(Math.max(0, length - 3)).matrixTransform(ctm), rect = piece?.getBoundingClientRect();
       return { name: path.getAttribute("aria-label"), key: path.dataset.placementTarget, x: point.x, y: point.y,
-        value: piece?.querySelector("strong")?.textContent, centerY: rect && (rect.top + rect.bottom) / 2 };
+        value: piece?.querySelector("strong")?.textContent, bounds: rect && { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+        dx: point.x - previous.x, dy: point.y - previous.y, markerOrient: document.getElementById(path.getAttribute("marker-end").slice(5, -1)).getAttribute("orient") };
       }));
       return geometry.length === count && geometry.every(Boolean);
     }).toBe(true);
     const when = geometry.filter(e => e.name.includes("happens when"));
-    expect(when).toHaveLength(students.length);
+    expect(when).toHaveLength(exact ? 2 : students.length);
     expect(new Set(when.map(e => e.key)).size).toBe(2);
     expect(new Set(when.map(e => e.y)).size).toBe(2);
     for (const edge of when) {
       expect(edge.name).toContain(edge.value);
-      expect(edge.y).toBeCloseTo(edge.centerY, 1);
-      const expected = mixed ? (edge.name.startsWith("noah") ? "another data center" : "a day") : (edge.name.startsWith("maya") ? "another data center" : "a day");
+      // Only the first card has an unobstructed top edge. Lower cards
+      // receive an inward diagonal at their exposed source-facing corner.
+      expect(edge.dy).toBeGreaterThan(0);
+      if (Math.abs(edge.y - edge.bounds.top) < 0.1) {
+        expect(edge.x).toBeGreaterThan(edge.bounds.left);
+        expect(edge.x).toBeLessThan(edge.bounds.right);
+        expect(Math.abs(edge.dx)).toBeLessThan(edge.dy * 0.2);
+      } else {
+        expect(edge.x).toBeCloseTo(edge.bounds.right, 1);
+        expect(edge.y).toBeGreaterThan(edge.bounds.top);
+        expect(edge.y).toBeLessThan(edge.bounds.top + (edge.bounds.bottom - edge.bounds.top) / 3);
+        expect(edge.dx).toBeLessThan(0);
+        expect(Math.abs(edge.dy / edge.dx)).toBeGreaterThan(0.4);
+        expect(Math.abs(edge.dy / edge.dx)).toBeLessThan(2.5);
+      }
+      expect(edge.markerOrient).toBe("auto");
+      const expected = exact ? (edge.name.startsWith("maya") ? "another AI data centers" : "data center") : mixed ? (edge.name.startsWith("noah") ? "another data center" : "a day") : (edge.name.startsWith("maya") ? "another data center" : "a day");
       expect(edge.value).toBe(expected);
       const card = data.pieces.find(p => p.value === expected);
       expect(card.contributors.map(c => c.name)).toContain(edge.name.split(" — ")[0]);
     }
-    const shared = data.edges.filter(e => e.title.includes("acts on")); verifyLanes({ edges: shared }, students.length);
+    const shared = data.edges.filter(e => e.title.includes("acts on")); verifyLanes({ edges: shared }, exact ? 1 : students.length);
     await expect(teacher.locator(`${panel} .argument-edge-label`).filter({ hasText: "happens when" })).toHaveCount(1);
     await expect(teacher.locator(`${panel} .argument-edge-label`).filter({ hasText: "acts on" })).toHaveCount(1);
+    const wrapper = teacher.locator(`${panel} .mp-comparison-piece-stack.has-conflicts`);
+    expect(await wrapper.evaluate(el => getComputedStyle(el).borderTopColor)).toBe("rgb(203, 213, 225)");
     return data;
   };
   const initial = await check();
@@ -318,8 +339,8 @@ for (const mixed of [false, true]) test(`Event 7 placement endpoints: ${mixed ? 
     await teacher.locator(`${panel} .mp-graph-zoom-slider`).fill(String(zoom));
     await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText(`${zoom}%`);
     await check();
-    await teacher.locator(`${panel} .event-action-node`).filter({ hasText: "changes" }).evaluate(el => el.scrollIntoView({ block: "center", inline: "center" }));
-    await teacher.screenshot({ path: testInfo.outputPath(`event-7-${zoom}.png`) });
+    await teacher.locator(`${panel} .event-action-node`).filter({ hasText: exact ? "deliver" : "changes" }).evaluate(el => el.scrollIntoView({ block: "center", inline: "center" }));
+    await teacher.screenshot({ path: testInfo.outputPath(`event-${exact ? 4 : 7}-${zoom}.png`) });
   }
   const viewport = teacher.locator(`${panel} .mp-submission-board-viewport`);
   await viewport.hover(); await teacher.mouse.wheel(0, 120); await check();

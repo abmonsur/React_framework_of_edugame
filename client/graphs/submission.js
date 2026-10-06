@@ -977,19 +977,40 @@ export function createSubmissionGraph({
           let laneStart = submissionRectAnchor(sourceRect, center, 8);
           let laneEnd = submissionRectAnchor(rect, sourceCenter, 8);
           let laneCurve = submissionEdgeCurve(laneStart, laneEnd, role);
-          if (lane.dataset.placementTarget && target.querySelectorAll("[data-submission-placement-target]").length > 1) {
-            // A top-facing arrow to a lower stacked card passes behind the
-            // upper card. Approach the exposed side at this card's own Y.
+          if (lane.dataset.placementTarget && (role === "agent" || role === "time")
+            && target.querySelectorAll("[data-submission-placement-target]").length > 1) {
+            // Approach each stacked card's source-facing corner independently.
+            // Keep controls outside the stack so lower paths do not cross upper
+            // cards, and use a diagonal inward tangent instead of a side arrow.
             const side = sourceCenter.x < center.x ? -1 : 1;
-            laneEnd = { x: side < 0 ? rect.left - 8 : rect.left + rect.width + 8, y: center.y };
-            const corridor = side < 0
-              ? Math.min(sourceRect.left, rect.left) - 48
-              : Math.max(sourceRect.left + sourceRect.width, rect.left + rect.width) + 48;
-            laneStart = submissionRectAnchor(sourceRect, { x: corridor, y: sourceCenter.y }, 8);
-            laneCurve = {
-              controlOne: { x: corridor, y: laneStart.y },
-              controlTwo: { x: corridor, y: laneEnd.y },
-            };
+            const vertical = sourceCenter.y < center.y ? 1 : -1;
+            const cards = [...target.querySelectorAll("[data-submission-placement-target]")]
+              .map(card => relativeSubmissionRect(card, graphRect, zoom));
+            const nearest = vertical > 0
+              ? Math.min(...cards.map(card => card.top))
+              : Math.max(...cards.map(card => card.top + card.height));
+            const exposed = Math.abs((vertical > 0 ? rect.top : rect.top + rect.height) - nearest) < 1;
+            if (exposed) {
+              // The first card has an unobstructed source-facing edge.
+              laneEnd = submissionRectAnchor(rect, sourceCenter, 0);
+              laneCurve = submissionEdgeCurve(laneStart, laneEnd, role);
+            } else {
+              laneEnd = {
+                x: side < 0 ? rect.left : rect.left + rect.width,
+                y: vertical > 0 ? rect.top + Math.min(20, rect.height / 4) : rect.top + rect.height - Math.min(20, rect.height / 4),
+              };
+              laneStart = {
+                x: side < 0 ? sourceRect.left - 8 : sourceRect.left + sourceRect.width + 8,
+                y: vertical > 0 ? sourceRect.top + sourceRect.height - 16 : sourceRect.top + 16,
+              };
+              const corridor = side < 0
+                ? Math.min(laneStart.x, laneEnd.x) - 32
+                : Math.max(laneStart.x, laneEnd.x) + 32;
+              laneCurve = {
+                controlOne: { x: corridor, y: laneStart.y + (laneEnd.y - laneStart.y) * 0.4 },
+                controlTwo: { x: laneEnd.x + side * 32, y: laneEnd.y - vertical * 32 },
+              };
+            }
           }
           updateContributorPath(lane, { start: laneStart, end: laneEnd, ...laneCurve });
         } else updateContributorPath(lane, { start, end, controlOne: curve.controlOne, controlTwo: curve.controlTwo });
