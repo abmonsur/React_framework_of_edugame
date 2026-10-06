@@ -175,7 +175,7 @@ function storyZip() {
       { id: "event-1", trigger: "carries", description: "Ada carries a basket in the garden.", agent: ["Ada"], patient: ["basket"], location: "garden", scene_index: 0 },
       { id: "event-2", trigger: "opens", description: "Ben opens the gate in the morning.", agent: ["Ben"], patient: ["gate"], time: "morning", scene_index: 1 },
     ]),
-    "images/scene0.png": Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64"),
+    "images/scene0.png": Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNQaDgARAwQCgAkDgWBfAdHdAAAAABJRU5ErkJggg==", "base64"),
   });
 }
 

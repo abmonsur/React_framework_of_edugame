@@ -744,7 +744,13 @@ export function createSharedGraph({
   }
 
   function sharedPuzzleSceneArt(event) {
-    const scene = sceneForSubmittedEvent(event || {});
+    const scenes = state.game?.puzzleData?.scenes || [];
+    const hasSceneIndex = event?.scene_index !== undefined && event.scene_index !== null;
+    const scene = hasSceneIndex
+      ? Number.isInteger(event.scene_index) && event.scene_index >= 0
+        ? scenes.find((candidate) => candidate.order === event.scene_index) || scenes[event.scene_index] || null
+        : null
+      : sceneForSubmittedEvent(event || {});
     const imageSrc = scene?.image_data_url || scene?.image_url || "";
     if (imageSrc) {
       return `<div class="event-action-art"><img alt="${escapeHtml(scene.title || "Scene")}" src="${escapeHtml(imageSrc)}"></div>`;
@@ -1076,41 +1082,6 @@ function bindSharedGraphCanvas() {
       renderGame();
     });
     els.graph?.addEventListener("click", suppressSharedGraphPanClick, true);
-
-els.graph?.addEventListener("wheel", (event) => {
-  if (!els.graph?.classList.contains("mp-puzzle-shared-graph")) return;
-  // Ctrl/Cmd + scroll: Zoom in or out
-  if (event.ctrlKey || event.metaKey) {
-    event.preventDefault();
-    const wheelDelta =
-      Math.abs(event.deltaY) >= Math.abs(event.deltaX)
-        ? event.deltaY
-        : event.deltaX;
-
-    const zoomFactor = Math.exp(
-      -wheelDelta *
-      (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
-        ? 0.0015
-        : 0.045)
-    );
-    setSharedGraphZoom(sharedGraphZoom() * zoomFactor, {
-      clientX: event.clientX,
-      clientY: event.clientY,
-    });
-
-    return;
-  }
-  // Normal mouse wheel / trackpad: Scroll the board
-  event.preventDefault();
-  const multiplier =
-    event.deltaMode === WheelEvent.DOM_DELTA_LINE
-      ? 16
-      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-        ? els.graph.clientHeight
-        : 1;
-  els.graph.scrollLeft += event.deltaX * multiplier;
-  els.graph.scrollTop += event.deltaY * multiplier;
-}, { passive: false });
 }
 
 function bindSharedGraphControls() {

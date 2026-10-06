@@ -92,3 +92,87 @@ test("shared construction, turn locking, cross-client updates, undo and teacher 
   await expect(teacher.locator("#mpSubmitCollaborativeMoveButton")).toBeHidden();
   await expect(maya.locator('#mpSharedPuzzleBoard .dropzone .argument-piece')).toHaveCount(0);
 });
+
+async function expectDecodedImage(image, source) {
+  await expect(image).toHaveCount(1);
+  await expect(image).toHaveAttribute("src", source);
+  await expect.poll(() => image.evaluate(img => ({
+    decoded: img.naturalWidth > 0 && img.naturalHeight > 0,
+    visible: img.getBoundingClientRect().width > 0 && img.getBoundingClientRect().height > 0,
+  }))).toEqual({ decoded: true, visible: true });
+}
+
+test("canonical scene zero image survives construction to scoring; missing image stays a placeholder", async ({ classroom }) => {
+  const teacher = await classroom.actor();
+  const imported = await createImported(teacher);
+  expect(imported.puzzleData.events[0].scene_index).toBe(0);
+  expect(imported.puzzleData.events[0].sceneLabel).toBeUndefined();
+  const source = imported.puzzleData.scenes[0].image_data_url;
+  expect(source).toMatch(/^data:image\/png;base64,/);
+  const maya = await classroom.actor("maya");
+  await join(maya, imported.joinCode);
+  await phase(teacher, "collaborative_construction");
+  await expect(maya.locator("#mpSubmitCollaborativeMoveButton")).toBeVisible();
+  await placeAgent(maya, "event-1", true);
+  const action = maya.locator('#mpSharedPuzzleBoard .event-graph-cluster[data-event-id="event-1"] .event-action-art img');
+  // The puzzle renderer hydrates embedded image data into a Blob URL.
+  await expectDecodedImage(action, /^(blob:|data:image\/png;base64,)/);
+  const constructionBytes = await action.evaluate(async img =>
+    Array.from(new Uint8Array(await (await fetch(img.src)).arrayBuffer())));
+  expect(Buffer.from(constructionBytes)).toEqual(Buffer.from(source.split(",")[1], "base64"));
+  await maya.locator("#mpSubmitCollaborativeMoveButton").click();
+  await expect.poll(async () => (await game(teacher)).sharedEdges.length).toBe(1);
+  await phase(teacher, "scoring_discussion");
+  await tab(teacher, "shared");
+  await expectDecodedImage(teacher.locator('#mpGraph [data-node-id="event-1:action"] img'), source);
+  const missing = teacher.locator('#mpGraph [data-node-id="event-2:action"] .event-action-art');
+  await expect(missing.locator("img")).toHaveCount(0);
+  await expect(missing.locator("span")).toHaveText("Scene 2");
+});
+
+test("shared Mosaic Board uses native wheel scrolling and controls-only zoom, with pointer pan", async ({ classroom }) => {
+  const teacher = await classroom.actor();
+  await createImported(teacher);
+  await phase(teacher, "scoring_discussion");
+  await tab(teacher, "shared");
+  const viewport = teacher.locator("#mpGraph");
+  const slider = teacher.locator("#mpSharedGraphZoomSlider");
+  await expect(viewport).toHaveClass(/mp-puzzle-shared-graph/);
+  expect(await viewport.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  const zoom = await slider.inputValue();
+  await viewport.hover();
+  const before = await viewport.evaluate(el => el.scrollTop);
+  await teacher.mouse.wheel(0, 220);
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBeGreaterThan(before);
+  await expect(slider).toHaveValue(zoom);
+  // Synthetic modifier events avoid Chromium's own page zoom while checking
+  // that application listeners neither cancel wheel nor change graph scale.
+  for (const modifier of [{}, { ctrlKey: true }, { metaKey: true }]) {
+    const prevented = await viewport.evaluate((el, modifier) => {
+      const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 120, ...modifier });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, modifier);
+    expect(prevented).toBe(false);
+    await expect(slider).toHaveValue(zoom);
+  }
+  await teacher.locator("#mpSharedGraphZoomOutButton").click();
+  expect(Number(await slider.inputValue())).toBeLessThan(Number(zoom));
+  await teacher.locator("#mpSharedGraphZoomInButton").click();
+  await expect(slider).toHaveValue(zoom);
+  await slider.fill("130");
+  await expect(teacher.locator("#mpSharedGraphZoomValue")).toHaveText("130%");
+  await teacher.locator("#mpSharedGraphResetZoomButton").click();
+  await expect(slider).toHaveValue("100");
+  await viewport.evaluate(el => { el.scrollTop = 450; el.scrollLeft = 600; });
+  await viewport.scrollIntoViewIfNeeded();
+  const bounds = await viewport.boundingBox();
+  const panBefore = await viewport.evaluate(el => el.scrollTop);
+  // At this offset the left viewport margin is empty board background.
+  await teacher.mouse.move(bounds.x + 15, bounds.y + 150);
+  await teacher.mouse.down();
+  await teacher.mouse.move(bounds.x + 15, bounds.y + 240, { steps: 12 });
+  await teacher.mouse.up();
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBeLessThan(panBefore);
+  await expect(slider).toHaveValue("100");
+});
