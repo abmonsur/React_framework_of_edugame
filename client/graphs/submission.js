@@ -1,3 +1,4 @@
+import { actualZoom, setUserZoom, createFitZoom, userZoomForScale, bindZoomWheel } from "./zoom.js";
 import { unionFocusRects, graphFocusAdjustment } from "./geometry.js";
 
 export const SUBMISSION_BOARD_ZOOM_STEP = 0.1;
@@ -26,6 +27,23 @@ export function createSubmissionGraph({
   const SUBMISSION_BOARD_BASE_SIDE = 2800;
 
   let submissionBoardRenderCount = 0;
+  // Each submitted board retains its own content-fit baseline and user zoom.
+  const allSubmissionZooms = new Map();
+  const ALL_SUBMISSION_SCALE_MIN = 0.01;
+
+  function allSubmissionZoom(proposalId) {
+    if (!allSubmissionZooms.has(proposalId)) allSubmissionZooms.set(proposalId, { ...createFitZoom(), signature: null, scroll: null });
+    return allSubmissionZooms.get(proposalId);
+  }
+
+  function bindSubmissionZoomWheel(viewport, wrapper, proposalId) {
+    bindZoomWheel(viewport, () => allSubmissionZoom(proposalId), (value, options) => setSubmissionReviewZoom(wrapper, proposalId, value, options));
+  }
+
+  function submissionControlZoom(proposalId) {
+    return allSubmissionZoom(proposalId)?.userZoom ?? submissionReviewZoom(proposalId);
+  }
+
 
   let activeSubmissionBoardPan = null;
   const previewStates = new Map();
@@ -40,7 +58,8 @@ export function createSubmissionGraph({
     const viewport = wrapper.querySelector(".mp-submission-board-viewport");
     if (!wrapper.isConnected || !viewport.clientWidth || !viewport.clientHeight) return;
     const saved = { left: viewport.scrollLeft, top: viewport.scrollTop,
-      zoom: submissionReviewZoom(wrapper.dataset.proposalId) };
+      zoom: submissionReviewZoom(wrapper.dataset.proposalId),
+      userZoom: submissionControlZoom(wrapper.dataset.proposalId) };
     previewStates.set(`${wrapper.dataset.previewGameId}|${wrapper.dataset.proposalId}`, saved);
     lastPlayerViewport.set(`${wrapper.dataset.previewGameId}|${wrapper.dataset.ownerPlayerId}`, saved);
   }
@@ -105,7 +124,7 @@ export function createSubmissionGraph({
     };
     if (adjustment.zoom < submissionReviewZoom(proposal.id)) {
       // Automatic fit uses the calculated scale, rather than manual-control steps.
-      state.submissionReviewZooms[proposal.id] = adjustment.zoom;
+      setUserZoom(allSubmissionZoom(proposal.id), userZoomForScale(allSubmissionZoom(proposal.id), adjustment.zoom));
       applySubmissionReviewZoom(wrapper, proposal.id);
       requestAnimationFrame(() => requestAnimationFrame(pan));
     } else pan();
@@ -119,6 +138,7 @@ export function createSubmissionGraph({
     if (savedViewport && state.submissionReviewZooms[proposalId] === undefined) {
       state.submissionReviewZooms[proposalId] = savedViewport.zoom;
     }
+    if (!allSubmissionZooms.has(proposalId) && savedViewport) setUserZoom(allSubmissionZoom(proposalId), savedViewport.userZoom ?? 0);
     const renderId = `${proposalId}-${nextSubmissionBoardRenderCount()}`;
     const wrapper = document.createElement("div");
     wrapper.className = "mp-submission-board-review solution-like-board";
@@ -148,41 +168,9 @@ export function createSubmissionGraph({
     viewport.addEventListener("scroll", () => rememberProposalViewport(wrapper));
     viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
     viewport.addEventListener("click", suppressSubmissionBoardClick, true);
-    // viewport.addEventListener("wheel", (event) => {
-    //   event.preventDefault();
-    //   const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-    //   const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
-    //   setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
-    //     clientX: event.clientX,
-    //     clientY: event.clientY,
-    //   });
-    // }, { passive: false });
-    viewport.addEventListener("wheel", (event) => {
-    // Ctrl/Cmd + wheel zooms, like Graph Lens.
-    if (event.ctrlKey || event.metaKey) {
-      event.preventDefault();
-
-      setSubmissionReviewZoom(
-        wrapper,
-        proposalId,
-        submissionReviewZoom(proposalId) +
-          (event.deltaY < 0
-            ? SUBMISSION_BOARD_ZOOM_STEP
-            : -SUBMISSION_BOARD_ZOOM_STEP),
-        {
-          clientX: event.clientX,
-          clientY: event.clientY,
-        }
-      );
-
-      return;
-    }
-
-    // Normal wheel/trackpad movement scrolls the board.
-    event.preventDefault();
-    viewport.scrollLeft += event.deltaX;
-    viewport.scrollTop += event.deltaY;
-  }, { passive: false });
+    bindZoomWheel(viewport, () => allSubmissionZoom(proposalId), (value, options) => {
+      setSubmissionReviewZoom(wrapper, proposalId, value, options);
+    });
     const stage = document.createElement("div");
     stage.className = "mp-submission-board-stage";
 
@@ -289,17 +277,17 @@ export function createSubmissionGraph({
     setSubmissionReviewZoom(
       wrapper,
       proposalId,
-      submissionReviewZoom(proposalId) - SUBMISSION_BOARD_ZOOM_STEP
+      submissionControlZoom(proposalId) - SUBMISSION_BOARD_ZOOM_STEP
     );
   });
 
   const slider = document.createElement("input");
   slider.type = "range";
   slider.className = "mp-graph-zoom-slider";
-  slider.min = String(Math.round(SUBMISSION_BOARD_ZOOM_MIN * 100));
-  slider.max = String(Math.round(SUBMISSION_BOARD_ZOOM_MAX * 100));
+  slider.min = allSubmissionZoom(proposalId) ? "0" : String(Math.round(SUBMISSION_BOARD_ZOOM_MIN * 100));
+  slider.max = allSubmissionZoom(proposalId) ? "100" : String(Math.round(SUBMISSION_BOARD_ZOOM_MAX * 100));
   slider.step = "10";
-  slider.value = String(Math.round(submissionReviewZoom(proposalId) * 100));
+  slider.value = String(Math.round(submissionControlZoom(proposalId) * 100));
   slider.setAttribute("aria-label", "Submitted puzzle board zoom");
 
   slider.addEventListener("input", () => {
@@ -321,20 +309,22 @@ export function createSubmissionGraph({
     setSubmissionReviewZoom(
       wrapper,
       proposalId,
-      submissionReviewZoom(proposalId) + SUBMISSION_BOARD_ZOOM_STEP
+      submissionControlZoom(proposalId) + SUBMISSION_BOARD_ZOOM_STEP
     );
   });
 
   const value = document.createElement("span");
   value.className = "zoom-value mp-graph-zoom-label";
   value.textContent =
-    `${Math.round(submissionReviewZoom(proposalId) * 100)}%`;
+    `${Math.round(submissionControlZoom(proposalId) * 100)}%`;
 
   controls.append(zoomOut, slider, zoomIn, value);
   return controls;
 }
 
   function submissionReviewZoom(proposalId) {
+    const comparison = allSubmissionZoom(proposalId);
+    if (comparison) return actualZoom(comparison);
     return clampNumber(
       Number(state.submissionReviewZooms[proposalId] || 1) || 1,
       SUBMISSION_BOARD_ZOOM_MIN,
@@ -345,7 +335,9 @@ export function createSubmissionGraph({
   function setSubmissionReviewZoom(wrapper, proposalId, value, options = {}) {
     const viewport = wrapper.querySelector(".mp-submission-board-viewport");
     const focalPoint = submissionReviewFocalPoint(viewport, submissionReviewZoom(proposalId), options);
-    state.submissionReviewZooms[proposalId] = Math.round(clampNumber(
+    const comparison = allSubmissionZoom(proposalId);
+    if (comparison) setUserZoom(comparison, value);
+    else state.submissionReviewZooms[proposalId] = Math.round(clampNumber(
       Number(value) || 1,
       SUBMISSION_BOARD_ZOOM_MIN,
       SUBMISSION_BOARD_ZOOM_MAX,
@@ -365,19 +357,68 @@ export function createSubmissionGraph({
     requestAnimationFrame(() => {
       syncSubmittedPuzzleBoardStage(wrapper);
       updateSubmittedPuzzleEdges(graph);
-      if (focalPoint) restoreSubmissionReviewFocalPoint(wrapper.querySelector(".mp-submission-board-viewport"), zoom, focalPoint);
+      fitAllSubmissionBoard(wrapper, proposalId);
+      if (focalPoint) restoreSubmissionReviewFocalPoint(wrapper.querySelector(".mp-submission-board-viewport"), allSubmissionZoom(proposalId) ? submissionReviewZoom(proposalId) : zoom, focalPoint);
     });
   }
 
+  function fitAllSubmissionBoard(wrapper, proposalId) {
+    const comparison = allSubmissionZoom(proposalId);
+    if (!comparison || !wrapper.isConnected) return;
+    const graph = wrapper.querySelector(".mp-submission-argument-graph");
+    const viewport = wrapper.querySelector(".mp-submission-board-viewport");
+    if (!viewport?.clientWidth || !viewport.clientHeight) return;
+    const signature = JSON.stringify([...graph.querySelectorAll(".event-graph-cluster")].map(cluster => cluster.dataset.eventId));
+    const firstLayout = !wrapper.dataset.comparisonZoomInitialized;
+    if (comparison.signature === null) {
+      const graphRect = graph.getBoundingClientRect(), zoom = submissionReviewZoom(proposalId);
+      const rects = [...graph.querySelectorAll(".event-action-node, .argument-branch > .argument-node, .argument-edge-label")]
+        .map(element => relativeSubmissionRect(element, graphRect, zoom));
+      if (!rects.length) return;
+      const left = Math.min(...rects.map(rect => rect.left));
+      const top = Math.min(...rects.map(rect => rect.top));
+      const right = Math.max(...rects.map(rect => rect.left + rect.width));
+      const bottom = Math.max(...rects.map(rect => rect.top + rect.height));
+      comparison.fitScale = Math.max(ALL_SUBMISSION_SCALE_MIN, Math.min(1,
+        (viewport.clientWidth - 64) / Math.max(1, right - left),
+        (viewport.clientHeight - 64) / Math.max(1, bottom - top)));
+      comparison.signature = signature;
+      const actual = submissionReviewZoom(proposalId);
+      graph.style.setProperty("--submission-board-zoom", String(actual));
+      graph.dataset.submissionBoardZoom = String(actual);
+      syncSubmittedPuzzleBoardStage(wrapper);
+      updateSubmittedPuzzleEdges(graph);
+      viewport.scrollLeft = Math.max(0, (left + right) / 2 * actual - viewport.clientWidth / 2);
+      viewport.scrollTop = Math.max(0, (top + bottom) / 2 * actual - viewport.clientHeight / 2);
+      comparison.scroll = { left: viewport.scrollLeft, top: viewport.scrollTop };
+    } else if (firstLayout && comparison.scroll) {
+      viewport.scrollLeft = comparison.scroll.left;
+      viewport.scrollTop = comparison.scroll.top;
+    }
+    if (firstLayout) {
+      wrapper.dataset.comparisonZoomInitialized = "true";
+      viewport.addEventListener("scroll", () => {
+        if (wrapper.isConnected) comparison.scroll = { left: viewport.scrollLeft, top: viewport.scrollTop };
+      });
+    }
+    updateSubmissionBoardZoomControls(wrapper, proposalId);
+  }
+
   function updateSubmissionBoardZoomControls(wrapper, proposalId) {
-    const zoom = submissionReviewZoom(proposalId);
+    const zoom = submissionControlZoom(proposalId);
+    const comparison = allSubmissionZoom(proposalId);
+    if (comparison) {
+      wrapper.dataset.fitScale = String(comparison.fitScale);
+      wrapper.dataset.maxScale = String(comparison.maxScale);
+      wrapper.dataset.userZoom = String(comparison.userZoom);
+    }
     const zoomPercent = Math.round(zoom * 100);
     const controls = wrapper.querySelector(".mp-submission-board-zoom-controls");
     const buttons = controls?.querySelectorAll("button") || [];
     const slider = controls?.querySelector("input[type='range']");
     const value = controls?.querySelector(".zoom-value");
-    if (buttons[0]) buttons[0].disabled = zoom <= SUBMISSION_BOARD_ZOOM_MIN;
-    if (buttons[1]) buttons[1].disabled = zoom >= SUBMISSION_BOARD_ZOOM_MAX;
+    if (buttons[0]) buttons[0].disabled = zoom <= (comparison ? 0 : SUBMISSION_BOARD_ZOOM_MIN);
+    if (buttons[1]) buttons[1].disabled = zoom >= (comparison ? 1 : SUBMISSION_BOARD_ZOOM_MAX);
     if (slider) slider.value = String(zoomPercent);
     if (value) value.textContent = `${zoomPercent}%`;
   }
@@ -982,7 +1023,7 @@ export function createSubmissionGraph({
             // Approach each stacked card's source-facing corner independently.
             // Keep controls outside the stack so lower paths do not cross upper
             // cards, and use a diagonal inward tangent instead of a side arrow.
-            const side = sourceCenter.x < center.x ? -1 : 1;
+            const side = sourceCenter.x < center.x - 1 ? -1 : 1;
             const vertical = sourceCenter.y < center.y ? 1 : -1;
             const cards = [...target.querySelectorAll("[data-submission-placement-target]")]
               .map(card => relativeSubmissionRect(card, graphRect, zoom));
@@ -1200,6 +1241,7 @@ function graphEdgesFromPuzzleSubmission(proposal) {
     createSubmissionBoardZoomControls,
     submissionReviewZoom,
     setSubmissionReviewZoom,
+    bindSubmissionZoomWheel,
     applySubmissionReviewZoom,
     updateSubmissionBoardZoomControls,
     syncSubmittedPuzzleBoardStage,

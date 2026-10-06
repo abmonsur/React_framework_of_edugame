@@ -15,6 +15,7 @@ export function createPuzzleProgress({
   setEventClusterBoardPosition,
   sortedGameEvents,
   state,
+  scheduleArgumentGraphUpdate,
   storyBoardGraph,
   updateAllArgumentGraphs,
 }) {
@@ -199,7 +200,7 @@ function applyPuzzleProgress(progress) {
         if (slot && piece) placePieceInSlot(piece, slot);
       });
     resetEmptyDropzones();
-    requestAnimationFrame(updateAllArgumentGraphs);
+    scheduleArgumentGraphUpdate();
   } finally {
     state.applyingProgress = false;
   }

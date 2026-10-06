@@ -30,6 +30,7 @@ export function createComparisonSubmissions({
   renderComparisonView,
   sceneForSubmittedEvent,
   setSubmissionReviewZoom,
+  bindSubmissionZoomWheel,
   sortedSubmissionSlots,
   startSubmissionBoardPan,
   state,
@@ -487,42 +488,7 @@ export function createComparisonSubmissions({
     viewport.className = "mp-submission-board-viewport mp-all-submissions-puzzle-viewport";
     viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
     viewport.addEventListener("click", suppressSubmissionBoardClick, true);
-    // viewport.addEventListener("wheel", (event) => {
-    //   event.preventDefault();
-    //   const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-    //   const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
-    //   setSubmissionReviewZoom(wrapper, proposalId, submissionReviewZoom(proposalId) * zoomFactor, {
-    //     clientX: event.clientX,
-    //     clientY: event.clientY,
-    //   });
-    // }, { passive: false });
-    viewport.addEventListener("wheel", (event) => {
-      // Ctrl/Cmd + wheel zooms, like Graph Lens.
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-
-        setSubmissionReviewZoom(
-          wrapper,
-          proposalId,
-          submissionReviewZoom(proposalId) +
-            (event.deltaY < 0
-              ? SUBMISSION_BOARD_ZOOM_STEP
-              : -SUBMISSION_BOARD_ZOOM_STEP),
-          {
-            clientX: event.clientX,
-            clientY: event.clientY,
-          }
-        );
-
-        return;
-      }
-
-      // Normal wheel/trackpad movement scrolls the board.
-      event.preventDefault();
-      viewport.scrollLeft += event.deltaX;
-      viewport.scrollTop += event.deltaY;
-    }, { passive: false });
-
+    bindSubmissionZoomWheel(viewport, wrapper, proposalId);
     const stage = document.createElement("div");
     stage.className = "mp-submission-board-stage";
 

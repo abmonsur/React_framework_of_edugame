@@ -177,6 +177,7 @@ import {
     renderComparisonView: (...args) => comparisonController.renderComparisonView(...args),
     sceneForSubmittedEvent: (...args) => submissionGraph.sceneForSubmittedEvent(...args),
     setSubmissionReviewZoom: (...args) => submissionGraph.setSubmissionReviewZoom(...args),
+    bindSubmissionZoomWheel: (...args) => submissionGraph.bindSubmissionZoomWheel(...args),
     sortedSubmissionSlots: (...args) => submissionGraph.sortedSubmissionSlots(...args),
     startSubmissionBoardPan: (...args) => submissionGraph.startSubmissionBoardPan(...args),
     state,

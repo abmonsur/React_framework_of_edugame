@@ -9,6 +9,7 @@ async function setup(classroom) {
   await phase(teacher, "collaborative_construction"); await tab(teacher, "shared");
   await expect(maya.locator("#mpSubmitCollaborativeMoveButton")).toBeVisible();
   await teacher.locator("#mpSharedGraphZoomSlider").fill("80");
+  await teacher.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return { teacher, maya, liam, imported };
 }
 async function view(page, selector = "#mpGraph") {
@@ -68,7 +69,11 @@ test("remote event and connection pan first; local action and unchanged polling 
 test("already-visible remote event does not adjust scroll or zoom", async ({ classroom }) => {
   const { teacher, maya } = await setup(classroom);
   const before = await view(teacher);
-  await move(maya, progress([["event-2", 100, 180]]));
+  const position = await teacher.locator("#mpGraph").evaluate(v => {
+    const zoom = window.getPuzzleBoardZoom();
+    return { left: (v.scrollLeft + v.clientWidth / 2) / zoom - 460, top: (v.scrollTop + v.clientHeight / 2) / zoom - 220 };
+  });
+  await move(maya, progress([["event-2", position.left, position.top]]));
   await inside(teacher, action("event-2"));
   expect(await view(teacher)).toEqual(before);
 });
@@ -121,7 +126,11 @@ test("proposal selection is retained; selected additions focus and same-preview 
   await expect(teacher.locator(preview)).toHaveCount(1);
   const mayaId = await teacher.locator("#mpProposalList .mp-submission-board-review").getAttribute("data-proposal-id");
   await teacher.locator('#mpProposalList input[type="range"]').fill("70");
-  await expect.poll(async () => Number((await view(teacher, preview)).zoom)).toBe(0.7);
+  const review = teacher.locator("#mpProposalList .mp-submission-board-review");
+  await expect(review).toHaveAttribute("data-user-zoom", "0.7");
+  const fitted = Number(await review.getAttribute("data-fit-scale"));
+  const maximum = Number(await review.getAttribute("data-max-scale"));
+  await expect.poll(async () => Number((await view(teacher, preview)).zoom)).toBeCloseTo(fitted + (maximum - fitted) * 0.7, 6);
   await teacher.locator(preview).evaluate(v => { v.scrollLeft = 320; v.scrollTop = 400; });
   const before = await view(teacher, preview);
   // A hidden recreation must keep the same viewport state until it is visible.

@@ -177,6 +177,8 @@ export function createMultiplayerPuzzleBridge({
   }
 
   let privateBoardMode = null;
+  let mountedPuzzleKey = "";
+  let mountedPuzzleProgress = null;
   let protectedRefreshPuzzle = null;
 
   function hasActivePuzzleInteraction(runtime) {
@@ -203,7 +205,8 @@ export function createMultiplayerPuzzleBridge({
 
   function bindSharedInteractionCompletion() {
     const complete = () => requestAnimationFrame(() => {
-      if (deferredSharedRender && !sharedPuzzleInteractionActive()) {
+      const runtime = puzzleRuntimes.get(window.renderGame);
+      if (deferredSharedRender && runtime && !hasActivePuzzleInteraction(runtime)) {
         deferredSharedRender = false;
         renderGame();
       }
@@ -243,6 +246,10 @@ export function createMultiplayerPuzzleBridge({
     // any newly started interactions after a phase or turn change.
     runtime.state.puzzleRenderOptions.interactionEnabled = state.user?.role === "student"
       && (collaborative ? canEditCollaborativePuzzleBoard() : usesInitialProposalPuzzleBoard());
+    const readonly = !runtime.state.puzzleRenderOptions.interactionEnabled || runtime.state.puzzleRenderOptions.solutionMode;
+    runtime.els.puzzleBoard.classList.toggle("puzzle-board-readonly", readonly);
+    runtime.els.puzzleLayout?.classList.toggle("puzzle-readonly", readonly);
+    runtime.els.puzzleBoardViewport?.classList.toggle("puzzle-board-readonly", readonly);
     return true;
   }
 
@@ -345,8 +352,43 @@ export function createMultiplayerPuzzleBridge({
       if (checkButton) checkButton.hidden = true;
     }
 
+  function progressDelta(previous, next, local) {
+    const delta = { version: next?.version || 2 };
+    for (const [field, identity] of [["placedEvents", "eventId"], ["slots", "slotId"], ["loosePieces", "pieceId"]]) {
+      const before = new Map((previous?.[field] || []).map(entry => [entry[identity], entry]));
+      const after = new Map((next?.[field] || []).map(entry => [entry[identity], entry]));
+      const live = new Map((local?.[field] || []).map(entry => [entry[identity], entry]));
+      // Restoration currently applies additions/changes, not removals. Rebuild
+      // for removals instead of leaving stale pieces or connections behind.
+      if ([...before.keys()].some(id => !after.has(id))) return null;
+      if (field === "slots" && [...before].some(([id, old]) => old.pieceId !== after.get(id)?.pieceId)) return null;
+      delta[field] = [...after.values()].filter(entry => {
+        const old = before.get(entry[identity]);
+        if (JSON.stringify(old) === JSON.stringify(entry)) return false;
+        const current = live.get(entry[identity]);
+        if (JSON.stringify(current) === JSON.stringify(entry)) return false;
+        // Never overwrite a conflicting unsaved local interaction.
+        return !current || JSON.stringify(current) === JSON.stringify(old);
+      });
+    }
+    return delta;
+  }
+
+  function reconcileMountedPuzzle(progress) {
+    const runtime = puzzleRuntimes.get(window.renderGame);
+    if (!runtime || !runtime.els.puzzleBoard?.isConnected || hasActivePuzzleInteraction(runtime)) return false;
+    if (puzzleProgressSignature(mountedPuzzleProgress) === puzzleProgressSignature(progress)) return true;
+    const delta = progressDelta(mountedPuzzleProgress, progress, runtime.exportPuzzleProgress());
+    if (!delta) return false;
+    if (Object.values(delta).some(value => Array.isArray(value) && value.length)) {
+      window.applyPuzzleProgress(delta);
+    }
+    mountedPuzzleProgress = clone(progress || {});
+    if (usesCollaborativePuzzleBoard()) state.collaborativePuzzleRenderBaseline = clone(progress || {});
+    return true;
+  }
+
   function syncImportedPuzzleBoard() {
-    if (preserveRefreshPuzzleBoard() || preserveInteractingSharedBoard()) return;
     const puzzleData = state.game?.puzzleData;
     if (!puzzleData?.events?.length) return;
     if (typeof window.renderGame !== "function") {
@@ -377,14 +419,25 @@ export function createMultiplayerPuzzleBridge({
       collaborativeBoard ? "shared-collaborative-board" : "private-board",
       solutionMode ? "teacher-solution" : "puzzle-board",
       interactionEnabled ? "interactive" : "readonly",
-      state.game.currentTurnUserId || "",
       state.user?.id || "",
-      puzzleProgressSignature(progress),
+      JSON.stringify(puzzleData),
     ].join("|");
-    if (state.renderedPuzzleKey === key) return;
+    const runtime = puzzleRuntimes.get(window.renderGame);
+    const structureUnchanged = mountedPuzzleKey === key && runtime?.els.puzzleBoard?.isConnected;
+    if (structureUnchanged && hasActivePuzzleInteraction(runtime)) {
+      deferredSharedRender = true;
+      return;
+    }
+    const reconciled = structureUnchanged && reconcileMountedPuzzle(progress);
+    if (preserveRefreshPuzzleBoard() || preserveInteractingSharedBoard()) return;
+    if (reconciled) {
+      state.renderedPuzzleKey = key;
+      return;
+    }
     try {
       window.renderGame(puzzleData, {
         solutionMode,
+        zoomIdentity: state.game.id,
         interactionEnabled,
         puzzleTargets,
         boardZoom: collaborativeBoard ? state.sharedGraphZoom : undefined,
@@ -404,6 +457,8 @@ export function createMultiplayerPuzzleBridge({
         setSharedGraphZoomControlsVisible(true);
       }
       state.renderedPuzzleKey = key;
+      mountedPuzzleKey = key;
+      mountedPuzzleProgress = clone(progress || {});
     } catch (error) {
       state.renderedPuzzleKey = "";
       setStatus(`Imported ZIP was saved, but the puzzle could not render: ${error.message}`, true);

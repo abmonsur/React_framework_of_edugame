@@ -135,7 +135,7 @@ for (const count of [1, 2, 3]) test(`puzzle All Submissions: ${count} contributo
       });
       await teacher.locator(`${panel} .mp-all-submissions-preview`).screenshot({ path: testInfo.outputPath(`attribution-${zoom}.png`) });
     }
-    await expect(teacher.locator(`${panel} .mp-submission-board-zoom-controls button`).first()).toBeDisabled();
+    await expect(teacher.locator(`${panel} .mp-submission-board-zoom-controls button`).first()).toBeEnabled();
     await teacher.locator(`${panel} .mp-submission-board-zoom-controls button`).nth(1).click();
     await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText("60%");
     await teacher.locator(`${panel} .mp-submission-board-zoom-controls button`).first().click();
@@ -185,6 +185,7 @@ test("same slot different values retain only actual contributors and unchanged c
       progress.slots[0].pieceId = "event-2:agent"; window.applyPuzzleProgress(progress);
     });
     await student.locator("#mpSubmitPuzzleButton").click();
+    await expect(student.locator("#mpStatus")).toContainText("Initial proposal submitted");
   }
   await show(teacher); await expect(teacher.locator(paths)).toHaveCount(3);
   const data = await snapshot(teacher); verifyColors(data);
@@ -212,6 +213,7 @@ for (const puzzle of [false, true]) test(`large ${puzzle ? "puzzle" : "fallback"
     if (puzzle) {
       await expect(student.locator("#mpSubmitPuzzleButton")).toBeVisible();
       await placeAgent(student); await student.locator("#mpSubmitPuzzleButton").click();
+    await expect(student.locator("#mpStatus")).toContainText("Initial proposal submitted");
     } else await api(student, `/games/${imported.id}/proposals`, {
       change: { action: "add", source: "event-1:action", target: "event-1:agent", label: "does" },
     });
@@ -334,14 +336,32 @@ for (const scenario of ["different WHEN and shared PATIENT", "mixed consensus an
     return data;
   };
   const initial = await check();
+  const review = teacher.locator(`${panel} .mp-all-submissions-puzzle-review`);
+  await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText("0%");
+  const fit = Number(await review.getAttribute("data-fit-scale"));
+  expect(fit).toBeGreaterThan(0); expect(fit).toBeLessThan(1);
+  const slider = teacher.locator(`${panel} .mp-graph-zoom-slider`);
+  await expect(slider).toHaveAttribute("min", "0"); await expect(slider).toHaveAttribute("max", "100");
+  await expect(teacher.locator(`${panel} .mp-submission-board-zoom-controls button`).first()).toBeDisabled();
   await teacher.locator("#mpChatToggleButton").click();
   for (const zoom of [100, 80, 60, 50]) {
     await teacher.locator(`${panel} .mp-graph-zoom-slider`).fill(String(zoom));
     await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText(`${zoom}%`);
     await check();
+    expect(Number(await review.getAttribute("data-fit-scale"))).toBe(fit);
+    await expect.poll(() => teacher.locator(`${panel} .mp-submission-argument-graph`).getAttribute("data-submission-board-zoom").then(Number)).toBeCloseTo(fit + (1.5 - fit) * zoom / 100, 6);
     await teacher.locator(`${panel} .event-action-node`).filter({ hasText: exact ? "deliver" : "changes" }).evaluate(el => el.scrollIntoView({ block: "center", inline: "center" }));
     await teacher.screenshot({ path: testInfo.outputPath(`event-${exact ? 4 : 7}-${zoom}.png`) });
   }
+  await slider.fill("0"); await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText("0%");
+  await check();
+  expect(Number(await teacher.locator(`${panel} .mp-submission-argument-graph`).getAttribute("data-submission-board-zoom"))).toBeCloseTo(fit, 6);
+  await expect(teacher.locator(`${panel} .mp-submission-board-zoom-controls button`).first()).toBeDisabled();
+  await teacher.locator("#mpRefreshButton").click(); await check();
+  await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText("0%");
+  await teacher.locator(`${panel} .mp-submission-board-zoom-controls button`).nth(1).click();
+  await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText("10%");
+  await slider.fill("50"); await check();
   const viewport = teacher.locator(`${panel} .mp-submission-board-viewport`);
   await viewport.hover(); await teacher.mouse.wheel(0, 120); await check();
   const rect = await viewport.boundingBox();
@@ -355,5 +375,37 @@ for (const scenario of ["different WHEN and shared PATIENT", "mixed consensus an
   await api(students[0], `/games/${imported.id}/chat`, { message: "Placement endpoint polling" });
   await teacher.waitForResponse(r => r.url().endsWith(`/api/games/${imported.id}`) && r.status() === 200);
   const polled = await check(); expect(polled.pieces).toEqual(initial.pieces);
+  await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText("50%");
+  expect(Number(await review.getAttribute("data-fit-scale"))).toBe(fit);
+  expect(Number(await teacher.locator(`${panel} .mp-submission-argument-graph`).getAttribute("data-submission-board-zoom"))).toBeCloseTo(fit + (1.5 - fit) * 0.5, 6);
   expect([polled.markers, polled.rows, polled.labels]).toEqual([initial.markers, initial.rows, initial.labels]);
+});
+
+test("All Submissions initially fits every event and connection at user 0%, independent of actual scale", async ({ classroom }) => {
+  const { teacher, students } = await setup(classroom, ["maya"]);
+  await expect(students[0].locator("#mpSubmitPuzzleButton")).toBeVisible();
+  await students[0].evaluate(() => {
+    const progress = window.exportPuzzleProgress();
+    progress.slots = ["event-1:agent", "event-2:agent"].map(id => ({ slotId: id, pieceId: id, mode: "placed" }));
+    window.applyPuzzleProgress(progress);
+  });
+  await students[0].locator("#mpSubmitPuzzleButton").click();
+  await expect(students[0].locator("#mpStatus")).toContainText("Initial proposal submitted");
+  await show(teacher); verifyColors(await snapshot(teacher));
+  await expect(teacher.locator(`${panel} .event-graph-cluster`)).toHaveCount(2);
+  await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText("0%");
+  const review = teacher.locator(`${panel} .mp-all-submissions-puzzle-review`);
+  const fit = Number(await review.getAttribute("data-fit-scale"));
+  expect(fit).toBeGreaterThan(0); expect(fit).toBeLessThan(0.5);
+  await expect.poll(() => review.evaluate(wrapper => {
+    const viewport = wrapper.querySelector(".mp-submission-board-viewport").getBoundingClientRect();
+    return [...wrapper.querySelectorAll(".event-action-node, .argument-branch > .argument-node, .argument-edge-label, path.argument-edge-line")].every(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= viewport.left - 1 && rect.right <= viewport.right + 1 && rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1;
+    });
+  })).toBe(true);
+  for (let i = 0; i < 5; i++) await teacher.locator(`${panel} .mp-submission-board-zoom-controls button`).nth(1).click();
+  await expect(teacher.locator(`${panel} .mp-graph-zoom-label`)).toHaveText("50%");
+  expect(Number(await teacher.locator(`${panel} .mp-submission-argument-graph`).getAttribute("data-submission-board-zoom"))).toBeCloseTo(fit + (1.5 - fit) * 0.5, 6);
+  verifyColors(await snapshot(teacher));
 });

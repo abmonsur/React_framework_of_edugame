@@ -1,3 +1,5 @@
+import { createFitZoom, setUserZoom, actualZoom, fitZoomToElements, userZoomForScale, bindZoomWheel } from "../graphs/zoom.js";
+
 export function createPuzzleInteractions({
   BOARD_MIN_SIDE,
   BOARD_ZOOM_FLOOR,
@@ -17,30 +19,66 @@ export function createPuzzleInteractions({
   state,
   updateAllArgumentGraphs,
 }) {
+const boardZooms = new WeakMap();
+function boardZoomModel() {
+  let zoom = boardZooms.get(els.puzzleBoard);
+  const key = state.puzzleZoomIdentity || state.game?.id || state.game?.title;
+  if (!zoom || zoom.key !== key) {
+    zoom = Object.assign(createFitZoom(), { key, fitted: false });
+    boardZooms.set(els.puzzleBoard, zoom);
+  }
+  return zoom;
+}
+function setPuzzleUserZoom(value, options = {}) {
+  const zoom = boardZoomModel();
+  setUserZoom(zoom, value);
+  setPuzzleBoardZoom(actualZoom(zoom), { ...options, userZoom: zoom.userZoom });
+}
 function setPuzzleBoardZoom(value, options = {}) {
   const focalPoint = puzzleViewportFocalPoint(options);
-  const nextZoom = clamp(Number(value) || 1, puzzleBoardMinZoom(), BOARD_ZOOM_MAX);
+  const zoom = boardZoomModel();
+  const nextZoom = Math.max(0.01, Math.min(zoom.maxScale, Number(value) || 0.01));
+  setUserZoom(zoom, options.userZoom ?? userZoomForScale(zoom, nextZoom));
   state.boardZoom = roundPuzzleZoom(nextZoom);
   applyPuzzleBoardZoom(focalPoint);
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
+let puzzleLayoutFrame = null;
+let layoutRequested = false;
+let graphRequested = false;
+let pendingFocalPoint = null;
+let puzzleBoardResizeObserver = null;
+let puzzleResizeBound = false;
+const observedPuzzleViewports = new WeakSet();
+
+function schedulePuzzleWork() {
+  if (puzzleLayoutFrame !== null) return;
+  puzzleLayoutFrame = requestAnimationFrame(() => {
+    puzzleLayoutFrame = null;
+    const needsLayout = layoutRequested;
+    const needsGraph = graphRequested;
+    layoutRequested = graphRequested = false;
+    if (needsLayout) performPuzzleBoardLayout();
+    if (needsGraph) updateAllArgumentGraphs();
+  });
+}
+function schedulePuzzleBoardLayout() {
+  layoutRequested = graphRequested = true;
+  schedulePuzzleWork();
+}
+function scheduleArgumentGraphUpdate() {
+  graphRequested = true;
+  schedulePuzzleWork();
+}
 function applyPuzzleBoardZoom(focalPoint = null) {
   if (!els.puzzleBoard) return;
-  clampPuzzleBoardZoomToFit();
+  observePuzzleLayout();
+  // Change the transform now; measure the completed DOM once on the next frame.
   els.puzzleBoard.style.setProperty("--board-zoom", String(state.boardZoom));
-  syncPuzzleBoardStage();
-  if (clampPuzzleBoardZoomToFit()) {
-    els.puzzleBoard.style.setProperty("--board-zoom", String(state.boardZoom));
-    syncPuzzleBoardStage();
-  }
+  if (focalPoint && !pendingFocalPoint) pendingFocalPoint = { board: els.puzzleBoard, value: focalPoint, scrollLeft: els.puzzleBoardViewport.scrollLeft, scrollTop: els.puzzleBoardViewport.scrollTop };
   refreshPuzzleZoomControls();
-  if (focalPoint) restorePuzzleViewportFocalPoint(focalPoint);
-  requestAnimationFrame(() => {
-    syncPuzzleBoardStage();
-    refreshPuzzleZoomControls();
-    if (focalPoint) restorePuzzleViewportFocalPoint(focalPoint);
-  });
+  schedulePuzzleBoardLayout();
 }
 
 function roundPuzzleZoom(value) {
@@ -62,74 +100,90 @@ function puzzleBoardMinZoom() {
 }
 
 function clampPuzzleBoardZoomToFit() {
-  const minZoom = puzzleBoardMinZoom();
-  if (state.boardZoom >= minZoom) return false;
-  state.boardZoom = minZoom;
+  const zoom = boardZoomModel();
+  if (!zoom.fitted) {
+    zoom.fitted = fitZoomToElements(zoom, els.puzzleBoardViewport, els.puzzleBoard,
+      ".event-action-node, .argument-branch > .argument-node, .argument-edge-label", state.boardZoom || 1);
+    if (!zoom.fitted && els.puzzleBoardViewport?.clientWidth && els.puzzleBoardViewport.clientHeight) {
+      // An initially empty editing canvas still has a stable fit baseline.
+      // Do not wait for the first placement and then refit during a drag.
+      zoom.fitScale = puzzleBoardMinZoom();
+      zoom.fitted = true;
+    }
+  }
+  const next = actualZoom(zoom);
+  if (Math.abs(state.boardZoom - next) < 0.000001) return false;
+  state.boardZoom = next;
   return true;
 }
 
 function refreshPuzzleZoomControls() {
-  const minZoom = puzzleBoardMinZoom();
-  const zoomPercent = Math.round(state.boardZoom * 100);
+  const zoom = boardZoomModel();
+  const zoomPercent = Math.round(zoom.userZoom * 100);
+  els.puzzleBoard.dataset.fitScale = String(zoom.fitScale);
+  els.puzzleBoard.dataset.maxScale = String(zoom.maxScale);
+  els.puzzleBoard.dataset.userZoom = String(zoom.userZoom);
   if (els.puzzleZoomSlider) {
-    els.puzzleZoomSlider.min = zoomControlPercent(minZoom, { floor: true });
-    els.puzzleZoomSlider.max = String(Math.round(BOARD_ZOOM_MAX * 100));
+    els.puzzleZoomSlider.min = "0";
+    els.puzzleZoomSlider.max = "100";
     els.puzzleZoomSlider.step = "any";
-    els.puzzleZoomSlider.value = zoomControlPercent(state.boardZoom);
+    els.puzzleZoomSlider.value = zoomControlPercent(zoom.userZoom);
   }
   if (els.puzzleZoomValue) els.puzzleZoomValue.textContent = `${zoomPercent}%`;
-  if (els.zoomOutButton) els.zoomOutButton.disabled = state.boardZoom <= minZoom + 0.001;
-  if (els.zoomInButton) els.zoomInButton.disabled = state.boardZoom >= BOARD_ZOOM_MAX - 0.001;
+  if (els.zoomOutButton) els.zoomOutButton.disabled = zoom.userZoom <= 0;
+  if (els.zoomInButton) els.zoomInButton.disabled = zoom.userZoom >= 1;
 }
 
+function writeStyle(element, name, value) {
+  if (element.style.getPropertyValue(name) !== value) element.style.setProperty(name, value);
+}
 function syncPuzzleBoardStage() {
   if (!els.puzzleBoardViewport || !els.puzzleBoardStage || !els.puzzleBoard) return;
-  const viewportWidth = els.puzzleBoardViewport.clientWidth;
-  const viewportHeight = els.puzzleBoardViewport.clientHeight;
+  const board = els.puzzleBoard, stage = els.puzzleBoardStage;
   const zoom = Number(state.boardZoom) || 1;
-  const baseWidth = Math.max(BOARD_MIN_SIDE, viewportWidth / zoom);
-  const baseHeight = Math.max(BOARD_MIN_SIDE, viewportHeight / zoom);
-  const pieceBankHeight = 0;
-
-  els.puzzleBoard.style.setProperty("--argument-bank-height", `${pieceBankHeight}px`);
-  els.puzzleBoard.style.setProperty("--board-width", `${baseWidth}px`);
-  els.puzzleBoard.style.setProperty("--board-height", `${baseHeight}px`);
-  els.puzzleBoard.style.width = `${baseWidth}px`;
-  els.puzzleBoard.style.minWidth = `${baseWidth}px`;
-  els.puzzleBoard.style.height = `${baseHeight}px`;
-  els.puzzleBoard.style.minHeight = `${baseHeight}px`;
-
-  const contentWidth = Math.max(
-    baseWidth,
-    els.puzzleBoard.scrollWidth,
-    els.puzzleBoard.offsetWidth,
-  );
-  const contentHeight = Math.max(
-    baseHeight,
-    els.puzzleBoard.scrollHeight,
-    els.puzzleBoard.offsetHeight,
-  );
-  const boardWidth = Math.ceil(contentWidth);
-  const boardHeight = Math.ceil(contentHeight);
+  // Gather dimensions before writing; retain the existing expandable canvas.
+  const boardWidth = Math.ceil(Math.max(BOARD_MIN_SIDE, els.puzzleBoardViewport.clientWidth / zoom, board.scrollWidth, board.offsetWidth));
+  const boardHeight = Math.ceil(Math.max(BOARD_MIN_SIDE, els.puzzleBoardViewport.clientHeight / zoom, board.scrollHeight, board.offsetHeight));
   state.boardSide = Math.max(boardWidth, boardHeight);
-  els.puzzleBoard.style.setProperty("--board-width", `${boardWidth}px`);
-  els.puzzleBoard.style.setProperty("--board-height", `${boardHeight}px`);
-  els.puzzleBoard.style.setProperty("--board-size", `${Math.max(boardWidth, boardHeight)}px`);
-  els.puzzleBoard.style.width = `${boardWidth}px`;
-  els.puzzleBoard.style.minWidth = `${boardWidth}px`;
-  els.puzzleBoard.style.height = `${boardHeight}px`;
-  els.puzzleBoard.style.minHeight = `${boardHeight}px`;
-  els.puzzleBoardStage.style.width = `${boardWidth * zoom}px`;
-  els.puzzleBoardStage.style.height = `${boardHeight * zoom}px`;
+  const styles = {
+    "--argument-bank-height": "0px", "--board-width": `${boardWidth}px`,
+    "--board-height": `${boardHeight}px`, "--board-size": `${state.boardSide}px`,
+    width: `${boardWidth}px`, "min-width": `${boardWidth}px`,
+    height: `${boardHeight}px`, "min-height": `${boardHeight}px`,
+  };
+  Object.entries(styles).forEach(([name, value]) => writeStyle(board, name, value));
+  writeStyle(stage, "width", `${boardWidth * zoom}px`);
+  writeStyle(stage, "height", `${boardHeight * zoom}px`);
 }
-
-function syncPuzzleBoardLayout() {
-  if (clampPuzzleBoardZoomToFit() && els.puzzleBoard) {
-    els.puzzleBoard.style.setProperty("--board-zoom", String(state.boardZoom));
-  }
+function performPuzzleBoardLayout() {
+  if (!els.puzzleBoard?.isConnected) return;
+  const focalPoint = pendingFocalPoint;
+  pendingFocalPoint = null;
+  // A pan after the zoom request takes precedence over its old focal point.
+  const restoreFocalPoint = focalPoint?.board === els.puzzleBoard && !state.activeBoardPan
+    && Math.abs(els.puzzleBoardViewport.scrollLeft - focalPoint.scrollLeft) < 1
+    && Math.abs(els.puzzleBoardViewport.scrollTop - focalPoint.scrollTop) < 1;
+  clampPuzzleBoardZoomToFit();
+  writeStyle(els.puzzleBoard, "--board-zoom", String(state.boardZoom));
   syncPuzzleBoardStage();
+  const zoom = boardZoomModel();
+  if (focalPoint?.board === els.puzzleBoard) {
+    if (restoreFocalPoint) restorePuzzleViewportFocalPoint(focalPoint.value);
+    zoom.centered = true;
+  } else if (zoom.fitted && !zoom.centered) {
+    const rects = [...els.puzzleBoard.querySelectorAll(".event-action-node, .argument-branch > .argument-node")].map(el => el.getBoundingClientRect());
+    if (rects.length) {
+      const viewport = els.puzzleBoardViewport, bounds = viewport.getBoundingClientRect();
+      viewport.scrollLeft += (Math.min(...rects.map(r => r.left)) + Math.max(...rects.map(r => r.right))) / 2 - bounds.left - viewport.clientWidth / 2;
+      viewport.scrollTop += (Math.min(...rects.map(r => r.top)) + Math.max(...rects.map(r => r.bottom))) / 2 - bounds.top - viewport.clientHeight / 2;
+      zoom.centered = true;
+    }
+    zoom.centered = true;
+  }
   refreshPuzzleZoomControls();
-  updateAllArgumentGraphs();
+}
+function syncPuzzleBoardLayout() {
+  schedulePuzzleBoardLayout();
 }
 
 function puzzleViewportFocalPoint(options = {}) {
@@ -311,7 +365,7 @@ function moveImageBox(event) {
   const nextX = drag.startX + (event.clientX - drag.pointerX) / state.boardZoom;
   const nextY = drag.startY + (event.clientY - drag.pointerY) / state.boardZoom;
   setImageBoxPosition(drag.node, nextX, nextY);
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function finishImageBoxMove() {
@@ -321,7 +375,7 @@ function finishImageBoxMove() {
   document.removeEventListener("pointercancel", cancelImageBoxMove);
   state.activeImageDrag.node.classList.remove("moving");
   state.activeImageDrag = null;
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function cancelImageBoxMove() {
@@ -333,7 +387,7 @@ function cancelImageBoxMove() {
   setImageBoxPosition(drag.node, drag.startX, drag.startY);
   drag.node.classList.remove("moving");
   state.activeImageDrag = null;
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function setImageBoxPosition(node, x, y) {
@@ -372,7 +426,7 @@ function startConnectorDrag(event, argumentId) {
 
   document.body.classList.add("connector-dragging");
   setCurrentConnectorPiece(pieceFromPoint(event.clientX, event.clientY));
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 
   document.addEventListener("pointermove", moveConnector);
   document.addEventListener("pointerup", finishConnectorDrag, { once: true });
@@ -386,7 +440,7 @@ function moveConnector(event) {
   connector.x = event.clientX;
   connector.y = event.clientY;
   setCurrentConnectorPiece(pieceFromPoint(event.clientX, event.clientY));
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function finishConnectorDrag(event) {
@@ -404,14 +458,14 @@ function finishConnectorDrag(event) {
   }
 
   cleanupConnectorDrag();
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function cancelConnectorDrag() {
   document.removeEventListener("pointermove", moveConnector);
   document.removeEventListener("pointerup", finishConnectorDrag);
   cleanupConnectorDrag();
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function cleanupConnectorDrag() {
@@ -563,7 +617,7 @@ function finishEventMove(event) {
 
   if (!drag.placed) restoreEventToOrigin(drag);
   cleanupActiveEventMove();
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function cancelEventMove() {
@@ -574,7 +628,7 @@ function cancelEventMove() {
   document.removeEventListener("pointerup", finishEventMove);
   restoreEventToOrigin(drag);
   cleanupActiveEventMove();
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function placeEventOnBoard(card, graph, viewportLeft, viewportTop) {
@@ -707,7 +761,7 @@ function movePiece(event) {
   drag.piece.style.left = `${event.clientX - drag.offsetX}px`;
   drag.piece.style.top = `${event.clientY - drag.offsetY}px`;
   setCurrentDropTarget(dropzoneFromPoint(event.clientX, event.clientY));
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function finishPieceMove(event) {
@@ -728,7 +782,7 @@ function finishPieceMove(event) {
   }
 
   cleanupActivePieceMove();
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function cancelPieceMove() {
@@ -739,7 +793,7 @@ function cancelPieceMove() {
   document.removeEventListener("pointerup", finishPieceMove);
   restorePieceToOrigin(drag);
   cleanupActivePieceMove();
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function placePieceInSlot(piece, slot) {
@@ -873,7 +927,7 @@ function moveFocusedPieceToSlot(slot) {
   }
   placePieceInSlot(piece, slot);
   resetEmptyDropzones();
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function resetEmptyDropzones() {
@@ -885,38 +939,33 @@ function resetEmptyDropzones() {
 
 function bindPuzzleViewportControls() {
 els.zoomOutButton.addEventListener("click", () => {
-  setPuzzleBoardZoom(state.boardZoom - BOARD_ZOOM_STEP);
+  setPuzzleUserZoom(boardZoomModel().userZoom - BOARD_ZOOM_STEP);
 });
 els.zoomInButton.addEventListener("click", () => {
-  setPuzzleBoardZoom(state.boardZoom + BOARD_ZOOM_STEP);
+  setPuzzleUserZoom(boardZoomModel().userZoom + BOARD_ZOOM_STEP);
 });
 els.resetZoomButton.addEventListener("click", () => {
-  setPuzzleBoardZoom(1);
+  setPuzzleUserZoom(0);
 });
 els.puzzleZoomSlider.addEventListener("input", () => {
-  setPuzzleBoardZoom(Number(els.puzzleZoomSlider.value) / 100);
+  setPuzzleUserZoom(Number(els.puzzleZoomSlider.value) / 100);
 });
-els.puzzleBoardViewport.addEventListener("wheel", (event) => {
-  event.preventDefault();
-  const wheelDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-  const zoomFactor = Math.exp(-wheelDelta * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 0.0015 : 0.045));
-  setPuzzleBoardZoom(state.boardZoom * zoomFactor, {
-    clientX: event.clientX,
-    clientY: event.clientY,
-  });
-}, { passive: false });
+bindZoomWheel(els.puzzleBoardViewport, boardZoomModel, setPuzzleUserZoom);
 els.puzzleBoardViewport.addEventListener("pointerdown", startBoardPan);
 
 }
 
 function observePuzzleLayout() {
-window.addEventListener("resize", () => requestAnimationFrame(syncPuzzleBoardLayout));
-
-if (window.ResizeObserver && els.puzzleBoardViewport) {
-  const puzzleBoardResizeObserver = new ResizeObserver(() => requestAnimationFrame(syncPuzzleBoardLayout));
-  puzzleBoardResizeObserver.observe(els.puzzleBoardViewport);
-}
-
+  if (!puzzleResizeBound) {
+    window.addEventListener("resize", schedulePuzzleBoardLayout);
+    puzzleResizeBound = true;
+  }
+  if (!window.ResizeObserver || !els.puzzleBoardViewport) return;
+  if (!puzzleBoardResizeObserver) puzzleBoardResizeObserver = new ResizeObserver(schedulePuzzleBoardLayout);
+  if (!observedPuzzleViewports.has(els.puzzleBoardViewport)) {
+    observedPuzzleViewports.add(els.puzzleBoardViewport);
+    puzzleBoardResizeObserver.observe(els.puzzleBoardViewport);
+  }
 }
 
   return {
@@ -929,6 +978,8 @@ if (window.ResizeObserver && els.puzzleBoardViewport) {
     refreshPuzzleZoomControls,
     syncPuzzleBoardStage,
     syncPuzzleBoardLayout,
+    schedulePuzzleBoardLayout,
+    scheduleArgumentGraphUpdate,
     puzzleViewportFocalPoint,
     restorePuzzleViewportFocalPoint,
     startBoardPan,

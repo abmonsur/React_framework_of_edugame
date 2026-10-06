@@ -63,6 +63,7 @@ export function createPuzzleController({
       interactionEnabled: options.interactionEnabled !== false && !options.solutionMode,
     };
     state.game = hydrateImageUrls(game);
+    state.puzzleZoomIdentity = options.zoomIdentity || game.id || `${game.title}:${game.events.map(event => event.id).join(",")}`;
     if (Number.isFinite(options.boardZoom)) {
       state.boardZoom = roundPuzzleZoom(clamp(Number(options.boardZoom), BOARD_ZOOM_FLOOR, BOARD_ZOOM_MAX));
     }
@@ -163,7 +164,7 @@ export function createPuzzleController({
     els.setupPanel.hidden = collapsed;
     els.toggleSetupButton.textContent = collapsed ? "Single-player upload" : "Hide upload";
     els.toggleSetupButton.setAttribute("aria-expanded", String(!collapsed));
-    requestAnimationFrame(syncPuzzleBoardLayout);
+    syncPuzzleBoardLayout();
   }
 
   function setOptionsCollapsed(collapsed) {
@@ -171,7 +172,7 @@ export function createPuzzleController({
     els.optionsPanel.hidden = collapsed;
     els.toggleOptionsButton.textContent = collapsed ? "Show options" : "Hide options";
     els.toggleOptionsButton.setAttribute("aria-expanded", String(!collapsed));
-    requestAnimationFrame(syncPuzzleBoardLayout);
+    syncPuzzleBoardLayout();
   }
 
   function setPuzzleSidePanelCollapsed(panelName, collapsed) {
@@ -216,7 +217,7 @@ export function createPuzzleController({
     const icon = config.button?.querySelector(".puzzle-panel-toggle-icon");
     if (icon) icon.textContent = collapsed ? config.collapsedIcon : config.expandedIcon;
 
-    requestAnimationFrame(syncPuzzleBoardLayout);
+    syncPuzzleBoardLayout();
   }
 
   function bindPuzzleControls() {
@@ -249,7 +250,7 @@ export function createPuzzleController({
         document.querySelectorAll(".mode-view").forEach((view) => view.classList.remove("active"));
         button.classList.add("active");
         document.querySelector(`#${button.dataset.mode}Mode`).classList.add("active");
-        requestAnimationFrame(syncPuzzleBoardLayout);
+        syncPuzzleBoardLayout();
       });
     });
   }

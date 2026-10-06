@@ -1,3 +1,5 @@
+import { createFitZoom, setUserZoom, actualZoom, bindZoomWheel } from "../graphs/zoom.js";
+
 // Active Graph/Event comparison presentation.
 export function createGraphEventComparison({
   appendSvgArrowMarker,
@@ -12,6 +14,7 @@ export function createGraphEventComparison({
   state,
 }) {
   let selectedComparisonEventId = "";
+  const zoomModels = new Map();
 
 
 
@@ -259,7 +262,10 @@ function createGraphZoomViewport(graph, layout) {
   content.className = "mp-graph-zoom-content";
   content.append(graph);
 
-  let scale = 1;
+  const key = `${state.game?.id}:${state.activeComparisonLens || ""}:${selectedComparisonEventId}`;
+  if (!zoomModels.has(key)) zoomModels.set(key, createFitZoom());
+  const zoom = zoomModels.get(key);
+  let scale = actualZoom(zoom);
 
   const zoomOut = document.createElement("button");
   zoomOut.type = "button";
@@ -270,10 +276,10 @@ function createGraphZoomViewport(graph, layout) {
   const slider = document.createElement("input");
   slider.type = "range";
   slider.className = "mp-graph-zoom-slider";
-  slider.min = "40";
-  slider.max = "200";
+  slider.min = "0";
+  slider.max = "100";
   slider.step = "10";
-  slider.value = "100";
+  slider.value = "0";
   slider.setAttribute("aria-label", "Graph zoom");
 
   const zoomIn = document.createElement("button");
@@ -286,47 +292,56 @@ function createGraphZoomViewport(graph, layout) {
   zoomLabel.className = "mp-graph-zoom-label";
 
   function updateZoom(nextScale) {
-    scale = Math.max(0.4, Math.min(2, nextScale));
+    setUserZoom(zoom, nextScale);
+    scale = actualZoom(zoom);
+    wrapper.dataset.fitScale = String(zoom.fitScale);
+    wrapper.dataset.maxScale = String(zoom.maxScale);
+    wrapper.dataset.userZoom = String(zoom.userZoom);
+    zoomOut.disabled = zoom.userZoom <= 0;
+    zoomIn.disabled = zoom.userZoom >= 1;
 
     stage.style.width = `${layout.width * scale}px`;
     stage.style.height = `${layout.height * scale}px`;
     content.style.transform = `scale(${scale})`;
 
-    slider.value = String(Math.round(scale * 100));
-    zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+    slider.value = String(Math.round(zoom.userZoom * 100));
+    zoomLabel.textContent = `${Math.round(zoom.userZoom * 100)}%`;
   }
 
-  zoomOut.addEventListener("click", () => updateZoom(scale - 0.1));
-  zoomIn.addEventListener("click", () => updateZoom(scale + 0.1));
+  zoomOut.addEventListener("click", () => updateZoom(zoom.userZoom - 0.1));
+  zoomIn.addEventListener("click", () => updateZoom(zoom.userZoom + 0.1));
   slider.addEventListener("input", () => updateZoom(Number(slider.value) / 100));
 
-  viewport.addEventListener("wheel", event => {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    updateZoom(scale + (event.deltaY < 0 ? 0.1 : -0.1));
-  }, {passive: false});
+  bindZoomWheel(viewport, () => zoom, (value, options) => {
+    const rect = viewport.getBoundingClientRect();
+    const x = options.clientX - rect.left - viewport.clientLeft;
+    const y = options.clientY - rect.top - viewport.clientTop;
+    const graphX = (viewport.scrollLeft + x) / scale;
+    const graphY = (viewport.scrollTop + y) / scale;
+    updateZoom(value);
+    viewport.scrollLeft = graphX * scale - x;
+    viewport.scrollTop = graphY * scale - y;
+  });
 
   toolbar.append(zoomOut, slider, zoomIn, zoomLabel);
   stage.append(content);
   viewport.append(stage);
   wrapper.append(toolbar, viewport);
 
-  updateZoom(1);
-  requestAnimationFrame(() => {
-    viewport.scrollLeft = Math.max(
-      0,
-      (viewport.scrollWidth - viewport.clientWidth) / 2
-    );
+  viewport.addEventListener("scroll", () => {
+    if (wrapper.isConnected) zoom.scroll = { left: viewport.scrollLeft, top: viewport.scrollTop };
   });
-    // Two-finger trackpad scrolling moves the graph.
-  viewport.addEventListener("wheel", event => {
-    if (event.ctrlKey || event.metaKey) return;
-
-    event.preventDefault();
-    viewport.scrollLeft += event.deltaX;
-    viewport.scrollTop += event.deltaY;
-  }, {passive: false});
-
+  updateZoom(zoom.userZoom);
+  requestAnimationFrame(() => {
+    if (!zoom.fitted && viewport.clientWidth && viewport.clientHeight) {
+      zoom.fitScale = Math.max(0.01, Math.min(1, viewport.clientWidth / layout.width, viewport.clientHeight / layout.height));
+      zoom.fitted = true;
+      setUserZoom(zoom, 0);
+      updateZoom(0);
+    }
+    viewport.scrollLeft = zoom.scroll?.left ?? Math.max(0, (viewport.scrollWidth - viewport.clientWidth) / 2);
+    viewport.scrollTop = zoom.scroll?.top ?? 0;
+  });
   // Drag an empty area to pan the graph.
   let isPanning = false;
   let startX = 0;

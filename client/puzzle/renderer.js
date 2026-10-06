@@ -21,6 +21,7 @@ export function createPuzzleRenderer({
   relativePoint,
   resetEmptyDropzones,
   state,
+  scheduleArgumentGraphUpdate,
 }) {
 function shuffled(items) {
   return [...items].sort(() => Math.random() - 0.5);
@@ -115,7 +116,7 @@ function renderPuzzle() {
   if (puzzleIsInteractive()) {
     enablePuzzlePieceMovement();
   }
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
 function renderStoryPuzzleBoard() {
@@ -315,7 +316,7 @@ function createStoryEventCluster(event, graph) {
         clearSlotConnection(slot);
         resetEmptyDropzones();
         notifyPuzzleProgressChanged();
-        requestAnimationFrame(updateAllArgumentGraphs);
+        scheduleArgumentGraphUpdate();
       });
 
       const node = document.createElement("div");
@@ -896,7 +897,7 @@ function renderReview() {
   sortedGameEvents().forEach((event) => {
     els.reviewTimeline.append(createEventPuzzleCard(event, false, true));
   });
-  requestAnimationFrame(updateAllArgumentGraphs);
+  scheduleArgumentGraphUpdate();
 }
 
   return {

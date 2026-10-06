@@ -27,6 +27,7 @@ const frontendFiles = Object.freeze([
   "client/comparison/source.js",
   "client/comparison/submissions.js",
   "client/graphs/geometry.js",
+  "client/graphs/zoom.js",
   "client/graphs/presentation.js",
   "client/graphs/shared.js",
   "client/graphs/submission.js",

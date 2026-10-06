@@ -23,7 +23,7 @@ const { setPuzzleRenderTargets } = createPuzzleTargets(els);
 const { setStatus, setScore } = createPuzzleFeedback(els, state);
 
 const BOARD_ZOOM_FLOOR = 0.1;
-const BOARD_ZOOM_MAX = 2.4;
+const BOARD_ZOOM_MAX = 1.5;
 const BOARD_ZOOM_STEP = 0.1;
 const BOARD_MIN_SIDE = 2800;
 const DISTRACTOR_OPTION_RATE = 0.2;
@@ -36,6 +36,7 @@ const puzzleImports = createPuzzleImports({
 });
 
 const puzzleRenderer = createPuzzleRenderer({
+  scheduleArgumentGraphUpdate: (...args) => puzzleInteractions.scheduleArgumentGraphUpdate(...args),
   DISTRACTOR_OPTION_RATE,
   applyPuzzleBoardZoom: (...args) => puzzleInteractions.applyPuzzleBoardZoom(...args),
   clearSlotConnection: (...args) => puzzleInteractions.clearSlotConnection(...args),
@@ -81,6 +82,7 @@ const puzzleInteractions = createPuzzleInteractions({
 });
 
 const puzzleProgress = createPuzzleProgress({
+  scheduleArgumentGraphUpdate: (...args) => puzzleInteractions.scheduleArgumentGraphUpdate(...args),
   allPuzzlePieces: (...args) => puzzleInteractions.allPuzzlePieces(...args),
   argumentById: (...args) => puzzleRenderer.argumentById(...args),
   clearPieceConnections: (...args) => puzzleInteractions.clearPieceConnections(...args),

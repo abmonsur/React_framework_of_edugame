@@ -142,19 +142,19 @@
   background: rgba(255, 255, 255, 0.72);
 }
 
-.mp-submission-argument-graph .nongraph-filled {
+/* .mp-submission-argument-graph .nongraph-filled {
   border-color: #caa46a;
   background: #fff8e9;
-}
+} */
 
 .mp-submission-loose-piece {
   pointer-events: none;
 }
 
-.mp-submission-loose-piece.nongraph {
+/* .mp-submission-loose-piece.nongraph {
   border-color: #caa46a;
   background: #fff8e9;
-}
+} */
 
 .mp-submission-empty-label {
   color: var(--muted);

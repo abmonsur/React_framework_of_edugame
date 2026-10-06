@@ -145,25 +145,24 @@ test("shared Mosaic Board uses native wheel scrolling and controls-only zoom, wi
   await teacher.mouse.wheel(0, 220);
   await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBeGreaterThan(before);
   await expect(slider).toHaveValue(zoom);
-  // Synthetic modifier events avoid Chromium's own page zoom while checking
-  // that application listeners neither cancel wheel nor change graph scale.
-  for (const modifier of [{}, { ctrlKey: true }, { metaKey: true }]) {
+  // Ordinary two-finger movement pans without changing the selected zoom.
+  for (const modifier of [{}]) {
     const prevented = await viewport.evaluate((el, modifier) => {
       const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 120, ...modifier });
       el.dispatchEvent(event);
       return event.defaultPrevented;
     }, modifier);
-    expect(prevented).toBe(false);
+    expect(prevented).toBe(true);
     await expect(slider).toHaveValue(zoom);
   }
-  await teacher.locator("#mpSharedGraphZoomOutButton").click();
-  expect(Number(await slider.inputValue())).toBeLessThan(Number(zoom));
   await teacher.locator("#mpSharedGraphZoomInButton").click();
+  expect(Number(await slider.inputValue())).toBeGreaterThan(Number(zoom));
+  await teacher.locator("#mpSharedGraphZoomOutButton").click();
   await expect(slider).toHaveValue(zoom);
-  await slider.fill("130");
-  await expect(teacher.locator("#mpSharedGraphZoomValue")).toHaveText("130%");
+  await slider.fill("80");
+  await expect(teacher.locator("#mpSharedGraphZoomValue")).toHaveText("80%");
   await teacher.locator("#mpSharedGraphResetZoomButton").click();
-  await expect(slider).toHaveValue("100");
+  await expect(slider).toHaveValue("0");
   await viewport.evaluate(el => { el.scrollTop = 450; el.scrollLeft = 600; });
   await viewport.scrollIntoViewIfNeeded();
   const bounds = await viewport.boundingBox();
@@ -174,5 +173,5 @@ test("shared Mosaic Board uses native wheel scrolling and controls-only zoom, wi
   await teacher.mouse.move(bounds.x + 15, bounds.y + 240, { steps: 12 });
   await teacher.mouse.up();
   await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBeLessThan(panBefore);
-  await expect(slider).toHaveValue("100");
+  await expect(slider).toHaveValue("0");
 });

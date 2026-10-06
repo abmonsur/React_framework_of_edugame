@@ -404,10 +404,10 @@
   fill: #f7fafc;
 }
 
-.mp-comparison-node.unique rect {
+/* .mp-comparison-node.unique rect {
   fill: #fff8e9;
   stroke: #b7791f;
-}
+} */
 
 .mp-comparison-node.changed rect {
   fill: #fff1f0;
@@ -492,10 +492,10 @@
   stroke-width: 1.5;
 }
 
-.mp-all-submission-node.single-student rect {
+/* .mp-all-submission-node.single-student rect {
   fill: #fff8e9;
   stroke: #d59b2f;
-}
+} */
 
 .mp-all-submission-node.partial-consensus rect {
   fill: #eef8f4;
@@ -624,9 +624,9 @@
   background: #fbfcfe;
 }
 
-.mp-all-submissions-puzzle-piece.partial-consensus {
+/* .mp-all-submissions-puzzle-piece.partial-consensus {
   background: #eef8f4;
-}
+} */
 
 .mp-all-submissions-puzzle-piece.full-consensus {
   background: #e7f5f0;

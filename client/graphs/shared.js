@@ -1,3 +1,5 @@
+import { createFitZoom, setUserZoom, actualZoom, fitZoomToElements, userZoomForScale, bindZoomWheel } from "./zoom.js";
+
 import { unionFocusRects, graphFocusAdjustment } from "./geometry.js";
 
 export function createSharedGraph({
@@ -612,28 +614,32 @@ export function createSharedGraph({
     `;
   }
 
+  const sharedZooms = new Map();
+  function sharedZoomModel() {
+    const key = state.game?.id || "shared";
+    if (!sharedZooms.has(key)) sharedZooms.set(key, createFitZoom());
+    return sharedZooms.get(key);
+  }
+  function sharedControlZoom() {
+    if (usesCollaborativePuzzleBoard()) return Number(els.sharedPuzzleBoard?.dataset.userZoom ?? 0);
+    return sharedZoomModel().userZoom;
+  }
+  function setSharedUserZoom(value, options = {}) {
+    const zoom = sharedZoomModel();
+    if (usesCollaborativePuzzleBoard()) zoom.fitScale = Number(els.sharedPuzzleBoard?.dataset.fitScale || 1);
+    setUserZoom(zoom, value);
+    setSharedGraphZoom(actualZoom(zoom), { ...options, userZoom: zoom.userZoom });
+  }
   function sharedGraphZoom() {
     if (usesCollaborativePuzzleBoard() && typeof window.getPuzzleBoardZoom === "function") {
-      return clampNumber(
-        Number(window.getPuzzleBoardZoom()) || 1,
-        sharedGraphMinZoom(),
-        SHARED_GRAPH_ZOOM_MAX,
-      );
+      return Number(window.getPuzzleBoardZoom()) || 0.01;
     }
-    return clampNumber(
-      Number(state.sharedGraphZoom || 1) || 1,
-      sharedGraphMinZoom(),
-      SHARED_GRAPH_ZOOM_MAX,
-    );
+    return actualZoom(sharedZoomModel());
   }
 
   function setSharedGraphZoom(value, options = {}) {
     if (usesCollaborativePuzzleBoard() && typeof window.setPuzzleBoardZoom === "function") {
-      const nextZoom = clampNumber(
-        Number(value) || 1,
-        sharedGraphMinZoom(),
-        SHARED_GRAPH_ZOOM_MAX,
-      );
+      const nextZoom = Math.max(0.01, Number(value) || 0.01);
       window.setPuzzleBoardZoom(nextZoom, options);
       state.sharedGraphZoom = typeof window.getPuzzleBoardZoom === "function"
         ? window.getPuzzleBoardZoom()
@@ -642,11 +648,9 @@ export function createSharedGraph({
       return;
     }
     const focalPoint = sharedGraphFocalPoint(sharedGraphZoom(), options);
-    state.sharedGraphZoom = Math.round(clampNumber(
-      Number(value) || 1,
-      sharedGraphMinZoom(),
-      SHARED_GRAPH_ZOOM_MAX,
-    ) * 10000) / 10000;
+    const zoom = sharedZoomModel();
+    setUserZoom(zoom, options.userZoom ?? userZoomForScale(zoom, Number(value)));
+    state.sharedGraphZoom = actualZoom(zoom);
     applySharedGraphZoom(focalPoint);
   }
 
@@ -664,7 +668,10 @@ export function createSharedGraph({
       setSharedGraphZoomControlsVisible(false);
       return;
     }
-    if (state.sharedGraphZoom < sharedGraphMinZoom()) state.sharedGraphZoom = sharedGraphMinZoom();
+    const model = sharedZoomModel();
+    if (!model.fitted) model.fitted = fitZoomToElements(model, els.graph, canvas,
+      ".event-action-node, .argument-branch > .argument-node, .argument-edge-label", sharedGraphZoom());
+    state.sharedGraphZoom = actualZoom(model);
     const zoom = sharedGraphZoom();
     canvas.style.setProperty("--shared-graph-zoom", String(zoom));
     canvas.style.setProperty("--board-zoom", String(zoom));
@@ -690,19 +697,18 @@ export function createSharedGraph({
   }
 
   function refreshSharedGraphZoomControls() {
-    const zoom = sharedGraphZoom();
-    const minZoom = sharedGraphMinZoom();
+    const zoom = sharedControlZoom();
     const zoomPercent = Math.round(zoom * 100);
     if (els.sharedGraphZoomSlider) {
-      els.sharedGraphZoomSlider.min = String(Math.floor(minZoom * 10000) / 100);
-      els.sharedGraphZoomSlider.max = String(Math.round(SHARED_GRAPH_ZOOM_MAX * 100));
+      els.sharedGraphZoomSlider.min = "0";
+      els.sharedGraphZoomSlider.max = "100";
       els.sharedGraphZoomSlider.step = "any";
       els.sharedGraphZoomSlider.value = String(Math.round(zoom * 10000) / 100);
     }
     if (els.sharedGraphZoomValue) els.sharedGraphZoomValue.textContent = `${zoomPercent}%`;
-    if (els.sharedGraphZoomOutButton) els.sharedGraphZoomOutButton.disabled = zoom <= minZoom + 0.001;
-    if (els.sharedGraphZoomInButton) els.sharedGraphZoomInButton.disabled = zoom >= SHARED_GRAPH_ZOOM_MAX - 0.001;
-    if (els.sharedGraphResetZoomButton) els.sharedGraphResetZoomButton.disabled = Math.abs(zoom - 1) <= 0.001;
+    if (els.sharedGraphZoomOutButton) els.sharedGraphZoomOutButton.disabled = zoom <= 0;
+    if (els.sharedGraphZoomInButton) els.sharedGraphZoomInButton.disabled = zoom >= 1;
+    if (els.sharedGraphResetZoomButton) els.sharedGraphResetZoomButton.disabled = zoom <= 0.001;
   }
 
   function setSharedGraphZoomControlsVisible(visible) {
@@ -1217,17 +1223,24 @@ function bindSharedGraphControls() {
     els.sharedGraphZoomSlider?.addEventListener("keyup", () => { zoomInteracting = false; });
     els.sharedGraphZoomSlider?.addEventListener("blur", () => { zoomInteracting = false; });
     els.graph?.addEventListener("pointerdown", startSharedGraphPan);
+    if (els.graph) bindZoomWheel(els.graph, () => {
+      if (usesCollaborativePuzzleBoard()) {
+        const fit = Number(els.sharedPuzzleBoard?.dataset.fitScale || 1);
+        return { fitScale: fit, maxScale: 1.5, userZoom: sharedControlZoom() };
+      }
+      return els.graph.querySelector(".mp-puzzle-graph-canvas") ? sharedZoomModel() : null;
+    }, setSharedUserZoom);
     els.sharedGraphZoomOutButton?.addEventListener("click", () => {
-      setSharedGraphZoom(sharedGraphZoom() - SHARED_GRAPH_ZOOM_STEP);
+      setSharedUserZoom(sharedControlZoom() - SHARED_GRAPH_ZOOM_STEP);
     });
     els.sharedGraphZoomInButton?.addEventListener("click", () => {
-      setSharedGraphZoom(sharedGraphZoom() + SHARED_GRAPH_ZOOM_STEP);
+      setSharedUserZoom(sharedControlZoom() + SHARED_GRAPH_ZOOM_STEP);
     });
     els.sharedGraphResetZoomButton?.addEventListener("click", () => {
-      setSharedGraphZoom(1);
+      setSharedUserZoom(0);
     });
     els.sharedGraphZoomSlider?.addEventListener("input", () => {
-      setSharedGraphZoom(Number(els.sharedGraphZoomSlider.value) / 100);
+      setSharedUserZoom(Number(els.sharedGraphZoomSlider.value) / 100);
     });
     els.toggleSharedPuzzleEventsButton?.addEventListener("click", () => {
       toggleSharedPuzzleSidePanel("events");
