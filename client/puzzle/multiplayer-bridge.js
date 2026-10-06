@@ -1,3 +1,7 @@
+// The existing puzzle renderer owns these states. Register its runtime by its
+// existing render function; no additional window interface or copied state.
+const puzzleRuntimes = new WeakMap();
+
 export function createPuzzleBridge({
   allPuzzlePieces,
   applyPuzzleProgress,
@@ -135,6 +139,7 @@ function buildPuzzleProposalFromBoard() {
 }
 
 function installPuzzleWindowInterfaces() {
+puzzleRuntimes.set(renderGame, { state, els, exportPuzzleProgress });
 window.renderGame = renderGame;
 window.setSetupCollapsed = setSetupCollapsed;
 window.setOptionsCollapsed = setOptionsCollapsed;
@@ -171,6 +176,51 @@ export function createMultiplayerPuzzleBridge({
   }
 
   let privateBoardMode = null;
+  let protectedRefreshPuzzle = null;
+
+  function hasActivePuzzleInteraction(runtime) {
+    return ["activeDrag", "activeEventDrag", "activeConnector", "activeImageDrag", "activeBoardPan"]
+      .some((name) => Boolean(runtime.state[name]));
+  }
+
+  function prepareExplicitPuzzleRefresh(previousGame, { progressChangedDuringFetch = false } = {}) {
+    const runtime = puzzleRuntimes.get(window.renderGame);
+    if (!runtime || !previousGame?.puzzleData?.events?.length) return;
+    const collaborative = previousGame.phase === "collaborative_construction";
+    const progress = collaborative ? previousGame.collaborativePuzzleProgress : previousGame.puzzleProgress;
+    const local = runtime.exportPuzzleProgress();
+    const dirty = runtime.state.puzzleRenderOptions.interactionEnabled
+      && puzzleProgressSignature(local) !== puzzleProgressSignature(progress || {});
+    if (hasActivePuzzleInteraction(runtime) || dirty || progressChangedDuringFetch) {
+      protectedRefreshPuzzle = { gameId: previousGame.id, runtime, collaborative };
+    }
+  }
+
+  function preserveRefreshPuzzleBoard() {
+    const protectedPuzzle = protectedRefreshPuzzle;
+    if (!protectedPuzzle) return false;
+    if (state.game?.id !== protectedPuzzle.gameId) {
+      protectedRefreshPuzzle = null;
+      return false;
+    }
+    const { runtime, collaborative } = protectedPuzzle;
+    const progress = collaborative ? state.game.collaborativePuzzleProgress : state.game.puzzleProgress;
+    if (!hasActivePuzzleInteraction(runtime)
+      && puzzleProgressSignature(runtime.exportPuzzleProgress()) === puzzleProgressSignature(progress || {})) {
+      protectedRefreshPuzzle = null;
+      return false;
+    }
+    // Keep the live controller/DOM, but honor current server permissions for
+    // any newly started interactions after a phase or turn change.
+    runtime.state.puzzleRenderOptions.interactionEnabled = state.user?.role === "student"
+      && (collaborative ? canEditCollaborativePuzzleBoard() : usesInitialProposalPuzzleBoard());
+    return true;
+  }
+
+  function preserveRefreshSharedBoard() {
+    return preserveRefreshPuzzleBoard()
+      && els.graph.contains(protectedRefreshPuzzle.runtime.els.puzzleBoard);
+  }
 
   function usesInitialProposalPuzzleBoard() {
     return Boolean(state.game?.phase === "initial_proposals");
@@ -267,6 +317,7 @@ export function createMultiplayerPuzzleBridge({
     }
 
   function syncImportedPuzzleBoard() {
+    if (preserveRefreshPuzzleBoard()) return;
     const puzzleData = state.game?.puzzleData;
     if (!puzzleData?.events?.length) return;
     if (typeof window.renderGame !== "function") {
@@ -417,6 +468,8 @@ export function createMultiplayerPuzzleBridge({
   }
 
   return {
+    prepareExplicitPuzzleRefresh,
+    preserveRefreshSharedBoard,
     usesInitialProposalPuzzleBoard,
     usesPrivatePuzzleBoard,
     syncSubmitPuzzleButton,

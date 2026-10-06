@@ -55,7 +55,8 @@ import {
     handleSessionExpired: () => handleSessionExpired(),
   });
   const { loadGames, closeGameView, stopPolling, renderGameList, refreshSession, bindGameSessionForms, bindEndGameButton, invalidateGameLoads } = createGameSession({
-    state, els, api, setStatus, renderGame,
+    state, els, api, setStatus, showToast, renderGame,
+    prepareExplicitPuzzleRefresh: (...args) => multiplayerPuzzleBridge.prepareExplicitPuzzleRefresh(...args),
     renderAuthState: () => renderAuthState(), showHomeView: () => showHomeView(),
     roleIsTeacher, phaseLabel, formData, resetForm: (...args) => proposals.resetForm(...args),
   });
@@ -349,7 +350,7 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     bindChatMessages();
   }
 
-  function renderGame() {
+  function renderGame({ explicitRefresh = false } = {}) {
     document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game));
     // The lower puzzle shell is private: teachers use it for setup preview,
     // students use it only during Initial Proposals.
@@ -391,7 +392,7 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     els.joinCode.textContent = state.game.joinCode;
     renderPhaseProgress();
     renderPhaseDropdown();
-    renderWorkspaceTabs();
+    renderWorkspaceTabs({ preserveActiveTab: explicitRefresh });
     renderPhaseControls();
     syncSubmitPuzzleButton();
     if (els.resetConstructionButton) {
@@ -426,7 +427,7 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
 
     renderAssignments();
     populateNodeAndEdgeControls();
-    renderGraph();
+    if (!multiplayerPuzzleBridge.preserveRefreshSharedBoard()) renderGraph();
     syncImportedPuzzleBoard();
     renderNodeDetail();
     renderProposals();

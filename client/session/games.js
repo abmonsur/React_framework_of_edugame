@@ -2,10 +2,11 @@ import { safeStorageSet, safeStorageRemove } from "../core/storage.js";
 import { setFormPending } from "./authentication.js";
 
 export function createGameSession({
-  state, els, api, setStatus, renderGame, renderAuthState, showHomeView,
+  state, els, api, setStatus, showToast, renderGame, renderAuthState, showHomeView,
+  prepareExplicitPuzzleRefresh,
   roleIsTeacher, phaseLabel, formData, resetForm,
 }) {
-  async function loadGames() {
+  async function loadGames({ preserveOpenGame = false } = {}) {
     if (!state.user) return;
     const payload = await api("/api/games");
     const games = payload.games || [];
@@ -16,7 +17,7 @@ export function createGameSession({
     renderGameList();
     renderCompletedGameList();
 
-    if (state.selectedGameId && !state.games.some((game) => game.id === state.selectedGameId)) {
+    if (!preserveOpenGame && state.selectedGameId && !state.games.some((game) => game.id === state.selectedGameId)) {
       closeGameView();
     }
     // Never auto-open a game: the game view only opens on an explicit click/join/create.
@@ -31,12 +32,15 @@ export function createGameSession({
   // Last-seen etag per game: unchanged games poll as cheap 304s.
   const gameEtags = new Map();
 
-  async function loadGame(gameId = state.selectedGameId) {
+  async function loadGame(gameId = state.selectedGameId, { conditional = true, explicitRefresh = false } = {}) {
     if (!gameId) return;
     const seq = gameLoadSeq;
     const sameGameOpen = state.game?.id === gameId;
+    const progressAtRequest = explicitRefresh && sameGameOpen
+      ? JSON.stringify([state.game.puzzleProgress, state.game.collaborativePuzzleProgress])
+      : "";
     const payload = await api(`/api/games/${gameId}`, {
-      ifNoneMatch: sameGameOpen ? gameEtags.get(gameId) : undefined,
+      ifNoneMatch: conditional && sameGameOpen ? gameEtags.get(gameId) : undefined,
     });
     if (seq !== gameLoadSeq) return;
     if (payload.notModified) return;
@@ -49,10 +53,15 @@ export function createGameSession({
       state.comparisonOverlayOpen = false;
       state.comparisonHost = "graph";
     }
+    if (explicitRefresh && sameGameOpen) {
+      prepareExplicitPuzzleRefresh(state.game, {
+        progressChangedDuringFetch: progressAtRequest !== JSON.stringify([state.game.puzzleProgress, state.game.collaborativePuzzleProgress]),
+      });
+    }
     state.game = game;
     state.selectedGameId = game.id;
     safeStorageSet("mpGameId", game.id);
-    renderGame();
+    renderGame({ explicitRefresh });
     if (!state.pollId) startPolling();
   }
 
@@ -313,7 +322,7 @@ export function createGameSession({
       }
     }
 
-    async function refreshSession() {
+    async function refreshSession({ explicit = false } = {}) {
       joinSubmitSeq += 1;
       gameLoadSeq += 1;
       setFormPending(els.createGameForm, false);
@@ -327,11 +336,13 @@ export function createGameSession({
 
       const openGameId = state.game?.id || "";
       setStatus("Refreshing...");
+      if (explicit) els.refreshButton.disabled = true;
       try {
-        await loadGames();
+        await loadGames({ preserveOpenGame: explicit && Boolean(openGameId) });
         if (openGameId) {
-          await loadGame(openGameId);
+          await loadGame(openGameId, { conditional: !explicit, explicitRefresh: explicit });
           setStatus("Game refreshed.");
+          if (explicit && state.game?.id === openGameId) showToast("Game refreshed.");
           return;
         }
         state.selectedGameId = "";
@@ -339,8 +350,12 @@ export function createGameSession({
         renderGame();
         renderGameList();
         setStatus("");
+        if (explicit) showToast("Up to date.");
       } catch (error) {
         setStatus(error.message, true);
+        if (explicit) showToast(error.message);
+      } finally {
+        if (explicit) els.refreshButton.disabled = false;
       }
     }
 

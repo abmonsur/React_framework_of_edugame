@@ -92,48 +92,57 @@ test("expired server session returns to login without affecting another context"
   await login(student, "maya", "student123");
 });
 
-test("Refresh updates changed HTTP state and preserves session, game, tab and chat draft; polling 304 is a no-op", async ({ classroom }) => {
-  const teacher = await classroom.actor();
-  await openSample(teacher);
-  await phase(teacher, "scoring_discussion");
-  await tab(teacher, "shared");
-  const id = (await game(teacher)).id;
-  const token = await teacher.evaluate(() => sessionStorage.getItem("mpToken"));
-  const draft = teacher.locator('#mpChatForm [name="message"]');
-  await draft.fill("Unsent local message");
-  await api(teacher, `/games/${id}/chat`, { message: "Server-side update" });
-  await teacher.locator("#mpRefreshButton").click();
-  await expect(teacher.locator("#mpStatus")).toContainText("Game refreshed");
-  await expect(teacher.locator("#mpChatLog")).toContainText("Server-side update");
-  await expect(draft).toHaveValue("Unsent local message");
-  await expect(teacher.locator('#mpWorkspaceTabs [data-workspace-tab="shared"]')).toHaveClass(/active/);
-  await expect(teacher.locator("#mpGameWorkspace")).toBeVisible();
-  expect(await teacher.evaluate(() => sessionStorage.getItem("mpToken"))).toBe(token);
-  expect((await game(teacher)).id).toBe(id);
+for (const username of ["teacher", "maya"]) {
+  test(`${username} explicit Refresh updates server UI, shows feedback and preserves game/tab/draft; polling stays conditional`, async ({ classroom }) => {
+    const teacher = await classroom.actor();
+    await openSample(teacher);
+    const student = await classroom.actor("maya");
+    await join(student);
+    await phase(teacher, "scoring_discussion");
+    const page = username === "teacher" ? teacher : student;
+    const other = username === "teacher" ? student : teacher;
+    await expect(page.locator('#mpWorkspaceTabs [data-workspace-tab="shared"]')).toBeVisible();
+    await tab(page, "shared");
+    const id = (await game(page)).id;
+    const token = await page.evaluate(() => sessionStorage.getItem("mpToken"));
+    const draft = page.locator('#mpChatForm [name="message"]');
+    await draft.fill("Unsent local message");
+    await api(other, `/games/${id}/chat`, { message: "Server-side update" });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const fetched = page.waitForResponse(response => response.url().endsWith(`/api/games/${id}`)
+        && !response.request().headers()["if-none-match"]);
+      await page.locator("#mpRefreshButton").click();
+      expect((await fetched).status()).toBe(200);
+      await expect(page.locator("#mpToast")).toBeVisible();
+      await expect(page.locator("#mpToastMessage")).toHaveText("Game refreshed.");
+      await expect(page.locator("#mpRefreshButton")).toBeEnabled();
+      await expect(page.locator("#mpChatLog")).toContainText("Server-side update");
+      await expect(draft).toHaveValue("Unsent local message");
+      await expect(page.locator('#mpWorkspaceTabs [data-workspace-tab="shared"]')).toHaveClass(/active/);
+      await expect(page.locator("#mpGameWorkspace")).toBeVisible();
+      expect(await page.evaluate(() => sessionStorage.getItem("mpToken"))).toBe(token);
+      expect((await game(page)).id).toBe(id);
+      await page.locator("#mpToastClose").click();
+    }
+    const canvas = await page.locator("#mpGraph .mp-graph-canvas").elementHandle();
+    const poll = await page.waitForResponse(response => response.url().endsWith(`/api/games/${id}`) && response.status() === 304);
+    expect(poll.request().headers()["if-none-match"]).toBeTruthy();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await canvas.evaluate(el => el.isConnected)).toBe(true);
+    await expect(page.locator("#mpToast")).toBeHidden();
+    await expect(draft).toHaveValue("Unsent local message");
+  });
+}
 
-  const canvas = await teacher.locator("#mpGraph .mp-graph-canvas").elementHandle();
-  const unchanged = teacher.waitForResponse(response => response.url().endsWith(`/api/games/${id}`) && response.status() === 304);
-  await teacher.locator("#mpRefreshButton").click();
-  const response = await unchanged;
-  expect(response.request().headers()["if-none-match"]).toBeTruthy();
-  await expect(teacher.locator("#mpStatus")).toContainText("Game refreshed");
-  // Explicit 304 repaint is deliberately deferred because of the draft race
-  // covered below. Preserve the existing no-op until reconciliation is safe.
-  expect(await canvas.evaluate(el => el.isConnected)).toBe(true);
-  const poll = await teacher.waitForResponse(response => response.url().endsWith(`/api/games/${id}`) && response.status() === 304);
-  expect(poll.request().headers()["if-none-match"]).toBeTruthy();
-  expect(await canvas.evaluate(el => el.isConnected)).toBe(true);
-  await expect(draft).toHaveValue("Unsent local message");
-});
-
-test("unchanged Refresh arriving after a progress save preserves newer unsaved puzzle edits", async ({ classroom }) => {
+for (const pendingEdit of [true, false]) {
+ test(`Refresh response older than ${pendingEdit ? "pending" : "just-saved"} puzzle edits preserves event-2 work`, async ({ classroom }) => {
   const teacher = await classroom.actor();
   const imported = await createImported(teacher);
   const maya = await classroom.actor("maya");
   await join(maya, imported.joinCode);
   await phase(teacher, "initial_proposals");
   await expect(maya.locator("#mpSubmitPuzzleButton")).toBeVisible();
-  // Warm the client's conditional GET after the phase transition.
+  // Establish a current server snapshot after the phase transition.
   await maya.locator("#mpRefreshButton").click();
   await expect(maya.locator("#mpStatus")).toContainText("Game refreshed");
   let release, entered;
@@ -150,8 +159,8 @@ test("unchanged Refresh arriving after a progress save preserves newer unsaved p
     }
     heldRefresh = true;
     const response = await route.fetch();
-    expect(response.status()).toBe(304);
-    expect(route.request().headers()["if-none-match"]).toBeTruthy();
+    expect(response.status()).toBe(200);
+    expect(route.request().headers()["if-none-match"]).toBeUndefined();
     entered();
     await gate;
     await route.fulfill({ response });
@@ -160,16 +169,19 @@ test("unchanged Refresh arriving after a progress save preserves newer unsaved p
   try {
     await maya.locator("#mpRefreshButton").click();
     await pending;
-    await placeAgent(maya);
-    await expect.poll(async () => (await game(maya)).puzzleProgress?.slots.some(slot => slot.slotId === "event-1:agent")).toBe(true);
+    const firstEvent = pendingEdit ? "event-1" : "event-2";
+    await placeAgent(maya, firstEvent);
+    await expect.poll(async () => (await game(maya)).puzzleProgress?.slots.some(slot => slot.slotId === `${firstEvent}:agent`)).toBe(true);
     // Hold the next save: the board has legitimate newer local edits while
     // the held game state still contains the first saved progress snapshot.
-    const saveGate = new Promise(resolve => { releaseSave = resolve; });
-    await maya.route(`**/api/games/${imported.id}/puzzle-progress`, async route => {
-      await saveGate;
-      await route.continue();
-    });
-    await placeAgent(maya, "event-2");
+    if (pendingEdit) {
+      const saveGate = new Promise(resolve => { releaseSave = resolve; });
+      await maya.route(`**/api/games/${imported.id}/puzzle-progress`, async route => {
+        await saveGate;
+        await route.continue();
+      });
+      await placeAgent(maya, "event-2");
+    }
     const localProgress = await maya.evaluate(() => window.exportPuzzleProgress());
     const board = await maya.locator("#puzzleBoard .event-graph-cluster").first().elementHandle();
     release();
@@ -181,6 +193,144 @@ test("unchanged Refresh arriving after a progress save preserves newer unsaved p
     release();
     releaseSave?.();
     releasePolls();
+    await maya.unrouteAll({ behavior: "wait" });
+  }
+});
+
+}
+
+test("explicit Refresh preserves an active agent drag and the drag can finish normally", async ({ classroom }) => {
+  const teacher = await classroom.actor();
+  const imported = await createImported(teacher);
+  const maya = await classroom.actor("maya");
+  await join(maya, imported.joinCode);
+  await phase(teacher, "initial_proposals");
+  await expect(maya.locator("#mpSubmitPuzzleButton")).toBeVisible();
+  await placeAgent(maya, "event-2");
+  await expect.poll(async () => (await game(maya)).puzzleProgress?.slots.some(slot => slot.slotId === "event-2:agent")).toBe(true);
+  const board = await maya.locator('#puzzleBoard .event-graph-cluster[data-event-id="event-2"]').elementHandle();
+  const piece = maya.locator('#puzzleBoard .dropzone .argument-piece[data-argument-id="event-2:agent"]');
+  await piece.scrollIntoViewIfNeeded();
+  const from = await piece.boundingBox();
+  await maya.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await maya.mouse.down();
+  try {
+    await expect(maya.locator('body > .argument-piece.moving[data-argument-id="event-2:agent"]')).toBeVisible();
+    // Keyboard activation lets the actual navbar button fire while the mouse
+    // remains held in a real pointer drag; a mouse click would finish it first.
+    await maya.locator("#mpRefreshButton").focus();
+    await maya.keyboard.press("Enter");
+    await expect(maya.locator("#mpToastMessage")).toHaveText("Game refreshed.");
+    await expect(maya.locator("#mpToast")).toBeVisible();
+    expect(await board.evaluate(el => el.isConnected)).toBe(true);
+    await expect(maya.locator('body > .argument-piece.moving[data-argument-id="event-2:agent"]')).toBeVisible();
+    const slot = maya.locator('#puzzleBoard [data-accept-argument-id="event-2:agent"]');
+    const to = await slot.boundingBox();
+    await maya.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  } finally {
+    await maya.mouse.up();
+  }
+  await expect(maya.locator('#puzzleBoard .dropzone .argument-piece[data-argument-id="event-2:agent"]')).toBeVisible();
+});
+
+test("Refresh updates roster while unsaved event-2 work exists; request failure preserves work and permits retry", async ({ classroom }) => {
+  const teacher = await classroom.actor();
+  const imported = await createImported(teacher);
+  const maya = await classroom.actor("maya");
+  await join(maya, imported.joinCode);
+  await phase(teacher, "initial_proposals");
+  await expect(maya.locator("#mpSubmitPuzzleButton")).toBeVisible();
+  let releaseSave, releasePoll;
+  const saveGate = new Promise(resolve => { releaseSave = resolve; });
+  const pollGate = new Promise(resolve => { releasePoll = resolve; });
+  let fail = false;
+  await maya.route(`**/api/games/${imported.id}/puzzle-progress`, async route => {
+    await saveGate;
+    await route.continue();
+  });
+  await maya.route(`**/api/games/${imported.id}`, async route => {
+    if (route.request().headers()["if-none-match"]) {
+      await pollGate;
+      await route.continue();
+    } else if (fail) {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Refresh test unavailable" }) });
+    } else {
+      await route.continue();
+    }
+  });
+  try {
+    await placeAgent(maya, "event-2");
+    const local = await maya.evaluate(() => window.exportPuzzleProgress());
+    expect((await game(maya)).puzzleProgress?.slots || []).toHaveLength(0);
+    const liam = await classroom.actor("liam");
+    await join(liam, imported.joinCode);
+    await maya.locator("#mpRefreshButton").click();
+    await expect(maya.locator("#mpToastMessage")).toHaveText("Game refreshed.");
+    await expect(maya.locator("#mpToast")).toBeVisible();
+    await expect(maya.locator("#mpHeaderPlayerCount")).toHaveText("2");
+    await maya.locator("#mpHeaderPlayersButton").click();
+    await expect(maya.locator("#mpHeaderPlayersCard")).toBeVisible();
+    await expect(maya.locator("#mpHeaderPlayersList")).toContainText("liam");
+    expect(await maya.evaluate(() => window.exportPuzzleProgress())).toEqual(local);
+    fail = true;
+    await maya.locator("#mpRefreshButton").click();
+    await expect(maya.locator("#mpToastMessage")).toHaveText("Refresh test unavailable");
+    await expect(maya.locator("#mpToast")).toBeVisible();
+    await expect(maya.locator("#mpRefreshButton")).toBeEnabled();
+    await expect(maya.locator("#mpGameWorkspace")).toBeVisible();
+    await expect(maya.locator('#mpWorkspaceTabs [data-workspace-tab="proposals"]')).toHaveClass(/active/);
+    expect((await game(maya)).id).toBe(imported.id);
+    expect(await maya.evaluate(() => window.exportPuzzleProgress())).toEqual(local);
+    fail = false;
+    await maya.locator("#mpRefreshButton").click();
+    await expect(maya.locator("#mpToastMessage")).toHaveText("Game refreshed.");
+    await expect(maya.locator("#mpRefreshButton")).toBeEnabled();
+    await expect(maya.locator('#puzzleBoard .dropzone .argument-piece[data-argument-id="event-2:agent"]')).toBeVisible();
+  } finally {
+    releaseSave();
+    releasePoll();
+    await maya.unrouteAll({ behavior: "wait" });
+  }
+});
+
+test("Refresh reconciles server chat while retaining unsubmitted collaborative board work", async ({ classroom }) => {
+  const teacher = await classroom.actor();
+  const imported = await createImported(teacher);
+  const maya = await classroom.actor("maya");
+  await join(maya, imported.joinCode);
+  await phase(teacher, "collaborative_construction");
+  await expect(maya.locator("#mpSubmitCollaborativeMoveButton")).toBeVisible();
+  let releasePoll;
+  const pollGate = new Promise(resolve => { releasePoll = resolve; });
+  await maya.route(`**/api/games/${imported.id}`, async route => {
+    if (route.request().headers()["if-none-match"]) await pollGate;
+    await route.continue();
+  });
+  try {
+    await placeAgent(maya, "event-2", true);
+    const local = await maya.evaluate(() => window.exportPuzzleProgress());
+    const cluster = await maya.locator('#mpSharedPuzzleBoard .event-graph-cluster[data-event-id="event-2"]').elementHandle();
+    expect((await game(maya)).collaborativePuzzleProgress?.slots || []).toHaveLength(0);
+    await api(teacher, `/games/${imported.id}/chat`, { message: "Teacher update during local construction" });
+    await maya.locator("#mpRefreshButton").click();
+    await expect(maya.locator("#mpToast")).toBeVisible();
+    await expect(maya.locator("#mpToastMessage")).toHaveText("Game refreshed.");
+    await expect(maya.locator("#mpChatLog")).toContainText("Teacher update during local construction");
+    expect(await cluster.evaluate(el => el.isConnected)).toBe(true);
+    expect(await maya.evaluate(() => window.exportPuzzleProgress())).toEqual(local);
+    await expect(maya.locator('#mpWorkspaceTabs [data-workspace-tab="shared"]')).toHaveClass(/active/);
+    await maya.locator("#mpToastClose").click();
+    releasePoll();
+    const poll = await maya.waitForResponse(response => response.url().endsWith(`/api/games/${imported.id}`) && response.status() === 304);
+    expect(poll.request().headers()["if-none-match"]).toBeTruthy();
+    await maya.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await cluster.evaluate(el => el.isConnected)).toBe(true);
+    expect(await maya.evaluate(() => window.exportPuzzleProgress())).toEqual(local);
+    await expect(maya.locator("#mpToast")).toBeHidden();
+    await maya.locator("#mpSubmitCollaborativeMoveButton").click();
+    await expect.poll(async () => (await game(maya)).sharedEdges.length).toBe(1);
+  } finally {
+    releasePoll();
     await maya.unrouteAll({ behavior: "wait" });
   }
 });

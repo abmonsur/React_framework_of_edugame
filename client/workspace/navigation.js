@@ -214,7 +214,7 @@ function getAvailableWorkspaceTabs() {
       setStatus(error.message, true);
     });
   }
-function renderWorkspaceTabs() {
+function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
   const tabBar = document.querySelector("#mpWorkspaceTabs");
 
   if (!tabBar || !state.game) {
@@ -237,7 +237,7 @@ function renderWorkspaceTabs() {
   tabBar.hidden = false;
 
   if (
-    previousWorkspacePhase !== phase ||
+    (!preserveActiveTab && previousWorkspacePhase !== phase) ||
     !availableTabs.includes(workspace.activeWorkspaceTab)
   ) {
     const defaultTab = DEFAULT_PHASE_TAB[phase];
@@ -245,9 +245,8 @@ function renderWorkspaceTabs() {
     workspace.activeWorkspaceTab = availableTabs.includes(defaultTab)
       ? defaultTab
       : availableTabs[0];
-
-    previousWorkspacePhase = phase;
   }
+  previousWorkspacePhase = phase;
 
   tabBar.querySelectorAll("[data-workspace-tab]").forEach(button => {
     const tabName = button.dataset.workspaceTab;
@@ -446,7 +445,7 @@ function renderWorkspaceTabs() {
     els.myGamesNavButton?.addEventListener("click", () => {
       showMyGamesView();
     });
-    els.refreshButton.addEventListener("click", () => refreshSession());
+    els.refreshButton.addEventListener("click", () => refreshSession({ explicit: true }));
   }
 
   function showGameWorkspace() {
