@@ -285,7 +285,9 @@ export function createComparisonSubmissions({
         });
       });
     });
-    return [...groups.values()].sort((left, right) => (
+    return [...groups.values()].map(group => ({
+      ...group, contributors: group.contributors.sort(compareSubmissionContributors),
+    })).sort((left, right) => (
       comparisonNodeSortKey(left.edge.source).join("|").localeCompare(comparisonNodeSortKey(right.edge.source).join("|"))
       || nodeLabel(left.edge.target).localeCompare(nodeLabel(right.edge.target))
       || String(left.edge.label || "").localeCompare(String(right.edge.label || ""))
@@ -545,7 +547,11 @@ export function createComparisonSubmissions({
     const pieceLayer = document.createElement("div");
     pieceLayer.className = "argument-piece-layer";
     graph.append(clusterGrid, pieceLayer);
-    graph.insertBefore(createSubmittedPuzzleEdges(renderId, edgeSpecs), graph.firstChild);
+    const connections = createSubmittedPuzzleEdges(renderId, edgeSpecs);
+    // This aggregate graph is owned by the submission renderer, not the
+    // standalone puzzle renderer's document-wide .argument-edges scan.
+    connections.classList.replace("argument-edges", "mp-submission-contributor-edges");
+    graph.insertBefore(connections, graph.firstChild);
 
     stage.append(graph);
     viewport.append(stage);
@@ -609,17 +615,16 @@ export function createComparisonSubmissions({
       const edgeId = submittedSlotEdgeId(event, slot, index);
       const placements = placementsBySlotId.get(slot.slotId) || [];
 
-      const colors = [...new Set(
-        placements.flatMap(group =>
-          group.contributors.map(contributor => contributor.color)
-        )
-      )];
-
-      edgeSpecs.push({
+      // Keep each distinct value's contributors separate within the slot.
+      const groups = placements.length ? placements : [null];
+      groups.forEach(group => edgeSpecs.push({
         id: edgeId,
         role: slot.role || "",
-        colors,
-      });
+        label: slot.relation || slot.label || slot.role || "relates to",
+        contributors: group?.contributors.slice(0, 4),
+        targetPieceId: group?.pieceId,
+        groupKey: group?.key,
+      }));
 
       const branch = document.createElement("div");
       branch.className = `argument-branch ${slot.role || "argument"}-branch`;
@@ -682,10 +687,30 @@ export function createComparisonSubmissions({
 
     const value = createPuzzlePieceValue(group.piece.value || group.pieceId);
 
-    piece.append(role, value);
+    piece.append(role, value, createSubmissionContributors(group.contributors));
     return piece;
   }
 
+
+  function createSubmissionContributors(contributors) {
+    const row = document.createElement("div");
+    row.className = "mp-submission-contributors";
+    row.setAttribute("aria-label", "Contributors");
+    contributors.forEach(contributor => {
+      const chip = document.createElement("span");
+      chip.className = "mp-submission-contributor";
+      chip.dataset.contributorId = contributor.playerId || contributor.id;
+      chip.title = contributor.label;
+      const dot = document.createElement("i");
+      dot.style.backgroundColor = contributor.color;
+      dot.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.textContent = contributor.label;
+      chip.append(dot, name);
+      row.append(chip);
+    });
+    return row;
+  }
 
   function comparisonPuzzleSlotMap(submissions = []) {
     const slots = new Map();
@@ -806,13 +831,6 @@ export function createComparisonSubmissions({
       role: "img",
       "aria-label": "All student submissions on one comparison board",
     });
-    const markerBase = `all-submissions-${String(state.game?.id || "game").replace(/[^a-zA-Z0-9_-]/g, "-")}`;
-    const defs = createSvgElement("defs");
-    edgeGroups.forEach((group, index) => {
-      appendSvgArrowMarker(defs, `${markerBase}-${index}`, allSubmissionGroupColor(group));
-    });
-    svg.append(defs);
-
     const directionBuckets = new Map();
     edgeGroups.forEach((group) => {
       const key = comparisonDirectionKey(group.edge);
@@ -829,14 +847,16 @@ export function createComparisonSubmissions({
       const geometry = allSubmissionEdgeGeometry(source, target, layout, bucket.indexOf(group), bucket.length);
       const contributorCount = group.contributors.length;
       const className = contributorCount === submissions.length ? "full-consensus" : contributorCount > 1 ? "partial-consensus" : "single-student";
-      const path = createSvgElement("path", {
-        class: `mp-all-submission-edge ${className}`,
-        d: geometry.path,
-        stroke: allSubmissionGroupColor(group),
-        "stroke-width": String(Math.min(6, 2.4 + contributorCount * 0.65)),
-        "marker-end": `url(#${markerBase}-${index})`,
+      const paths = createSubmittedPuzzleEdges(
+        `all-submissions-${nextSubmissionBoardRenderCount()}-${index}`,
+        [{ id: group.key, role: "comparison", label: group.edge.label,
+          contributors: group.contributors.slice(0, 4), curve: geometry.curve }],
+      );
+      paths.querySelectorAll("path.argument-edge-line").forEach(path => {
+        path.setAttribute("class", `mp-all-submission-edge ${className}`);
       });
-      edgeLayer.append(path);
+      // Use the generic contributor renderer without nesting another SVG.
+      edgeLayer.append(...paths.childNodes);
 
       const label = createSvgElement("text", {
         class: "mp-all-submission-edge-label",
@@ -844,6 +864,9 @@ export function createComparisonSubmissions({
         y: geometry.label.y,
       });
       label.textContent = `${group.edge.label} ${contributorCount}/${submissions.length}`;
+      const title = createSvgElement("title");
+      title.textContent = `${group.edge.label}: ${group.contributors.map(contributor => contributor.label).join(", ")}${contributorCount > 4 ? " (first four shown as parallel paths; all contributors listed below)" : ""}`;
+      label.append(title);
       edgeLayer.append(label);
 
       group.contributors.slice(0, 5).forEach((contributor, contributorIndex) => {
@@ -911,7 +934,7 @@ export function createComparisonSubmissions({
   }
 
   function allSubmissionGroupColor(group) {
-    if (group.contributors.length > 1) return "#0b6b57";
+    if (group.contributors.length > 1) return "transparent";
     return group.contributors[0]?.color || "#617189";
   }
 
@@ -945,6 +968,7 @@ export function createComparisonSubmissions({
     };
     return {
       path: `M ${start.x} ${start.y} C ${controlOne.x} ${controlOne.y}, ${controlTwo.x} ${controlTwo.y}, ${end.x} ${end.y}`,
+      curve: { start, end, controlOne, controlTwo },
       label: {
         x: (start.x + end.x) / 2 + normalX * (curveOffset + 8),
         y: (start.y + end.y) / 2 + normalY * (curveOffset + 8),
@@ -966,8 +990,9 @@ export function createComparisonSubmissions({
         row.innerHTML = `
           <i></i>
           <span>${escapeHtml(edgeLabel(group.edge))}</span>
-          <small>${escapeHtml(`${group.contributors.length}/${submissionCount}: ${group.contributors.map((contributor) => contributor.label).join(", ")}`)}</small>
+          <small>${escapeHtml(`${group.contributors.length}/${submissionCount}`)}</small>
         `;
+        row.append(createSubmissionContributors(group.contributors));
         list.append(row);
       });
     if (edgeGroups.length > 14) {

@@ -1821,3 +1821,50 @@ body.mp-teacher #mpLensesPanel {
   outline: 2px solid var(--highlight-color);
   outline-offset: 2px;
 }
+
+/* All Submissions attribution; individual proposal cards are unchanged. */
+.mp-all-submissions-preview .mp-submission-contributors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  max-height: 3em;
+  overflow: auto;
+  font-size: clamp(11px, calc(11px / var(--submission-board-zoom, 1)), 18px);
+  line-height: 1.35;
+  margin-top: 3px;
+  pointer-events: auto;
+}
+.mp-all-submissions-preview .mp-submission-contributor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.mp-all-submissions-preview .mp-submission-contributor > i {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+}
+.mp-all-submissions-preview .mp-submission-contributor > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mp-all-submissions-preview .mp-all-submission-edge-list .mp-submission-contributors {
+  grid-column: 2 / -1;
+}
+
+.mp-all-submissions-preview .mp-all-submissions-puzzle-piece {
+  padding-right: 8px;
+}
+
+.mp-all-submissions-puzzle-graph .mp-submission-contributor-edges {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+}

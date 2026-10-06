@@ -841,26 +841,56 @@ export function createSubmissionGraph({
     const defaultColor = "#617189";
 
     edgeSpecs.forEach((edge, index) => {
-      const colors = edge.colors || [];
-      const color = colors[0] || defaultColor;
-
-      const markerId = `${baseId}-${index}`;
-
-      appendSvgArrowMarker(defs, markerId, color);
-
-      const path = createSvgElement("path", {
-        class: `argument-edge-line ${edge.role}-edge-line`,
-        "data-edge-id": edge.id,
-        "data-edge-role": edge.role,
-        "marker-end": `url(#${markerId})`,
-        style: `stroke:${color};stroke-width:3px;fill:none;`,
+      const contributors = edge.contributors;
+      // Contributor selection/order belongs to the caller. Individual previews
+      // retain their original single-path rendering when no model is supplied.
+      const lanes = contributors?.length ? contributors : [null];
+      lanes.forEach((contributor, laneIndex) => {
+        const color = contributor?.color || edge.colors?.[0] || defaultColor;
+        const markerId = contributors?.length ? `${baseId}-${index}-${laneIndex}` : `${baseId}-${index}`;
+        appendSvgArrowMarker(defs, markerId, color);
+        const path = createSvgElement("path", {
+          class: `argument-edge-line ${edge.role}-edge-line`,
+          "data-edge-id": edge.id,
+          "data-edge-role": edge.role,
+          "marker-end": `url(#${markerId})`,
+          style: `stroke:${color};stroke-width:3px;fill:none;`,
+        });
+        if (contributor) {
+          const label = `${contributor.label} — ${edge.label || edge.role}`;
+          path.dataset.contributorId = contributor.playerId || contributor.id;
+          if (edge.targetPieceId) path.dataset.targetPieceId = edge.targetPieceId;
+          if (edge.groupKey) path.dataset.relationshipGroup = edge.groupKey;
+          path.dataset.laneIndex = laneIndex;
+          path.dataset.laneCount = lanes.length;
+          path.setAttribute("role", "img");
+          path.setAttribute("aria-label", label);
+          const title = createSvgElement("title");
+          title.textContent = label;
+          path.append(title);
+          svg.removeAttribute("aria-hidden");
+          svg.setAttribute("role", "img");
+          svg.setAttribute("aria-label", "Submitted connections by player");
+        }
+        if (edge.curve) updateContributorPath(path, edge.curve);
+        svg.append(path);
       });
-
-      svg.append(path);
     });
 
     svg.prepend(defs);
     return svg;
+  }
+
+  function updateContributorPath(path, { start, end, controlOne, controlTwo }) {
+    const count = Number(path.dataset.laneCount) || 1;
+    const index = Number(path.dataset.laneIndex) || 0;
+    const offset = (index - (count - 1) / 2) * 8;
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const length = Math.hypot(dx, dy) || 1;
+    // Fixed endpoints keep every arrow attached. Symmetric normal offsets of
+    // both controls separate the curves without translating node anchors.
+    const normalX = -dy / length, normalY = dx / length;
+    path.setAttribute("d", `M ${start.x} ${start.y} C ${controlOne.x + normalX * offset} ${controlOne.y + normalY * offset}, ${controlTwo.x + normalX * offset} ${controlTwo.y + normalY * offset}, ${end.x} ${end.y}`);
   }
 
   function sortedSubmissionSlots(slots) {
@@ -894,7 +924,7 @@ export function createSubmissionGraph({
   }
 
   function updateSubmittedPuzzleEdges(graph) {
-    const svg = graph.querySelector(".argument-edges");
+    const svg = graph.querySelector(".argument-edges, .mp-submission-contributor-edges");
     if (!svg) return;
 
     const graphRect = graph.getBoundingClientRect();
@@ -933,10 +963,17 @@ export function createSubmissionGraph({
         ? submissionMidpoint(sourceCenter, targetCenter)
         : submissionPointOnCubic(start, curve.controlOne, curve.controlTwo, end, 0.5);
 
-      path.setAttribute(
-        "d",
-        `M ${start.x} ${start.y} C ${curve.controlOne.x} ${curve.controlOne.y}, ${curve.controlTwo.x} ${curve.controlTwo.y}, ${end.x} ${end.y}`,
-      );
+      svg.querySelectorAll(`[data-edge-id="${cssEscape(edgeId)}"]`).forEach(lane => {
+        const piece = lane.dataset.targetPieceId && target.querySelector(`[data-submission-placed-piece-id="${cssEscape(lane.dataset.targetPieceId)}"]`);
+        if (piece) {
+          const rect = relativeSubmissionRect(piece, graphRect, zoom);
+          const center = submissionRectCenter(rect);
+          const laneStart = submissionRectAnchor(sourceRect, center, 8);
+          const laneEnd = submissionRectAnchor(rect, sourceCenter, 8);
+          const laneCurve = submissionEdgeCurve(laneStart, laneEnd, role);
+          updateContributorPath(lane, { start: laneStart, end: laneEnd, ...laneCurve });
+        } else updateContributorPath(lane, { start, end, controlOne: curve.controlOne, controlTwo: curve.controlTwo });
+      });
       label.style.left = `${labelPoint.x}px`;
       label.style.top = `${labelPoint.y}px`;
     });
