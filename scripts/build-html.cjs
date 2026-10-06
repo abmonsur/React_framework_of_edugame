@@ -19,7 +19,7 @@ const requiredIncludes = {
   "dialogs-templates.html": [],
 };
 
-function buildHtml() {
+function renderHtml() {
   const sources = new Map();
   for (const [filename, required] of Object.entries(requiredIncludes)) {
     const source = fs.readFileSync(path.join(templateDirectory, filename), "utf8");
@@ -55,17 +55,25 @@ function buildHtml() {
 
   const html = render("page.html");
   if (html.includes("{{include:")) throw new Error("Unresolved or malformed include placeholder");
-  const output = path.join(root, "index.html");
+  return html;
+}
+
+function buildHtml(output = path.join(root, "index.html")) {
+  const html = renderHtml();
   // Avoid touching the generated file when its content is already current.
   if (!fs.existsSync(output) || fs.readFileSync(output, "utf8") !== html) {
     fs.writeFileSync(output, html, "utf8");
   }
-  console.log("Generated index.html from templates/page.html");
+  console.log(`Generated ${path.relative(root, output)} from templates/page.html`);
 }
 
-try {
-  buildHtml();
-} catch (error) {
-  console.error(`HTML build failed: ${error.message}`);
-  process.exitCode = 1;
+if (require.main === module) {
+  try {
+    buildHtml();
+  } catch (error) {
+    console.error(`HTML build failed: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
+
+module.exports = { buildHtml, renderHtml, templateFiles: Object.keys(requiredIncludes) };
