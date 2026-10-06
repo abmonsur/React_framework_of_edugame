@@ -11,11 +11,11 @@ and start the local server from this directory:
 
 ```bash
 npm install
-npm start
+npm run dev
 ```
 
-If HTML templates have changed, run `npm run build:html` before serving the page.
-The generated `index.html` is committed alongside its source templates.
+For production or local use of a built frontend, run `npm run build`, then
+`npm start`. Startup requires a complete existing build and never builds automatically.
 
 Open the URL printed by the server, usually:
 
@@ -24,8 +24,8 @@ http://localhost:8000/
 ```
 
 The server is intended for local/demo use and is not ready for untrusted or
-public users. Account registration/ownership hardening and a restricted public
-boundary for static-file serving are required before deployment.
+public users. Account registration/ownership hardening remains required before
+deployment. Static frontend requests are restricted to approved files in `dist/`.
 
 Seeded sample login info:
 
@@ -156,25 +156,33 @@ Imported relationships become graph edges:
 
 ## Development
 
-`index.html` is the committed, generated static document. Edit the source files
-in `templates/`, then regenerate it with Node 20+ (Node 22 is used for validation):
+Edit HTML in `templates/`, JavaScript in `app.js`, `multiplayer.js` and `client/`,
+and CSS in `styles.css` and `styles/`. There is no repository-root `index.html`.
+Do not edit `dist/`: it is generated, gitignored frontend output. The server
+serves approved frontend files only from `dist/`.
+
+For normal development:
 
 ```bash
-npm run build:html
+npm run dev                    # Build, then start
+```
+
+After source changes, stop the server and rerun this command; there is no watcher.
+For a production/local built workflow:
+
+```bash
+npm run build                  # Generate the complete 44-file dist frontend
+npm start                      # Require the existing complete build
 ```
 
 `templates/page.html` controls document order. Its `{{include: ...}}` placeholders
 insert whole templates or named fragments from `dialogs-templates.html`; fragment
-markers are build instructions and do not appear in the generated page. Keep
-existing fragment positions and whitespace. Commit the templates and regenerated
-`index.html` together. The browser continues loading the complete static document.
+markers do not appear in generated HTML. Keep existing fragment positions and
+whitespace. Edit templates, then run `npm run build` or `npm run dev`.
 
-Verify that the committed generated document matches its templates:
-
-```bash
-npm run build:html
-git diff --exit-code -- index.html
-```
+`npm run build:html` is a focused command that only regenerates `dist/index.html`.
+It does not copy the other 43 frontend files; an HTML-only build cannot start the
+server. The browser URL `/index.html` still serves the built document.
 
 ### Tests
 
@@ -202,8 +210,9 @@ The browser suite and `test:all` therefore exit unsuccessfully at this baseline.
 - `styles.css`: ordered stylesheet entry point. `styles/` contains `base.css`,
   `workspace.css`, `navigation.css`, `session.css`, `graphs.css`, `proposals.css`,
   `comparison.css` and `puzzle.css`.
-- `templates/` and `scripts/build-html.cjs`: HTML sources and the generator for
-  the committed static `index.html`.
+- `templates/` and `scripts/build-html.cjs`: HTML sources and generation of
+  `dist/index.html`. `scripts/build.cjs` produces the complete frontend from the
+  explicit allowlist in `scripts/frontend-files.cjs`. `dist/` is generated output.
 - `server.js`: backend composition and startup.
 - `backend/`: HTTP, persistence, ZIP import and extracted domain scoring.
 - `game_engine.js`: game/domain rules and seeded sample data.
@@ -215,7 +224,9 @@ The browser suite and `test:all` therefore exit unsuccessfully at this baseline.
 `http/server.py` is compatibility tooling for workflows that run
 `python3 -m http.server` from this repository. It launches the Node server;
 Python options such as `--bind` and `--directory` do not configure it as they
-would Python's normal static server. Use `npm start` for the standard workflow.
+would Python's normal static server. Run `npm run build` first; the wrapper has
+the same complete-build requirement as `npm start`. Use `npm run dev` for normal
+development.
 
 `build_game_data.py` optionally converts SIM outputs into puzzle JSON for
 development; it is not required for normal server startup. For example:

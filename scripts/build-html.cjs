@@ -58,8 +58,9 @@ function renderHtml() {
   return html;
 }
 
-function buildHtml(output = path.join(root, "index.html")) {
+function buildHtml(output = path.join(root, "dist", "index.html")) {
   const html = renderHtml();
+  fs.mkdirSync(path.dirname(output), { recursive: true });
   // Avoid touching the generated file when its content is already current.
   if (!fs.existsSync(output) || fs.readFileSync(output, "utf8") !== html) {
     fs.writeFileSync(output, html, "utf8");
