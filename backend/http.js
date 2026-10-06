@@ -5,7 +5,9 @@ const http = require("node:http");
 const path = require("node:path");
 const { URL } = require("node:url");
 
-function createHttpServer({ engine, gameDataFromZip, store, saveStore, storeRevTag, ROOT, STORE_PATH, BUILD_ID }) {
+function createHttpServer({ engine, gameDataFromZip, store, saveStore, storeRevTag, ROOT, STORE_PATH, BUILD_ID, STATIC_ROOT, frontendFiles }) {
+const approvedFrontendFiles = new Set(frontendFiles);
+const realStaticRoot = fs.realpathSync(STATIC_ROOT);
 function corsHeaders() {
   return {
     "access-control-allow-origin": "*",
@@ -418,32 +420,75 @@ const CONTENT_TYPES = {
   ".svg": "image/svg+xml",
 };
 
-function serveStatic(req, res, url) {
-  const requestedPath = url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname);
-  const filePath = path.normalize(path.join(ROOT, requestedPath));
-  if (!filePath.startsWith(ROOT)) {
-    res.writeHead(403);
-    res.end("Forbidden");
+function staticPathIsContained(root, file) {
+  const relative = path.relative(root, file);
+  return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`);
+}
+
+function staticError(res, status) {
+  res.writeHead(status);
+  res.end(status === 404 ? "Not found" : "Server error");
+}
+
+function serveStatic(req, res) {
+  let requestedPath;
+  try {
+    // Inspect the raw path before URL parsing can normalize traversal segments.
+    requestedPath = decodeURIComponent(req.url.split(/[?#]/, 1)[0]);
+  } catch {
+    staticError(res, 404);
     return;
   }
-  fs.readFile(filePath, (error, data) => {
+  if (!requestedPath.startsWith("/") || requestedPath.startsWith("//")
+    || /[\\\x00:]/.test(requestedPath)
+    || requestedPath.split("/").some(part => part === "." || part === "..")) {
+    staticError(res, 404);
+    return;
+  }
+  const name = requestedPath === "/" ? "index.html" : requestedPath.slice(1);
+  const filePath = path.resolve(STATIC_ROOT, name);
+  if (!approvedFrontendFiles.has(name) || !staticPathIsContained(STATIC_ROOT, filePath)) {
+    staticError(res, 404);
+    return;
+  }
+  fs.realpath(filePath, (error, realFilePath) => {
     if (error) {
-      res.writeHead(error.code === "ENOENT" ? 404 : 500);
-      res.end(error.code === "ENOENT" ? "Not found" : "Server error");
+      staticError(res, ["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code) ? 404 : 500);
       return;
     }
-    res.writeHead(200, {
-      "content-type": CONTENT_TYPES[path.extname(filePath)] || "application/octet-stream",
-      "cache-control": "no-store",
-      "x-nsf-game-build": BUILD_ID,
-      "x-nsf-game-root": ROOT,
+    if (!staticPathIsContained(realStaticRoot, realFilePath)) {
+      staticError(res, 404);
+      return;
+    }
+    fs.stat(realFilePath, (error, stat) => {
+      if (error || !stat.isFile()) {
+        staticError(res, error && !["ENOENT", "ENOTDIR"].includes(error.code) ? 500 : 404);
+        return;
+      }
+      fs.readFile(realFilePath, (error, data) => {
+        if (error) {
+          staticError(res, ["ENOENT", "ENOTDIR"].includes(error.code) ? 404 : 500);
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": CONTENT_TYPES[path.extname(filePath)] || "application/octet-stream",
+          "cache-control": "no-store",
+          "x-nsf-game-build": BUILD_ID,
+        });
+        res.end(data);
+      });
     });
-    res.end(data);
   });
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  let url;
+  try {
+    url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  } catch {
+    staticError(res, 404);
+    return;
+  }
   if (req.method === "OPTIONS" && url.pathname.startsWith("/api/")) {
     res.writeHead(204, corsHeaders());
     res.end();
@@ -453,7 +498,7 @@ const server = http.createServer((req, res) => {
     handleApi(req, res, url).catch((error) => sendError(res, error));
     return;
   }
-  serveStatic(req, res, url);
+  serveStatic(req, res);
 });
 
   return server;

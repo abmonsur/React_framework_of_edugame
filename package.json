@@ -5,11 +5,12 @@
   "description": "Vanilla JS educational graph puzzle with a local multiplayer prototype.",
   "scripts": {
     "start": "node server.js",
+    "dev": "npm run build && npm start",
     "build": "node scripts/build.cjs",
     "build:html": "node scripts/build-html.cjs",
     "test": "node test/game_engine.test.js",
-    "test:browser": "playwright test",
-    "test:browser:headed": "playwright test --headed",
+    "test:browser": "npm run build && playwright test",
+    "test:browser:headed": "npm run build && playwright test --headed",
     "test:all": "npm test && npm run test:browser"
   },
   "engines": {
