@@ -1,4 +1,7 @@
+import { unionFocusRects, graphFocusAdjustment } from "./geometry.js";
+
 export function createSharedGraph({
+  sharedPuzzleInteractionActive,
   api,
   appendSvgArrowMarker,
   canEditCollaborativePuzzleBoard,
@@ -39,6 +42,123 @@ export function createSharedGraph({
   const SHARED_GRAPH_ZOOM_STEP = 0.1;
 
   let activeSharedGraphPan = null;
+  let focusBaseline = null;
+  let pendingFocus = null;
+  let focusGeneration = 0;
+  let zoomInteracting = false;
+
+  function observeRemoteGraphContent() {
+    focusGeneration += 1;
+    const game = state.game;
+    if (!game) { focusBaseline = null; pendingFocus = null; return; }
+    const key = `${game.id}|${game.phase}|${state.user?.id}`;
+    const events = new Set((game?.collaborativePuzzleProgress?.placedEvents || []).map(item => item.eventId));
+    const edges = new Set((game?.sharedEdges || []).map(item => item.id));
+    if (!focusBaseline || focusBaseline.key !== key) {
+      focusBaseline = { key, events, edges };
+      pendingFocus = null;
+      return;
+    }
+    const addedEvents = [...events].filter(id => !focusBaseline.events.has(id));
+    const addedEdges = (game.sharedEdges || []).filter(edge => !focusBaseline.edges.has(edge.id));
+    focusBaseline = { key, events, edges };
+    if (game.phase !== "collaborative_construction") { pendingFocus = null; return; }
+    // Active pointer batches are intentionally skipped, not replayed after the
+    // user's manipulation. The bridge separately retains the live controller.
+    if (state.collaborativeMovePending || sharedPuzzleInteractionActive() || activeSharedGraphPan || zoomInteracting) {
+      pendingFocus = null;
+      return;
+    }
+    if (addedEvents.length || addedEdges.length) {
+      pendingFocus = {
+        events: [...new Set([...(pendingFocus?.events || []), ...addedEvents])],
+        edges: [...(pendingFocus?.edges || []), ...addedEdges],
+      };
+    }
+  }
+
+  function suppressLocalGraphContent(game) {
+    focusBaseline = {
+      key: `${game.id}|${game.phase}|${state.user?.id}`,
+      events: new Set((game.collaborativePuzzleProgress?.placedEvents || []).map(item => item.eventId)),
+      edges: new Set((game.sharedEdges || []).map(item => item.id)),
+    };
+    pendingFocus = null;
+    focusGeneration += 1;
+  }
+
+  function focusRemoteGraphContent({ skip = false } = {}) {
+    if (skip) { pendingFocus = null; return; }
+    const batch = pendingFocus;
+    if (!batch) return;
+    const generation = focusGeneration;
+    const viewport = els.graph;
+    // General non-puzzle graphs have a fixed scale and no zoom mechanism.
+    const supportsZoom = usesCollaborativePuzzleBoard() || Boolean(viewport.querySelector(".mp-puzzle-graph-canvas"));
+    const focusZoom = () => supportsZoom ? sharedGraphZoom() : 1;
+    const focusMinZoom = () => supportsZoom ? sharedGraphMinZoom() : 1;
+    const measure = () => {
+      const elements = [];
+      for (const id of batch.events) {
+        const cluster = viewport.querySelector(`.event-graph-cluster[data-event-id="${cssEscape(id)}"]`);
+        if (cluster) elements.push(cluster.querySelector(".event-action-node") || cluster);
+      }
+      for (const edge of batch.edges) {
+        for (const id of [edge.source, edge.target]) {
+          const node = viewport.querySelector(`[data-node-id="${cssEscape(id)}"]`)
+            || viewport.querySelector(`.argument-piece[data-argument-id="${cssEscape(id)}"]`)
+            || viewport.querySelector(`[data-accept-argument-id="${cssEscape(id)}"]`)?.closest(".argument-node")
+            || (id.endsWith(":action") ? viewport.querySelector(`.event-graph-cluster[data-event-id="${cssEscape(id.slice(0, -7))}"] .event-action-node`) : null);
+          if (node) elements.push(node);
+          const loose = viewport.querySelector(`.board-piece[data-argument-id="${cssEscape(id)}"]`);
+          if (loose) elements.push(loose);
+        }
+        const path = viewport.querySelector(`path[data-edge-id="${cssEscape(edge.target)}"]`)
+          || viewport.querySelector(`path[data-edge-id="${cssEscape(edge.id)}"]`);
+        if (path) elements.push(path);
+        // Puzzle SVG paths use slot IDs, which can differ from the connected
+        // piece/node ID when a player connects a piece from another event.
+        for (const slot of state.game.collaborativePuzzleProgress?.slots || []) {
+          const relation = edgeFromPuzzleSlot(slot);
+          if (relation?.source === edge.source && relation.target === edge.target && relation.label === edge.label) {
+            const slotPath = viewport.querySelector(`path[data-edge-id="${cssEscape(slot.slotId)}"]`);
+            if (slotPath) elements.push(slotPath);
+          }
+        }
+      }
+      return unionFocusRects(elements.map(element => element.getBoundingClientRect()));
+    };
+    const valid = () => generation === focusGeneration && pendingFocus === batch && viewport.isConnected;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!valid()) return;
+      if (!viewport.clientWidth || !viewport.clientHeight || !viewport.getClientRects().length
+        || sharedPuzzleInteractionActive() || activeSharedGraphPan || zoomInteracting) {
+        pendingFocus = null;
+        return;
+      }
+      const bounds = () => {
+        const rect = viewport.getBoundingClientRect();
+        return { left: rect.left + viewport.clientLeft, top: rect.top + viewport.clientTop,
+          width: viewport.clientWidth, height: viewport.clientHeight };
+      };
+      const adjustment = graphFocusAdjustment(measure(), bounds(), focusZoom(), focusMinZoom());
+      if (!adjustment) { pendingFocus = null; return; }
+      const pan = () => {
+        if (!valid()) return;
+        if (sharedPuzzleInteractionActive() || activeSharedGraphPan || zoomInteracting) {
+          pendingFocus = null;
+          return;
+        }
+        const next = graphFocusAdjustment(measure(), bounds(), focusZoom(), focusMinZoom());
+        if (next) { viewport.scrollLeft += next.dx; viewport.scrollTop += next.dy; }
+        pendingFocus = null;
+      };
+      if (adjustment.zoom < focusZoom()) {
+        setSharedGraphZoom(adjustment.zoom);
+        requestAnimationFrame(() => requestAnimationFrame(pan));
+      } else pan();
+    }));
+  }
 
   function canExecuteProposal(proposal) {
     return state.user?.role === "student"
@@ -53,6 +173,7 @@ export function createSharedGraph({
       method: "POST",
       body: {},
     });
+    suppressLocalGraphContent(game);
     state.game = game;
     renderGame();
     setStatus("Proposal executed.");
@@ -81,6 +202,7 @@ export function createSharedGraph({
         method: "POST",
         body: {},
       });
+      suppressLocalGraphContent(game);
       state.game = game;
       state.selectedNodeId = "";
       renderGame();
@@ -148,6 +270,7 @@ export function createSharedGraph({
         method: "POST",
         body: { puzzleProgress: progress, boardEdges },
       });
+      suppressLocalGraphContent(game);
       state.game = game;
       state.pendingCollaborativeMove = null;
       state.selectedNodeId = "";
@@ -809,6 +932,7 @@ export function createSharedGraph({
         method: "POST",
         body: { source: edge.source, target: edge.target, label: edge.label, origin },
       });
+      suppressLocalGraphContent(game);
       state.game = game;
       renderGame();
       setStatus("Move made — the turn passes to the next player.");
@@ -1025,6 +1149,7 @@ export function createSharedGraph({
       const dimmed = focusEventId && !inFocusedEvent && !isFocusedIssue;
       const markerKey = statusClass || "neutral";
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.dataset.edgeId = edge.id;
       path.setAttribute("class", `mp-edge-line ${status} ${statusClass} ${edge.discussionMissing ? "missing-ghost" : ""} ${inFocusedEvent || isFocusedIssue ? "discussion-focused" : ""} ${dimmed ? "discussion-dimmed" : ""}`);
       path.setAttribute("marker-end", `url(#mpArrow-${markerKey})`);
       path.setAttribute("d", pathData);
@@ -1085,6 +1210,12 @@ function bindSharedGraphCanvas() {
 }
 
 function bindSharedGraphControls() {
+    els.sharedGraphZoomSlider?.addEventListener("pointerdown", () => { zoomInteracting = true; });
+    document.addEventListener("pointerup", () => { zoomInteracting = false; });
+    document.addEventListener("pointercancel", () => { zoomInteracting = false; });
+    els.sharedGraphZoomSlider?.addEventListener("keydown", () => { zoomInteracting = true; });
+    els.sharedGraphZoomSlider?.addEventListener("keyup", () => { zoomInteracting = false; });
+    els.sharedGraphZoomSlider?.addEventListener("blur", () => { zoomInteracting = false; });
     els.graph?.addEventListener("pointerdown", startSharedGraphPan);
     els.sharedGraphZoomOutButton?.addEventListener("click", () => {
       setSharedGraphZoom(sharedGraphZoom() - SHARED_GRAPH_ZOOM_STEP);
@@ -1131,6 +1262,8 @@ function observeMultiplayerGraphLayout() {
 }
 
   return {
+    observeRemoteGraphContent,
+    focusRemoteGraphContent,
     canExecuteProposal,
     executeProposal,
     resetConstruction,

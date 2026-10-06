@@ -1,4 +1,5 @@
 export function createProposals({
+  preserveProposalViewports,
   api,
   createProposalGraphPreview,
   createSubmittedPuzzleGraph,
@@ -176,6 +177,7 @@ export function createProposals({
   }
 
   function renderProposals() {
+    if (preserveProposalViewports()) return;
     const usePuzzleProposal =
       canSubmitProposal() &&
       Boolean(state.game.puzzleData?.events?.length);

@@ -1,6 +1,9 @@
+import { unionFocusRects, graphFocusAdjustment } from "./geometry.js";
+
 export const SUBMISSION_BOARD_ZOOM_STEP = 0.1;
 
 export function createSubmissionGraph({
+  renderGame,
   appendSvgArrowMarker,
   appendSvgLabel,
   clampNumber,
@@ -25,15 +28,104 @@ export function createSubmissionGraph({
   let submissionBoardRenderCount = 0;
 
   let activeSubmissionBoardPan = null;
+  const previewStates = new Map();
+  const observedContent = new Map();
+  const lastPlayerViewport = new Map();
+  let deferredPreviewRender = false;
+  let zoomInteraction = false;
+
+  const previewObservers = new WeakMap();
+
+  function rememberProposalViewport(wrapper) {
+    const viewport = wrapper.querySelector(".mp-submission-board-viewport");
+    if (!wrapper.isConnected || !viewport.clientWidth || !viewport.clientHeight) return;
+    const saved = { left: viewport.scrollLeft, top: viewport.scrollTop,
+      zoom: submissionReviewZoom(wrapper.dataset.proposalId) };
+    previewStates.set(`${wrapper.dataset.previewGameId}|${wrapper.dataset.proposalId}`, saved);
+    lastPlayerViewport.set(`${wrapper.dataset.previewGameId}|${wrapper.dataset.ownerPlayerId}`, saved);
+  }
+
+  function preserveProposalViewports() {
+    const wrappers = document.querySelectorAll(".mp-submission-board-review[data-preview-game-id]");
+    wrappers.forEach(rememberProposalViewport);
+    if (activeSubmissionBoardPan || zoomInteraction) {
+      deferredPreviewRender = true;
+      return true;
+    }
+    // Retired hidden previews must not retain layout observers after replacement.
+    wrappers.forEach(wrapper => previewObservers.get(wrapper)?.disconnect());
+    return false;
+  }
+
+  function completePreviewInteraction() {
+    requestAnimationFrame(() => {
+      if (deferredPreviewRender && !activeSubmissionBoardPan && !zoomInteraction) {
+        deferredPreviewRender = false;
+        renderGame();
+      }
+    });
+  }
+
+  function focusProposalContent(wrapper, proposal, progress) {
+    const key = `${state.game.id}|${proposal.playerId}`;
+    const ids = new Set((progress?.placedEvents || []).map(item => item.eventId));
+    const slots = new Set((progress?.slots || []).map(item => `${item.slotId}|${item.pieceId}|${item.mode}`));
+    const previous = observedContent.get(key);
+    const events = [...ids].filter(id => !previous?.events.has(id));
+    const changedSlots = (progress?.slots || []).filter(item => !previous?.slots.has(`${item.slotId}|${item.pieceId}|${item.mode}`));
+    const viewport = wrapper.querySelector(".mp-submission-board-viewport");
+    // Hidden previews do not consume observation state or move scroll positions.
+    if (!wrapper.isConnected || !viewport.clientWidth || !viewport.clientHeight
+      || !viewport.getClientRects().length) return;
+    observedContent.set(key, { events: ids, slots });
+    if (proposal.playerId === state.user?.id || (!events.length && !changedSlots.length)
+      || activeSubmissionBoardPan || zoomInteraction) return;
+    const measure = () => {
+      const elements = events.map(id => wrapper.querySelector(`.event-graph-cluster[data-event-id="${cssEscape(id)}"] .event-action-node`));
+      for (const slot of changedSlots) {
+        elements.push(wrapper.querySelector(`[data-submission-slot-id="${cssEscape(slot.slotId)}"]`));
+        elements.push(wrapper.querySelector(`.board-piece[data-argument-id="${cssEscape(slot.pieceId)}"]`)
+          || wrapper.querySelector(`[data-submission-placed-piece-id="${cssEscape(slot.pieceId)}"]`));
+        elements.push(wrapper.querySelector(`.event-graph-cluster[data-event-id="${cssEscape(submittedEventIdForSlotId(slot.slotId))}"] .event-action-node`));
+        elements.push(wrapper.querySelector(`path[data-edge-id="${cssEscape(slot.slotId)}"]`));
+      }
+      return unionFocusRects(elements.filter(Boolean).map(element => element.getBoundingClientRect()));
+    };
+    const bounds = () => {
+      const rect = viewport.getBoundingClientRect();
+      return { left: rect.left + viewport.clientLeft, top: rect.top + viewport.clientTop,
+        width: viewport.clientWidth, height: viewport.clientHeight };
+    };
+    const adjustment = graphFocusAdjustment(measure(), bounds(), submissionReviewZoom(proposal.id), SUBMISSION_BOARD_ZOOM_MIN);
+    if (!adjustment) return;
+    const pan = () => {
+      if (!wrapper.isConnected || activeSubmissionBoardPan || zoomInteraction) return;
+      const next = graphFocusAdjustment(measure(), bounds(), submissionReviewZoom(proposal.id), SUBMISSION_BOARD_ZOOM_MIN);
+      if (next) { viewport.scrollLeft += next.dx; viewport.scrollTop += next.dy; }
+    };
+    if (adjustment.zoom < submissionReviewZoom(proposal.id)) {
+      // Automatic fit uses the calculated scale, rather than manual-control steps.
+      state.submissionReviewZooms[proposal.id] = adjustment.zoom;
+      applySubmissionReviewZoom(wrapper, proposal.id);
+      requestAnimationFrame(() => requestAnimationFrame(pan));
+    } else pan();
+  }
 
   function createSubmittedPuzzleGraph(proposal) {
     const puzzle = proposal.metadata?.puzzle;
     const proposalId = proposal.id || "submission";
+    const inherited = lastPlayerViewport.get(`${state.game.id}|${proposal.playerId}`);
+    const savedViewport = previewStates.get(`${state.game.id}|${proposalId}`) || inherited;
+    if (savedViewport && state.submissionReviewZooms[proposalId] === undefined) {
+      state.submissionReviewZooms[proposalId] = savedViewport.zoom;
+    }
     const renderId = `${proposalId}-${nextSubmissionBoardRenderCount()}`;
     const wrapper = document.createElement("div");
     wrapper.className = "mp-submission-board-review solution-like-board";
     wrapper.classList.add(roleIsTeacher() ? "mp-zoom-teacher" : "mp-zoom-student");
     wrapper.dataset.proposalId = proposalId;
+    wrapper.dataset.ownerPlayerId = proposal.playerId;
+    wrapper.dataset.previewGameId = state.game.id;
 
     const toolbar = document.createElement("div");
     toolbar.className = "mp-submission-board-toolbar";
@@ -53,6 +145,7 @@ export function createSubmissionGraph({
 
     const viewport = document.createElement("div");
     viewport.className = "mp-submission-board-viewport";
+    viewport.addEventListener("scroll", () => rememberProposalViewport(wrapper));
     viewport.addEventListener("pointerdown", (event) => startSubmissionBoardPan(event, viewport));
     viewport.addEventListener("click", suppressSubmissionBoardClick, true);
     // viewport.addEventListener("wheel", (event) => {
@@ -121,9 +214,56 @@ export function createSubmissionGraph({
     stage.append(graph);
     viewport.append(stage);
     wrapper.append(viewport);
-    requestAnimationFrame(() => {
-      applySubmissionReviewZoom(wrapper, proposalId);
+    let zoomPointerListeners = null;
+    const finishZoom = () => {
+      zoomPointerListeners?.abort();
+      zoomInteraction = false;
+      completePreviewInteraction();
+    };
+    wrapper.addEventListener("pointerdown", event => {
+      if (event.target.matches('input[type="range"]')) {
+        zoomInteraction = true;
+        zoomPointerListeners?.abort();
+        zoomPointerListeners = new AbortController();
+        document.addEventListener("pointerup", finishZoom, { once: true, signal: zoomPointerListeners.signal });
+        document.addEventListener("pointercancel", finishZoom, { once: true, signal: zoomPointerListeners.signal });
+      }
+    });
+    wrapper.addEventListener("keydown", event => {
+      if (event.target.matches('input[type="range"]')) zoomInteraction = true;
+    });
+    wrapper.addEventListener("keyup", finishZoom);
+    wrapper.addEventListener("focusout", finishZoom);
+    let initialized = false;
+    const finishLayout = () => {
+      if (initialized || !wrapper.isConnected || !viewport.clientWidth || !viewport.clientHeight) return;
+      initialized = true;
+      previewObservers.get(wrapper)?.disconnect();
+      syncSubmittedPuzzleBoardStage(wrapper);
       updateSubmittedPuzzleEdges(graph);
+      if (savedViewport && !activeSubmissionBoardPan && !zoomInteraction) {
+        viewport.scrollLeft = savedViewport.left;
+        viewport.scrollTop = savedViewport.top;
+      }
+      focusProposalContent(wrapper, proposal, progress);
+    };
+    const observer = new ResizeObserver(() => {
+      if (!initialized && wrapper.isConnected && viewport.clientWidth && viewport.clientHeight) {
+        applySubmissionReviewZoom(wrapper, proposalId);
+        requestAnimationFrame(finishLayout);
+      }
+    });
+    previewObservers.set(wrapper, observer);
+    observer.observe(viewport);
+    requestAnimationFrame(() => {
+      if (!wrapper.isConnected) return;
+      applySubmissionReviewZoom(wrapper, proposalId);
+      if (savedViewport && viewport.clientWidth && !activeSubmissionBoardPan && !zoomInteraction) {
+        viewport.scrollLeft = savedViewport.left;
+        viewport.scrollTop = savedViewport.top;
+      }
+      updateSubmittedPuzzleEdges(graph);
+      requestAnimationFrame(finishLayout);
     });
     return wrapper;
   }
@@ -365,6 +505,7 @@ export function createSubmissionGraph({
     pan.viewport.classList.remove("panning");
     document.body.classList.remove("board-panning");
     activeSubmissionBoardPan = null;
+    completePreviewInteraction();
   }
 
   function suppressSubmissionBoardClick(event) {
@@ -976,6 +1117,7 @@ function graphEdgesFromPuzzleSubmission(proposal) {
   function nextSubmissionBoardRenderCount() { return submissionBoardRenderCount += 1; }
 
   return {
+    preserveProposalViewports,
     createSubmittedPuzzleGraph,
     createSubmissionBoardZoomControls,
     submissionReviewZoom,

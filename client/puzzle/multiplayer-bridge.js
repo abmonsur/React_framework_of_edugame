@@ -161,6 +161,7 @@ window.applyPuzzleProgress = applyPuzzleProgress;
 
 export function createMultiplayerPuzzleBridge({
   collaborativeProgressChange,
+  renderGame,
   els,
   puzzleProgressSignature,
   restorePuzzleProgressForCurrentBoard,
@@ -181,6 +182,34 @@ export function createMultiplayerPuzzleBridge({
   function hasActivePuzzleInteraction(runtime) {
     return ["activeDrag", "activeEventDrag", "activeConnector", "activeImageDrag", "activeBoardPan"]
       .some((name) => Boolean(runtime.state[name]));
+  }
+
+  let deferredSharedRender = false;
+
+  function sharedPuzzleInteractionActive() {
+    const runtime = puzzleRuntimes.get(window.renderGame);
+    return Boolean(runtime && els.graph?.contains(runtime.els.puzzleBoard) && hasActivePuzzleInteraction(runtime));
+  }
+
+  function preserveInteractingSharedBoard() {
+    if (!usesCollaborativePuzzleBoard() || !sharedPuzzleInteractionActive()) return false;
+    deferredSharedRender = true;
+    const runtime = puzzleRuntimes.get(window.renderGame);
+    if (runtime.state.puzzleRenderOptions.interactionEnabled) {
+      protectedRefreshPuzzle = { gameId: state.game.id, runtime, collaborative: true };
+    }
+    return true;
+  }
+
+  function bindSharedInteractionCompletion() {
+    const complete = () => requestAnimationFrame(() => {
+      if (deferredSharedRender && !sharedPuzzleInteractionActive()) {
+        deferredSharedRender = false;
+        renderGame();
+      }
+    });
+    document.addEventListener("pointerup", complete);
+    document.addEventListener("pointercancel", complete);
   }
 
   function prepareExplicitPuzzleRefresh(previousGame, { progressChangedDuringFetch = false } = {}) {
@@ -317,7 +346,7 @@ export function createMultiplayerPuzzleBridge({
     }
 
   function syncImportedPuzzleBoard() {
-    if (preserveRefreshPuzzleBoard()) return;
+    if (preserveRefreshPuzzleBoard() || preserveInteractingSharedBoard()) return;
     const puzzleData = state.game?.puzzleData;
     if (!puzzleData?.events?.length) return;
     if (typeof window.renderGame !== "function") {
@@ -468,6 +497,9 @@ export function createMultiplayerPuzzleBridge({
   }
 
   return {
+    sharedPuzzleInteractionActive,
+    preserveInteractingSharedBoard,
+    bindSharedInteractionCompletion,
     prepareExplicitPuzzleRefresh,
     preserveRefreshSharedBoard,
     usesInitialProposalPuzzleBoard,

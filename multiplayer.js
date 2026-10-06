@@ -98,6 +98,7 @@ import {
     api,
     createProposalGraphPreview: (...args) => submissionGraph.createProposalGraphPreview(...args),
     createSubmittedPuzzleGraph: (...args) => submissionGraph.createSubmittedPuzzleGraph(...args),
+    preserveProposalViewports: () => submissionGraph.preserveProposalViewports(),
     els,
     escapeHtml,
     formData,
@@ -229,6 +230,7 @@ const multiplayerPuzzleProgress = createMultiplayerPuzzleProgress({
 });
 
 const multiplayerPuzzleBridge = createMultiplayerPuzzleBridge({
+  renderGame,
   collaborativeProgressChange: (...args) => sharedGraph.collaborativeProgressChange(...args),
   els,
   puzzleProgressSignature: (...args) => multiplayerPuzzleProgress.puzzleProgressSignature(...args),
@@ -242,6 +244,7 @@ const multiplayerPuzzleBridge = createMultiplayerPuzzleBridge({
 });
 
 const sharedGraph = createSharedGraph({
+  sharedPuzzleInteractionActive: () => multiplayerPuzzleBridge.sharedPuzzleInteractionActive(),
   api,
   appendSvgArrowMarker,
   canEditCollaborativePuzzleBoard: (...args) => multiplayerPuzzleBridge.canEditCollaborativePuzzleBoard(...args),
@@ -278,6 +281,7 @@ const sharedGraph = createSharedGraph({
 });
 
 const submissionGraph = createSubmissionGraph({
+  renderGame,
   appendSvgArrowMarker,
   appendSvgLabel: (...args) => sharedGraph.appendSvgLabel(...args),
   clampNumber,
@@ -351,6 +355,7 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
   }
 
   function renderGame({ explicitRefresh = false } = {}) {
+    sharedGraph.observeRemoteGraphContent();
     document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game));
     // The lower puzzle shell is private: teachers use it for setup preview,
     // students use it only during Initial Proposals.
@@ -427,7 +432,9 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
 
     renderAssignments();
     populateNodeAndEdgeControls();
-    if (!multiplayerPuzzleBridge.preserveRefreshSharedBoard()) renderGraph();
+    const preserveSharedBoard = multiplayerPuzzleBridge.preserveRefreshSharedBoard()
+      || multiplayerPuzzleBridge.preserveInteractingSharedBoard();
+    if (!preserveSharedBoard) renderGraph();
     syncImportedPuzzleBoard();
     renderNodeDetail();
     renderProposals();
@@ -436,8 +443,10 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     renderChat();
     renderWorkspacePanels();
     maybeOpenPhaseHelpForPhase();
+    sharedGraph.focusRemoteGraphContent({ skip: preserveSharedBoard });
   }
 
+  multiplayerPuzzleBridge.bindSharedInteractionCompletion();
   observeMultiplayerGraphLayout();
 
   boot();

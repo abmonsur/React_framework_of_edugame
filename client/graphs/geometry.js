@@ -221,3 +221,40 @@ export function clampNumber(value, min, max) {
 export function pointInDomRect(x, y, rect) {
   return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
+
+// Viewport focus math consumes rendered rectangles; it never measures DOM.
+export function unionFocusRects(rects) {
+  const valid = rects.filter(rect => rect && [rect.left, rect.top, rect.width, rect.height].every(Number.isFinite)
+    && rect.width >= 0 && rect.height >= 0 && (rect.width || rect.height));
+  if (!valid.length) return null;
+  const left = Math.min(...valid.map(rect => rect.left));
+  const top = Math.min(...valid.map(rect => rect.top));
+  const right = Math.max(...valid.map(rect => rect.left + rect.width));
+  const bottom = Math.max(...valid.map(rect => rect.top + rect.height));
+  if (![left, top, right, bottom, right - left, bottom - top].every(Number.isFinite)) return null;
+  return { left, top, right, bottom, width: right - left, height: bottom - top };
+}
+
+export function graphFocusAdjustment(region, viewport, zoom, minZoom, padding = 16, maxZoom = zoom) {
+  if (!region || !viewport || ![region.left, region.top, region.width, region.height,
+    viewport.left, viewport.top, viewport.width, viewport.height, zoom, minZoom, maxZoom, padding,
+    region.left + region.width, region.top + region.height].every(Number.isFinite)
+    || viewport.width <= 0 || viewport.height <= 0 || region.width < 0 || region.height < 0
+    || zoom <= 0 || minZoom <= 0 || maxZoom <= 0) return null;
+  const inset = Math.max(0, Math.min(padding, viewport.width / 4, viewport.height / 4));
+  const width = viewport.width - 2 * inset;
+  const height = viewport.height - 2 * inset;
+  const fit = Math.min(1, region.width ? width / region.width : 1, region.height ? height / region.height : 1);
+  const nextZoom = Math.min(zoom, maxZoom, Math.max(minZoom, zoom * fit));
+  const delta = (start, size, visibleStart, visibleSize) => {
+    if (size > visibleSize) return start + size / 2 - visibleStart - visibleSize / 2;
+    if (start < visibleStart) return start - visibleStart;
+    if (start + size > visibleStart + visibleSize) return start + size - visibleStart - visibleSize;
+    return 0;
+  };
+  return {
+    zoom: nextZoom,
+    dx: delta(region.left, region.width, viewport.left + inset, width),
+    dy: delta(region.top, region.height, viewport.top + inset, height),
+  };
+}
