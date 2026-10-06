@@ -1150,10 +1150,28 @@
   display: none;
 }
 
+/* Student: Arguments active / dragging / connected */
+body.mp-student .puzzle-argument-column .argument-piece:active,
+body.mp-student .puzzle-argument-column .argument-piece.moving,
+body.mp-student .puzzle-argument-column .argument-piece.connector-over,
+body.mp-student .puzzle-argument-column .argument-piece.connected-piece {
+  color: #174f86;
+  background: #eef5ff;
+  border-color: #2f73b8;
+}
+
 .argument-piece:hover,
 .argument-piece:focus-visible {
   color: #263241;
   background: #eef8f4;
+}
+
+/* Student: Arguments hover */
+body.mp-student .puzzle-argument-column .argument-piece:hover,
+body.mp-student .puzzle-argument-column .argument-piece:focus-visible {
+  color: #174f86;
+  background: #eef5ff;
+  border-color: #2f73b8;
 }
 
 .argument-piece:active,
