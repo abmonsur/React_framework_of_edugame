@@ -857,9 +857,10 @@ export function createSubmissionGraph({
           style: `stroke:${color};stroke-width:3px;fill:none;`,
         });
         if (contributor) {
-          const label = `${contributor.label} — ${edge.label || edge.role}`;
+          const label = `${contributor.label} — ${edge.label || edge.role}${edge.targetValue ? ` — ${edge.targetValue}` : ""}`;
           path.dataset.contributorId = contributor.playerId || contributor.id;
           if (edge.targetPieceId) path.dataset.targetPieceId = edge.targetPieceId;
+          if (edge.placementTarget) path.dataset.placementTarget = edge.placementTarget;
           if (edge.groupKey) path.dataset.relationshipGroup = edge.groupKey;
           path.dataset.laneIndex = laneIndex;
           path.dataset.laneCount = lanes.length;
@@ -964,13 +965,32 @@ export function createSubmissionGraph({
         : submissionPointOnCubic(start, curve.controlOne, curve.controlTwo, end, 0.5);
 
       svg.querySelectorAll(`[data-edge-id="${cssEscape(edgeId)}"]`).forEach(lane => {
-        const piece = lane.dataset.targetPieceId && target.querySelector(`[data-submission-placed-piece-id="${cssEscape(lane.dataset.targetPieceId)}"]`);
+        const piece = lane.dataset.placementTarget
+          ? [...target.querySelectorAll("[data-submission-placement-target]")].find(card => card.dataset.submissionPlacementTarget === lane.dataset.placementTarget)
+          : lane.dataset.targetPieceId && target.querySelector(`[data-submission-placed-piece-id="${cssEscape(lane.dataset.targetPieceId)}"]`);
+        // Attributed paths must never fall back to a different card/container
+        // while their own placement is awaiting layout.
+        if (lane.dataset.placementTarget && !piece) return;
         if (piece) {
           const rect = relativeSubmissionRect(piece, graphRect, zoom);
           const center = submissionRectCenter(rect);
-          const laneStart = submissionRectAnchor(sourceRect, center, 8);
-          const laneEnd = submissionRectAnchor(rect, sourceCenter, 8);
-          const laneCurve = submissionEdgeCurve(laneStart, laneEnd, role);
+          let laneStart = submissionRectAnchor(sourceRect, center, 8);
+          let laneEnd = submissionRectAnchor(rect, sourceCenter, 8);
+          let laneCurve = submissionEdgeCurve(laneStart, laneEnd, role);
+          if (lane.dataset.placementTarget && target.querySelectorAll("[data-submission-placement-target]").length > 1) {
+            // A top-facing arrow to a lower stacked card passes behind the
+            // upper card. Approach the exposed side at this card's own Y.
+            const side = sourceCenter.x < center.x ? -1 : 1;
+            laneEnd = { x: side < 0 ? rect.left - 8 : rect.left + rect.width + 8, y: center.y };
+            const corridor = side < 0
+              ? Math.min(sourceRect.left, rect.left) - 48
+              : Math.max(sourceRect.left + sourceRect.width, rect.left + rect.width) + 48;
+            laneStart = submissionRectAnchor(sourceRect, { x: corridor, y: sourceCenter.y }, 8);
+            laneCurve = {
+              controlOne: { x: corridor, y: laneStart.y },
+              controlTwo: { x: corridor, y: laneEnd.y },
+            };
+          }
           updateContributorPath(lane, { start: laneStart, end: laneEnd, ...laneCurve });
         } else updateContributorPath(lane, { start, end, controlOne: curve.controlOne, controlTwo: curve.controlTwo });
       });

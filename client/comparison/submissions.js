@@ -623,6 +623,8 @@ export function createComparisonSubmissions({
         label: slot.relation || slot.label || slot.role || "relates to",
         contributors: group?.contributors.slice(0, 4),
         targetPieceId: group?.pieceId,
+        placementTarget: group && JSON.stringify([group.slotId, group.pieceId]),
+        targetValue: group && (group.piece.value || group.pieceId),
         groupKey: group?.key,
       }));
 
@@ -679,6 +681,7 @@ export function createComparisonSubmissions({
     piece.className = `argument-piece argument-node mp-all-submissions-puzzle-piece ${consensusClass} ${group.piece.graphNode ? "" : "nongraph"}`;
     piece.dataset.argumentId = group.pieceId;
     piece.dataset.submissionPlacedPieceId = group.pieceId;
+    piece.dataset.submissionPlacementTarget = JSON.stringify([group.slotId, group.pieceId]);
     //piece.style.setProperty("--submission-color", allSubmissionGroupColor(group));
 
     const role = document.createElement("span");
