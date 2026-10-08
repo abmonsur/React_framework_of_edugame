@@ -56,9 +56,10 @@
       <section id="puzzleMode" class="mode-view active">
         <div class="story-reader">
           <div class="section-heading">
-            <h2 id="storyTitle">Story</h2>
+            <h2 id="storyTitle">Story Source</h2>
             <button id="newPuzzleButton" type="button" class="secondary">New Puzzle</button>
           </div>
+          <p class="initial-proposal-story-help">Read the story carefully, then build your interpretation using the events and arguments below.</p>
           <div id="storyText" class="story-text"></div>
         </div>
 
@@ -70,7 +71,7 @@
           <div id="storyboard" class="storyboard-strip hidden"></div>
         </section>
 
-        <div class="section-heading">
+        <div class="section-heading puzzle-proposal-heading">
           <h2 id="puzzleModeTitle">Complete the whole story graph</h2>
           <div class="puzzle-actions">
             <button id="mpSubmitPuzzleButton" type="button">Submit initial proposal</button>
@@ -125,6 +126,7 @@
                 <span class="puzzle-panel-toggle-icon" aria-hidden="true">&larr;</span>
               </button>
             </div>
+            <div class="puzzle-grid-instruction"><span class="instruction-icon" aria-hidden="true">＋</span><div><strong>Choose an event</strong><p>Click an event to add it below the existing events in your story graph. Scroll down to view and connect arguments to newly added events.</p></div></div>
             <div id="puzzleEventColumn" class="puzzle-column-list"></div>
           </aside>
 
@@ -153,6 +155,7 @@
                 <span class="puzzle-panel-toggle-icon" aria-hidden="true">&rarr;</span>
               </button>
             </div>
+            <div class="puzzle-grid-instruction"><span class="instruction-icon" aria-hidden="true">↗</span><div><strong>Connect the pieces</strong><p>Drag an argument into a slot, or select it and click a slot.</p></div></div>
             <div id="puzzleArgumentColumn" class="puzzle-column-list"></div>
           </aside>
         </div>

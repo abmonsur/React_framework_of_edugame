@@ -214,16 +214,19 @@ test("explicit Refresh preserves an active agent drag and the drag can finish no
   const from = await piece.boundingBox();
   await maya.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await maya.mouse.down();
+  await maya.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2 + 5, { steps: 3 });
   try {
-    await expect(maya.locator('body > .argument-piece.moving[data-argument-id="event-2:agent"]')).toBeVisible();
+    await expect(maya.locator(".story-argument-drag-chip")).toBeVisible();
+    await expect(piece).toBeVisible();
     // Keyboard activation lets the actual navbar button fire while the mouse
     // remains held in a real pointer drag; a mouse click would finish it first.
-    await maya.locator("#mpRefreshButton").focus();
+    await maya.locator("#mpRefreshButton").evaluate(button => button.focus({ preventScroll: true }));
     await maya.keyboard.press("Enter");
     await expect(maya.locator("#mpToastMessage")).toHaveText("Game refreshed.");
     await expect(maya.locator("#mpToast")).toBeVisible();
     expect(await board.evaluate(el => el.isConnected)).toBe(true);
-    await expect(maya.locator('body > .argument-piece.moving[data-argument-id="event-2:agent"]')).toBeVisible();
+    await expect(maya.locator(".story-argument-drag-chip")).toBeVisible();
+    await expect(piece).toBeVisible();
     const slot = maya.locator('#puzzleBoard [data-accept-argument-id="event-2:agent"]');
     const to = await slot.boundingBox();
     await maya.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });

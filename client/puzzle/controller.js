@@ -60,6 +60,7 @@ export function createPuzzleController({
     setPuzzleRenderTargets(options.puzzleTargets);
     state.puzzleRenderOptions = {
       solutionMode: Boolean(options.solutionMode),
+      eventGridMode: Boolean(options.eventGridMode && !options.solutionMode),
       interactionEnabled: options.interactionEnabled !== false && !options.solutionMode,
     };
     state.game = hydrateImageUrls(game);
@@ -74,10 +75,11 @@ export function createPuzzleController({
     els.checkPuzzleButton.hidden = !state.puzzleRenderOptions.interactionEnabled;
     els.puzzleModeTitle.textContent = state.puzzleRenderOptions.solutionMode
       ? "puzzle board"
-      : "Complete the whole story graph";
+      : state.puzzleRenderOptions.eventGridMode ? "Build Your Story Graph" : "Complete the whole story graph";
     els.puzzleBoardTitle.textContent = state.puzzleRenderOptions.solutionMode
       ? "Teacher Solution Board"
-      : "MOSAIC Board";
+      : state.puzzleRenderOptions.eventGridMode ? "Your Story Graph" : "MOSAIC Board";
+    els.storyboard.closest(".storyboard-panel").hidden = state.puzzleRenderOptions.eventGridMode;
     if (state.puzzleRenderOptions.solutionMode) {
       stopPuzzleTimer();
       state.elapsedSeconds = 0;

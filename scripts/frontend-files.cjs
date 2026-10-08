@@ -21,6 +21,7 @@ const frontendFiles = Object.freeze([
   "client/multiplayer/corrections-results.js",
   "client/multiplayer/discussion.js",
   "client/multiplayer/proposals.js",
+  "client/multiplayer/move-history.js",
   "client/comparison/controller.js",
   "client/comparison/graph-event.js",
   "client/comparison/model.js",

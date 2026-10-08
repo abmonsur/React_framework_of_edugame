@@ -57,11 +57,14 @@ export function createSubmissionGraph({
   function rememberProposalViewport(wrapper) {
     const viewport = wrapper.querySelector(".mp-submission-board-viewport");
     if (!wrapper.isConnected || !viewport.clientWidth || !viewport.clientHeight) return;
+    const zoomKey = wrapper.dataset.submissionZoomKey || wrapper.dataset.proposalId;
     const saved = { left: viewport.scrollLeft, top: viewport.scrollTop,
-      zoom: submissionReviewZoom(wrapper.dataset.proposalId),
-      userZoom: submissionControlZoom(wrapper.dataset.proposalId) };
-    previewStates.set(`${wrapper.dataset.previewGameId}|${wrapper.dataset.proposalId}`, saved);
-    lastPlayerViewport.set(`${wrapper.dataset.previewGameId}|${wrapper.dataset.ownerPlayerId}`, saved);
+      zoom: submissionReviewZoom(zoomKey),
+      userZoom: submissionControlZoom(zoomKey) };
+    previewStates.set(`${wrapper.dataset.previewGameId}|${zoomKey}`, saved);
+    if (!wrapper.classList.contains("mp-selected-proposal-review")) {
+      lastPlayerViewport.set(`${wrapper.dataset.previewGameId}|${wrapper.dataset.ownerPlayerId}`, saved);
+    }
   }
 
   function preserveProposalViewports() {
@@ -130,10 +133,10 @@ export function createSubmissionGraph({
     } else pan();
   }
 
-  function createSubmittedPuzzleGraph(proposal) {
+  function createSubmittedPuzzleGraph(proposal, { selectedReview = false } = {}) {
     const puzzle = proposal.metadata?.puzzle;
-    const proposalId = proposal.id || "submission";
-    const inherited = lastPlayerViewport.get(`${state.game.id}|${proposal.playerId}`);
+    const proposalId = selectedReview ? `selected-review:${proposal.id || "submission"}` : proposal.id || "submission";
+    const inherited = selectedReview ? null : lastPlayerViewport.get(`${state.game.id}|${proposal.playerId}`);
     const savedViewport = previewStates.get(`${state.game.id}|${proposalId}`) || inherited;
     if (savedViewport && state.submissionReviewZooms[proposalId] === undefined) {
       state.submissionReviewZooms[proposalId] = savedViewport.zoom;
@@ -142,8 +145,10 @@ export function createSubmissionGraph({
     const renderId = `${proposalId}-${nextSubmissionBoardRenderCount()}`;
     const wrapper = document.createElement("div");
     wrapper.className = "mp-submission-board-review solution-like-board";
+    if (selectedReview) wrapper.classList.add("mp-selected-proposal-review");
     wrapper.classList.add(roleIsTeacher() ? "mp-zoom-teacher" : "mp-zoom-student");
-    wrapper.dataset.proposalId = proposalId;
+    wrapper.dataset.proposalId = proposal.id || "submission";
+    wrapper.dataset.submissionZoomKey = proposalId;
     wrapper.dataset.ownerPlayerId = proposal.playerId;
     wrapper.dataset.previewGameId = state.game.id;
 
@@ -176,7 +181,8 @@ export function createSubmissionGraph({
 
     const graph = document.createElement("div");
     graph.className = "argument-graph story-argument-graph solution-argument-graph mp-submission-argument-graph";
-    graph.dataset.proposalId = proposalId;
+    graph.dataset.proposalId = proposal.id || "submission";
+    if (selectedReview) graph.dataset.selectedReview = "true";
     graph.style.setProperty("--submission-board-zoom", String(submissionReviewZoom(proposalId)));
 
     const edgeSpecs = [];
@@ -233,7 +239,7 @@ export function createSubmissionGraph({
         viewport.scrollLeft = savedViewport.left;
         viewport.scrollTop = savedViewport.top;
       }
-      focusProposalContent(wrapper, proposal, progress);
+      if (!selectedReview) focusProposalContent(wrapper, proposal, progress);
     };
     const observer = new ResizeObserver(() => {
       if (!initialized && wrapper.isConnected && viewport.clientWidth && viewport.clientHeight) {
@@ -372,7 +378,10 @@ export function createSubmissionGraph({
     const firstLayout = !wrapper.dataset.comparisonZoomInitialized;
     if (comparison.signature === null) {
       const graphRect = graph.getBoundingClientRect(), zoom = submissionReviewZoom(proposalId);
-      const rects = [...graph.querySelectorAll(".event-action-node, .argument-branch > .argument-node, .argument-edge-label")]
+      const selectedReview = wrapper.classList.contains("mp-selected-proposal-review");
+      const rects = [...(selectedReview
+        ? [graph.querySelector(".event-graph-cluster")].filter(Boolean)
+        : graph.querySelectorAll(".event-action-node, .argument-branch > .argument-node, .argument-edge-label"))]
         .map(element => relativeSubmissionRect(element, graphRect, zoom));
       if (!rects.length) return;
       const left = Math.min(...rects.map(rect => rect.left));
@@ -381,7 +390,7 @@ export function createSubmissionGraph({
       const bottom = Math.max(...rects.map(rect => rect.top + rect.height));
       comparison.fitScale = Math.max(ALL_SUBMISSION_SCALE_MIN, Math.min(1,
         (viewport.clientWidth - 64) / Math.max(1, right - left),
-        (viewport.clientHeight - 64) / Math.max(1, bottom - top)));
+        selectedReview ? 1 : (viewport.clientHeight - 64) / Math.max(1, bottom - top)));
       comparison.signature = signature;
       const actual = submissionReviewZoom(proposalId);
       graph.style.setProperty("--submission-board-zoom", String(actual));
@@ -389,7 +398,7 @@ export function createSubmissionGraph({
       syncSubmittedPuzzleBoardStage(wrapper);
       updateSubmittedPuzzleEdges(graph);
       viewport.scrollLeft = Math.max(0, (left + right) / 2 * actual - viewport.clientWidth / 2);
-      viewport.scrollTop = Math.max(0, (top + bottom) / 2 * actual - viewport.clientHeight / 2);
+      viewport.scrollTop = selectedReview ? 0 : Math.max(0, (top + bottom) / 2 * actual - viewport.clientHeight / 2);
       comparison.scroll = { left: viewport.scrollLeft, top: viewport.scrollTop };
     } else if (firstLayout && comparison.scroll) {
       viewport.scrollLeft = comparison.scroll.left;
@@ -429,16 +438,21 @@ export function createSubmissionGraph({
     const graph = wrapper.querySelector(".mp-submission-argument-graph");
     if (!viewport || !stage || !graph) return;
 
-    const proposalId = wrapper.dataset.proposalId || "submission";
+    const proposalId = wrapper.dataset.submissionZoomKey || wrapper.dataset.proposalId || "submission";
     const zoom = submissionReviewZoom(proposalId);
-    const minWidth = Math.max(SUBMISSION_BOARD_BASE_SIDE, viewport.clientWidth / zoom);
-    const minHeight = Math.max(SUBMISSION_BOARD_BASE_SIDE, viewport.clientHeight / zoom);
+    const selectedReview = wrapper.classList.contains("mp-selected-proposal-review");
+    const minWidth = selectedReview ? 956 : Math.max(SUBMISSION_BOARD_BASE_SIDE, viewport.clientWidth / zoom);
+    const minHeight = selectedReview ? 1 : Math.max(SUBMISSION_BOARD_BASE_SIDE, viewport.clientHeight / zoom);
 
     graph.style.width = `${minWidth}px`;
     graph.style.minWidth = `${minWidth}px`;
-    graph.style.height = `${minHeight}px`;
+    graph.style.height = selectedReview ? "auto" : `${minHeight}px`;
     graph.style.minHeight = `${minHeight}px`;
 
+    if (selectedReview) {
+      const svg = graph.querySelector(".argument-edges");
+      if (svg) { svg.style.width = "0px"; svg.style.height = "0px"; }
+    }
     const bounds = submittedPuzzleContentBounds(graph, minWidth, minHeight);
     graph.style.width = `${bounds.width}px`;
     graph.style.minWidth = `${bounds.width}px`;
@@ -606,12 +620,17 @@ export function createSubmissionGraph({
     const loosePieceById = new Map(progress.loosePieces.map((piece) => [piece.pieceId, piece]));
     const pieceInfoById = submittedPieceInfoById(puzzle, progress);
     const renderedEventIds = new Set();
+    const selectedReview = graph.closest(".mp-selected-proposal-review") || graph.dataset.selectedReview === "true";
+    const sequence = document.createElement("div");
+    sequence.className = "story-event-grid";
+    if (selectedReview) graph.append(sequence);
 
     const appendEvent = (eventId, position = {}, index = renderedEventIds.size) => {
       if (!eventId || renderedEventIds.has(eventId)) return;
       const event = eventsById.get(eventId) || submittedFallbackEvent(eventId, index);
       const cluster = createSubmittedPuzzleCluster(event, graph, edgeSpecs, {
         loosePieceIds: new Set(loosePieceById.keys()),
+        selectedReview,
         pieceInfoById,
         slotProgressById,
       });
@@ -619,13 +638,18 @@ export function createSubmissionGraph({
       cluster.classList.add("board-event-cluster");
       cluster.style.left = submittedPositionValue(position.left, fallback.left);
       cluster.style.top = submittedPositionValue(position.top, fallback.top);
-      graph.append(cluster);
+      if (selectedReview) {
+        cluster.style.removeProperty("left");
+        cluster.style.removeProperty("top");
+        sequence.append(cluster);
+      } else graph.append(cluster);
       renderedEventIds.add(eventId);
     };
 
     progress.placedEvents.forEach((event, index) => appendEvent(event.eventId, event, index));
     progress.slots.forEach((slot) => appendEvent(submittedEventIdForSlotId(slot.slotId)));
     progress.loosePieces.forEach((piece) => {
+      if (selectedReview && progress.slots.some(slot => slot.pieceId === piece.pieceId)) return;
       const node = createSubmittedLoosePiece(piece, pieceInfoById.get(piece.pieceId));
       if (node) pieceLayer.append(node);
     });
@@ -790,6 +814,9 @@ export function createSubmissionGraph({
 
     sortedSubmissionSlots(event.slots || []).forEach((slot, index) => {
       const slotState = submittedSlotState(slot, options);
+      // The review sequence presents each submitted connection at its semantic
+      // endpoint, including legacy loose-piece connections, without editing data.
+      if (options.selectedReview) slotState.connectedPieceId = "";
       const edgeId = submittedSlotEdgeId(event, slot, index);
       edgeSpecs.push({
         id: edgeId,

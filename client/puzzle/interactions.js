@@ -20,6 +20,68 @@ export function createPuzzleInteractions({
   updateAllArgumentGraphs,
 }) {
 const boardZooms = new WeakMap();
+let selectedGridPiece = null;
+let gridEscapeBound = false;
+function selectGridPiece(piece) {
+  if (selectedGridPiece) {
+    selectedGridPiece.classList.remove("grid-piece-selected");
+    selectedGridPiece.setAttribute("aria-pressed", "false");
+  }
+  selectedGridPiece = piece;
+  if (piece) {
+    gridFeedback("Select a target to connect this argument. Escape cancels.");
+    piece.classList.add("grid-piece-selected");
+    piece.setAttribute("aria-pressed", "true");
+  }
+  els.puzzleBoard.querySelectorAll(".dropzone").forEach(slot => {
+    slot.classList.toggle("grid-slot-eligible", Boolean(piece));
+  });
+}
+function gridFeedback(message) {
+  const status = els.puzzleBoard.querySelector(".story-grid-feedback");
+  if (status) status.textContent = message;
+}
+function connectSelectedGridPiece(slot) {
+  if (!puzzleIsInteractive()) return;
+  if (!selectedGridPiece?.isConnected) { gridFeedback("Select an argument first."); return; }
+  placePieceInSlot(selectedGridPiece, slot);
+  gridFeedback("Argument connected.");
+  selectGridPiece(null);
+  resetEmptyDropzones();
+  scheduleArgumentGraphUpdate();
+}
+function beginGridPieceGesture(event, piece) {
+  if (event.button !== 0 || !puzzleIsInteractive()) return;
+  event.preventDefault();
+  const id = event.pointerId;
+  const captureTarget = document.body;
+  captureTarget.setPointerCapture(id);
+  state.activeDrag = { piece, pending: true };
+  function clear(releaseCapture = true) {
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", end);
+    document.removeEventListener("pointercancel", cancel);
+    captureTarget.removeEventListener("lostpointercapture", cancel);
+    state.activeDrag = null;
+    if (releaseCapture && captureTarget.hasPointerCapture(id)) captureTarget.releasePointerCapture(id);
+  }
+  function cancel() { clear(); }
+  function end(e) {
+    if (e.pointerId !== id) return;
+    clear(); selectGridPiece(piece);
+  }
+  function move(e) {
+    if (e.pointerId !== id || Math.hypot(e.clientX-event.clientX,e.clientY-event.clientY) < 6) return;
+    clear(false); selectGridPiece(null);
+    startPieceMove(event, piece);
+    movePiece(e);
+  }
+  state.activeDrag.cancel = cancel;
+  captureTarget.addEventListener("lostpointercapture", cancel, { once: true });
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", end);
+  document.addEventListener("pointercancel", cancel);
+}
 function boardZoomModel() {
   let zoom = boardZooms.get(els.puzzleBoard);
   const key = state.puzzleZoomIdentity || state.game?.id || state.game?.title;
@@ -102,13 +164,22 @@ function puzzleBoardMinZoom() {
 function clampPuzzleBoardZoomToFit() {
   const zoom = boardZoomModel();
   if (!zoom.fitted) {
-    zoom.fitted = fitZoomToElements(zoom, els.puzzleBoardViewport, els.puzzleBoard,
-      ".event-action-node, .argument-branch > .argument-node, .argument-edge-label", state.boardZoom || 1);
-    if (!zoom.fitted && els.puzzleBoardViewport?.clientWidth && els.puzzleBoardViewport.clientHeight) {
-      // An initially empty editing canvas still has a stable fit baseline.
-      // Do not wait for the first placement and then refit during a drag.
-      zoom.fitScale = puzzleBoardMinZoom();
+    const grid = state.puzzleRenderOptions.eventGridMode && els.puzzleBoard.querySelector(".story-event-grid");
+    if (grid && grid.offsetWidth && grid.offsetHeight && els.puzzleBoardViewport?.clientWidth && els.puzzleBoardViewport.clientHeight) {
+      zoom.fitScale = Math.max(0.01, Math.min(1,
+        (els.puzzleBoardViewport.clientWidth - 48) / grid.offsetWidth,
+        (els.puzzleBoardViewport.clientHeight - 48) / (650 + 56)));
       zoom.fitted = true;
+      zoom.centered = true;
+    } else {
+      zoom.fitted = fitZoomToElements(zoom, els.puzzleBoardViewport, els.puzzleBoard,
+        ".event-action-node, .argument-branch > .argument-node, .argument-edge-label", state.boardZoom || 1);
+      if (!zoom.fitted && els.puzzleBoardViewport?.clientWidth && els.puzzleBoardViewport.clientHeight) {
+        // An initially empty editing canvas still has a stable fit baseline.
+        // Do not wait for the first placement and then refit during a drag.
+        zoom.fitScale = puzzleBoardMinZoom();
+        zoom.fitted = true;
+      }
     }
   }
   const next = actualZoom(zoom);
@@ -142,8 +213,9 @@ function syncPuzzleBoardStage() {
   const board = els.puzzleBoard, stage = els.puzzleBoardStage;
   const zoom = Number(state.boardZoom) || 1;
   // Gather dimensions before writing; retain the existing expandable canvas.
-  const boardWidth = Math.ceil(Math.max(BOARD_MIN_SIDE, els.puzzleBoardViewport.clientWidth / zoom, board.scrollWidth, board.offsetWidth));
-  const boardHeight = Math.ceil(Math.max(BOARD_MIN_SIDE, els.puzzleBoardViewport.clientHeight / zoom, board.scrollHeight, board.offsetHeight));
+  const grid = state.puzzleRenderOptions.eventGridMode && board.querySelector(".story-event-grid");
+  const boardWidth = grid ? grid.offsetWidth : Math.ceil(Math.max(BOARD_MIN_SIDE, els.puzzleBoardViewport.clientWidth / zoom, board.scrollWidth, board.offsetWidth));
+  const boardHeight = grid ? grid.offsetHeight : Math.ceil(Math.max(BOARD_MIN_SIDE, els.puzzleBoardViewport.clientHeight / zoom, board.scrollHeight, board.offsetHeight));
   state.boardSide = Math.max(boardWidth, boardHeight);
   const styles = {
     "--argument-bank-height": "0px", "--board-width": `${boardWidth}px`,
@@ -262,6 +334,7 @@ function cleanupBoardPan(pointerId) {
 }
 
 function isBoardPanStartTarget(target) {
+  if (state.puzzleRenderOptions.eventGridMode && target.closest(".grid-event-cluster")) return false;
   if (!(target instanceof Element)) return false;
   if (!els.puzzleBoardViewport?.contains(target)) return false;
   if (target.closest([
@@ -286,6 +359,16 @@ function isBoardPanStartTarget(target) {
 }
 
 function enablePuzzlePieceMovement() {
+  if (selectedGridPiece && !selectedGridPiece.isConnected) selectGridPiece(null);
+  if (!gridEscapeBound) {
+    gridEscapeBound = true;
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !state.puzzleRenderOptions.eventGridMode) return;
+      if (state.activeDrag?.pending) state.activeDrag.cancel();
+      else if (state.activeDrag) cancelPieceMove();
+      selectGridPiece(null);
+    });
+  }
   const scope = els.puzzleLayout || document;
   scope.querySelectorAll(".argument-piece").forEach(enableArgumentPiece);
   scope.querySelectorAll(".puzzle-event-card").forEach(enablePuzzleEventCard);
@@ -294,14 +377,41 @@ function enablePuzzlePieceMovement() {
 }
 
 function enableArgumentPiece(piece) {
-  piece.addEventListener("pointerdown", (event) => startPieceMove(event, piece));
+  piece.addEventListener("pointerdown", event => {
+    if (state.puzzleRenderOptions.eventGridMode) beginGridPieceGesture(event, piece);
+    else startPieceMove(event, piece);
+  });
+  piece.addEventListener("click", event => {
+    if (state.puzzleRenderOptions.eventGridMode && event.detail === 0 && puzzleIsInteractive()) selectGridPiece(piece);
+  });
+  piece.addEventListener("keydown", event => {
+    if (!state.puzzleRenderOptions.eventGridMode || !puzzleIsInteractive()) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault(); selectGridPiece(piece);
+    }
+  });
 }
 
 function enablePuzzleEventCard(card) {
-  card.addEventListener("pointerdown", (event) => startEventMove(event, card));
+  if (state.puzzleRenderOptions.eventGridMode) {
+    card.addEventListener("click", () => placeEventInNextGridSlot(card));
+    card.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      placeEventInNextGridSlot(card);
+    });
+  } else {
+    card.addEventListener("pointerdown", (event) => startEventMove(event, card));
+  }
 }
 
 function enableStoryEventClusterInteractions(cluster) {
+  if (state.puzzleRenderOptions.eventGridMode) {
+    cluster.addEventListener("pointerdown", event => {
+      // Fixed graph content is not a pan surface; avoid native focus scrolling.
+      event.preventDefault();
+    });
+  }
   const graph = cluster.closest(".story-argument-graph");
   const event = eventById(cluster.dataset.eventId);
   const argumentIds = new Set(
@@ -326,16 +436,23 @@ function enableStoryEventClusterInteractions(cluster) {
   cluster.querySelectorAll(".argument-target-node[data-argument-id]").forEach((target) => {
     target.addEventListener("pointerdown", (event) => {
       if (event.target.closest(".argument-piece")) return;
+      if (state.puzzleRenderOptions.eventGridMode) { event.preventDefault(); return; }
       startConnectorDrag(event, target.dataset.argumentId);
     });
   });
 
   cluster.querySelectorAll(".dropzone").forEach((slot) => {
+    if (state.puzzleRenderOptions.eventGridMode) {
+      slot.addEventListener("click", event => {
+        if (!event.target.closest(".argument-piece")) connectSelectedGridPiece(slot);
+      });
+    }
     slot.addEventListener("keydown", (event) => {
       if (event.target !== slot) return;
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      moveFocusedPieceToSlot(slot);
+      if (state.puzzleRenderOptions.eventGridMode) connectSelectedGridPiece(slot);
+      else moveFocusedPieceToSlot(slot);
     });
   });
 }
@@ -398,7 +515,7 @@ function setImageBoxPosition(node, x, y) {
 }
 
 function syncClusterArgumentTargets(cluster) {
-  if (!cluster) return;
+  if (!cluster || cluster.classList.contains("grid-event-cluster")) return;
 
   const action = cluster.querySelector(".movable-image-node");
   const x = Number(action?.dataset.moveX) || 0;
@@ -553,6 +670,16 @@ function allPuzzlePieces() {
   ];
 }
 
+function placeEventInNextGridSlot(card) {
+  if (!puzzleIsInteractive() || !card.isConnected) return;
+  const event = eventById(card.dataset.eventId);
+  const graph = storyBoardGraph();
+  if (!event || !graph) return;
+  createPlacedEventCluster(event, graph);
+  notifyPuzzleProgressChanged();
+  schedulePuzzleBoardLayout();
+}
+
 function startEventMove(event, card) {
   if (event.button !== undefined && event.button !== 0) return;
   if (!puzzleIsInteractive()) return;
@@ -662,15 +789,24 @@ function createPlacedEventCluster(event, graph) {
 
   const cluster = createStoryEventCluster(event, graph);
   cluster.classList.add("board-event-cluster");
-  setEventClusterBoardPosition(cluster, "8px", "8px");
-  const pieceLayer = graph.querySelector(".argument-piece-layer");
-  graph.insertBefore(cluster, pieceLayer || null);
+  if (state.puzzleRenderOptions.eventGridMode) {
+    cluster.classList.add("grid-event-cluster");
+    const grid = graph.querySelector(".story-event-grid");
+    const cell = [...grid.querySelectorAll(".story-event-cell")].find(cell => !cell.firstElementChild);
+    (cell || grid).append(cluster);
+    if (selectedGridPiece) selectGridPiece(selectedGridPiece);
+  } else {
+    setEventClusterBoardPosition(cluster, "8px", "8px");
+    const pieceLayer = graph.querySelector(".argument-piece-layer");
+    graph.insertBefore(cluster, pieceLayer || null);
+  }
   enableStoryEventClusterInteractions(cluster);
   removeEventColumnCard(event.id);
   return cluster;
 }
 
 function setEventClusterBoardPosition(cluster, left, top) {
+  if (cluster.classList.contains("grid-event-cluster")) return;
   cluster.style.left = left;
   cluster.style.top = top;
 }
@@ -712,6 +848,25 @@ function startPieceMove(event, piece) {
   const originLeft = piece.style.left;
   const originTop = piece.style.top;
   const rect = piece.getBoundingClientRect();
+  if (state.puzzleRenderOptions.eventGridMode) {
+    // Keep the real card, connections and source layout untouched until commit.
+    const preview = document.createElement("div");
+    preview.className = "story-argument-drag-chip";
+    preview.textContent = piece.querySelector("strong")?.textContent || piece.dataset.label || piece.textContent;
+    preview.setAttribute("aria-hidden", "true");
+    document.body.append(preview);
+    piece.classList.add("moving");
+    state.activeDrag = { piece, preview, originParent, originNextSibling, originLeft, originTop,
+      offsetX: -12, offsetY: -12, pointerId: event.pointerId, currentSlot: null, captureTarget: document.body };
+    // The source board can be reattached by polling; capture on its stable host.
+    document.body.setPointerCapture(event.pointerId);
+    document.body.addEventListener("lostpointercapture", cancelPieceMove);
+    document.addEventListener("pointermove", movePiece);
+    document.addEventListener("pointerup", finishPieceMove, { once: true });
+    document.addEventListener("pointercancel", cancelPieceMove, { once: true });
+    movePiece(event);
+    return;
+  }
   const placeholder = originSlot ? document.createElement("div") : null;
 
   if (placeholder) {
@@ -732,7 +887,13 @@ function startPieceMove(event, piece) {
   piece.style.position = "fixed";
   piece.style.left = `${rect.left}px`;
   piece.style.top = `${rect.top}px`;
-  piece.style.width = `${rect.width}px`;
+  const previewScale = state.puzzleRenderOptions.eventGridMode && originSlot ? argumentGraphScale(els.puzzleBoard) : 1;
+  piece.style.width = `${rect.width / previewScale}px`;
+  if (state.puzzleRenderOptions.eventGridMode) {
+    piece.style.height = `${rect.height / previewScale}px`;
+    piece.style.transformOrigin = "top left";
+    piece.style.transform = `scale(${previewScale})`;
+  }
   piece.style.zIndex = "50";
   piece.style.pointerEvents = "none";
   document.body.append(piece);
@@ -746,9 +907,14 @@ function startPieceMove(event, piece) {
     originTop,
     offsetX: event.clientX - rect.left,
     offsetY: event.clientY - rect.top,
+    pointerId: event.pointerId,
     currentSlot: null,
   };
 
+  if (state.puzzleRenderOptions.eventGridMode) {
+    piece.setPointerCapture(event.pointerId);
+    piece.addEventListener("lostpointercapture", cancelPieceMove);
+  }
   document.addEventListener("pointermove", movePiece);
   document.addEventListener("pointerup", finishPieceMove, { once: true });
   document.addEventListener("pointercancel", cancelPieceMove, { once: true });
@@ -756,10 +922,11 @@ function startPieceMove(event, piece) {
 
 function movePiece(event) {
   const drag = state.activeDrag;
-  if (!drag) return;
+  if (!drag || drag.pending || event.pointerId !== drag.pointerId) return;
 
-  drag.piece.style.left = `${event.clientX - drag.offsetX}px`;
-  drag.piece.style.top = `${event.clientY - drag.offsetY}px`;
+  const preview = drag.preview || drag.piece;
+  preview.style.left = `${event.clientX - drag.offsetX}px`;
+  preview.style.top = `${event.clientY - drag.offsetY}px`;
   setCurrentDropTarget(dropzoneFromPoint(event.clientX, event.clientY));
   scheduleArgumentGraphUpdate();
 }
@@ -775,10 +942,11 @@ function finishPieceMove(event) {
   const graph = storyBoardGraphFromPoint(event.clientX, event.clientY);
   if (slot) {
     placePieceInSlot(drag.piece, slot);
-  } else if (graph) {
+  } else if (graph && !state.puzzleRenderOptions.eventGridMode) {
     placePieceOnBoard(drag.piece, graph, event.clientX - drag.offsetX, event.clientY - drag.offsetY);
   } else {
     restorePieceToOrigin(drag);
+    if (state.puzzleRenderOptions.eventGridMode) gridFeedback("Argument returned to its previous position.");
   }
 
   cleanupActivePieceMove();
@@ -802,8 +970,15 @@ function placePieceInSlot(piece, slot) {
   clearSlotScore(slot);
   const existing = slot.querySelector(".argument-piece");
   if (existing && existing !== piece) {
-    const slotRect = slot.getBoundingClientRect();
-    placePieceOnBoard(existing, slot.closest(".argument-graph"), slotRect.left, slotRect.top);
+    if (state.puzzleRenderOptions.eventGridMode) {
+      clearPieceConnections(existing);
+      clearPieceBoardPosition(existing);
+      existing.classList.remove("board-piece");
+      els.puzzleArgumentColumn.append(existing);
+    } else {
+      const slotRect = slot.getBoundingClientRect();
+      placePieceOnBoard(existing, slot.closest(".argument-graph"), slotRect.left, slotRect.top);
+    }
   }
   slot.textContent = "";
   slot.append(piece);
@@ -820,6 +995,7 @@ function clearPieceBoardPosition(piece) {
   piece.style.top = "";
   piece.style.position = "";
   piece.style.width = "";
+  if (state.puzzleRenderOptions.eventGridMode) { piece.style.height = ""; piece.style.transform = ""; piece.style.transformOrigin = ""; }
   piece.style.zIndex = "";
   piece.style.pointerEvents = "";
 }
@@ -850,6 +1026,7 @@ function placePieceOnBoard(piece, graph, viewportLeft, viewportTop) {
 }
 
 function restorePieceToOrigin(drag) {
+  if (drag.preview) return;
   if (drag.originNextSibling?.parentElement === drag.originParent) {
     drag.originParent.insertBefore(drag.piece, drag.originNextSibling);
   } else {
@@ -867,9 +1044,15 @@ function cleanupActivePieceMove() {
   const drag = state.activeDrag;
   if (!drag) return;
 
+  const captureTarget = drag.captureTarget || drag.piece;
+  captureTarget.removeEventListener("lostpointercapture", cancelPieceMove);
+  if (captureTarget.hasPointerCapture(drag.pointerId)) captureTarget.releasePointerCapture(drag.pointerId);
+  drag.preview?.remove();
   drag.placeholder?.remove();
   drag.piece.classList.remove("moving");
-  if (!drag.piece.classList.contains("board-piece")) {
+  if (drag.preview) {
+    // Source card styles were never changed by this gesture.
+  } else if (!drag.piece.classList.contains("board-piece")) {
     drag.piece.removeAttribute("style");
   } else {
     drag.piece.style.zIndex = "";
@@ -892,8 +1075,8 @@ function setCurrentDropTarget(slot) {
 
 function dropzoneFromPoint(x, y) {
   return document.elementsFromPoint(x, y)
-    .map((element) => element.closest(".dropzone"))
-    .find(Boolean) || null;
+    .map((element) => element.closest(".dropzone") || (state.puzzleRenderOptions.eventGridMode ? element.closest(".argument-target-node")?.querySelector(".dropzone") : null))
+    .find(slot => slot && (!state.puzzleRenderOptions.eventGridMode || els.puzzleBoard.contains(slot) && slot.closest(".grid-event-cluster"))) || null;
 }
 
 function storyBoardGraph() {
@@ -932,7 +1115,7 @@ function moveFocusedPieceToSlot(slot) {
 
 function resetEmptyDropzones() {
   document.querySelectorAll(".dropzone").forEach((slot) => {
-    if (!slot.querySelector(".argument-piece") && !slot.dataset.connectedPieceId) slot.textContent = "";
+    if (!slot.querySelector(".argument-piece") && !slot.dataset.connectedPieceId) slot.textContent = slot.closest(".grid-event-cluster") ? "Drop here" : "";
     slot.classList.remove("piece-over", "needs-selection");
   });
 }

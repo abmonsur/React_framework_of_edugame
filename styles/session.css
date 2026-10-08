@@ -44,8 +44,9 @@
   background: #eef8f4;
 }
 
-.mp-game-list,
-.mp-chip-list {
+.mp-game-list
+/* .mp-chip-list  */
+{
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -1155,9 +1156,9 @@ body.mp-student #mpJoinCode {
   margin-bottom: 12px;
 }
 
-.mp-node-assignments .mp-chip-list {
+/* .mp-node-assignments .mp-chip-list {
   padding: 4px 2px 2px;
-}
+} */
 
 /* Responsive: Player assignments and responsive roster. */
 

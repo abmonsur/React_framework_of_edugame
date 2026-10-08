@@ -12,6 +12,33 @@
   flex-wrap: wrap;
 }
 
+/* Keep the final two construction actions together when the toolbar wraps. */
+.mp-shared-graph-actions > .mp-collaborative-primary-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mp-collaborative-primary-actions:not(:has(button:not([hidden]))) {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .mp-shared-graph-actions {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .mp-shared-graph-zoom-controls {
+    flex-wrap: wrap;
+  }
+
+  .mp-shared-graph-zoom-controls input[type="range"] {
+    min-width: 0;
+  }
+}
+
 .mp-reset-construction-button {
   border-color: rgba(181, 71, 8, 0.45);
   color: #9a3412;
@@ -505,4 +532,77 @@
 .mp-submission-board-viewport {
   margin: 0;
   border-radius: 0;
+}
+
+/* Teacher Selected Proposal only: a read-only vertical story sequence. */
+.mp-selected-proposal-review .mp-submission-board-viewport { overflow-anchor: none; }
+.mp-selected-proposal-review .story-event-grid {
+  width: 956px; grid-template-columns: 900px; gap: 48px; padding: 28px;
+}
+.mp-selected-proposal-review .mp-submission-argument-graph .event-graph-cluster {
+  position: relative; width: 900px; height: 650px; min-height: 650px;
+  grid-template-columns: repeat(3, 260px);
+  grid-template-rows: 140px 260px 140px;
+  gap: 40px; padding: 15px 20px; align-content: start;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.mp-selected-proposal-review .event-graph-cluster .argument-branch { min-width: 0; }
+.mp-selected-proposal-review .event-graph-cluster .argument-node {
+  width: 260px; height: 140px; min-height: 0; box-sizing: border-box;
+  overflow: auto; overflow-wrap: anywhere; white-space: normal;
+}
+.mp-selected-proposal-review .event-graph-cluster .event-action-node { height: 260px; }
+.mp-selected-proposal-review .event-action-art { height: 130px; flex-shrink: 0; }
+.mp-selected-proposal-review .event-action-art img { height: 100%; object-fit: contain; }
+
+.mp-selected-proposal-review .argument-piece-layer {
+  position: relative; display: grid; grid-template-columns: repeat(3, 260px);
+  gap: 24px; padding: 28px; width: 956px; height: auto;
+}
+.mp-selected-proposal-review .mp-submission-loose-piece {
+  position: relative; left: auto !important; top: auto !important; width: 260px;
+}
+
+/* Student submitted review: keep the beginning of long arguments reachable. */
+.mp-student-submitted-proposal .argument-branch > .solution-argument-node {
+  align-content: start;
+}
+
+/* Definite image tracks prevent intrinsic portrait height from overflowing the art window.
+   Scope to Initial Proposal, collaborative building and individual submitted reviews, not All Submissions. */
+.initial-proposal-grid .event-action-art,
+#mpSharedPuzzleLayout.mp-shared-puzzle-live .event-action-art,
+.mp-selected-proposal-review .event-action-art {
+  height: 130px;
+  min-height: 130px;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+#mpSharedPuzzleLayout.mp-shared-puzzle-live .event-action-art img,
+.mp-selected-proposal-review .event-action-art img {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  object-position: center;
+}
+
+/* Keep the reserved art track, but let the illustration itself retain its
+   natural aspect ratio without a gray letterbox. All Submissions is unchanged. */
+.initial-proposal-grid .event-action-art:has(img),
+.mp-selected-proposal-review .event-action-art:has(img) {
+  background: transparent;
+  border-color: transparent;
+}
+.initial-proposal-grid .event-action-art img,
+#mpSharedPuzzleLayout.mp-shared-puzzle-live .event-action-art img,
+.mp-selected-proposal-review .event-action-art img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  justify-self: center;
+  align-self: center;
 }

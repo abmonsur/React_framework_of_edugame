@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const constructionHistory = require("./backend/domain/construction-history");
 const { createGraphScoring } = require("./backend/domain/scoring");
 const { scoreGraph } = createGraphScoring({ deepClone });
 
@@ -297,6 +298,7 @@ function createGame(store, teacherId, input = {}) {
 function requireGame(store, gameId) {
   const game = store.games.find((candidate) => candidate.id === gameId);
   if (!game) fail(404, "Game not found.");
+  constructionHistory.ensureHistory(game);
   if (!game.participation) game.participation = {};
   if (!game.puzzleProgress || typeof game.puzzleProgress !== "object") game.puzzleProgress = {};
   if (!("collaborativePuzzleProgress" in game)) game.collaborativePuzzleProgress = null;
@@ -630,6 +632,7 @@ function importGameData(store, gameId, teacherId, input = {}) {
   game.puzzleProgress = {};
   game.collaborativePuzzleProgress = null;
   game.collaborativeConstructionHistory = [];
+  constructionHistory.resetHistory(game);
   game.puzzleData = {
     title,
     story,
@@ -793,6 +796,9 @@ function getGameView(store, gameId, userId) {
     joinCode: game.joinCode,
     teacherId: game.teacherId,
     phase: game.phase,
+    constructionRevision: game.constructionRevision,
+    collaborativeRecentMoves: privateStudentView ? [] : game.collaborativeRecentMoves,
+    collaborativeLastUndo: privateStudentView ? null : game.constructionLastUndo,
     currentTurnUserId: currentTurnUserId(game),
     turn: game.turn,
     players: playerSummaries(store, game),
@@ -1032,6 +1038,7 @@ function saveCollaborativePuzzleProgress(store, gameId, userId, input = {}) {
   if (!game.puzzleData?.events?.length) fail(409, "This game does not have an imported puzzle.");
 
   game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, input);
+  game.constructionRevision += 1;
   return deepClone(game.collaborativePuzzleProgress);
 }
 
@@ -1269,6 +1276,7 @@ function executeProposal(store, gameId, userId, proposalId) {
   proposal.executedAt = nowIso();
   ensureParticipation(game, userId).proposalsExecuted += 1;
   advanceTurn(game);
+  constructionHistory.recordTurn(game, user, game.collaborativeConstructionHistory.at(-1), {}, "proposal");
   return getGameView(store, gameId, userId);
 }
 
@@ -1338,6 +1346,7 @@ function executeNodeMove(store, gameId, userId, input = {}) {
 
   ensureParticipation(game, userId).proposalsExecuted += 1;
   advanceTurn(game);
+  constructionHistory.recordTurn(game, user, game.collaborativeConstructionHistory.at(-1), {}, "connection");
   return getGameView(store, gameId, userId);
 }
 
@@ -1345,6 +1354,8 @@ function submitConstructionTurn(store, gameId, userId, input = {}) {
   const game = requireGame(store, gameId);
   const user = ensureGameAccess(store, game, userId);
   if (user.role !== "student") fail(403, "Only students submit construction turns.");
+  const identity = constructionHistory.submissionIdentity(game, userId, input, fail);
+  if (identity.duplicate) return getGameView(store, gameId, userId);
   if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Turn submission is only open during Collaborative Construction.");
   if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
 
@@ -1373,6 +1384,7 @@ function submitConstructionTurn(store, gameId, userId, input = {}) {
   }
   ensureParticipation(game, userId).proposalsExecuted += 1;
   advanceTurn(game);
+  constructionHistory.recordTurn(game, user, game.collaborativeConstructionHistory.at(-1), identity, "construction");
   return getGameView(store, gameId, userId);
 }
 
@@ -1385,6 +1397,7 @@ function resetCollaborativeConstruction(store, gameId, teacherId) {
   game.sharedEdges = deepClone(game.startingEdges);
   game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, null);
   game.collaborativeConstructionHistory = [];
+  constructionHistory.resetHistory(game);
   game.proposals.forEach((proposal) => {
     if (proposal.status === "executed") proposal.status = "submitted";
     delete proposal.executedAt;
@@ -1415,6 +1428,7 @@ function undoCollaborativeConstruction(store, gameId, userId) {
   game.proposals = deepClone(previous.proposals);
   game.participation = deepClone(previous.participation);
   game.turn = deepClone(previous.turn);
+  constructionHistory.recordUndo(game, requireUser(store, userId), previous);
   return getGameView(store, gameId, userId);
 }
 
@@ -1633,6 +1647,7 @@ function setGamePhase(store, gameId, teacherId, phase) {
     if (!game.players.length) fail(409, "Add at least one student before collaborative construction.");
     game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, null);
     game.collaborativeConstructionHistory = [];
+    constructionHistory.resetHistory(game);
     initRoundRobin(game, phase);
   }
 

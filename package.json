@@ -4,6 +4,7 @@
   "private": true,
   "description": "Vanilla JS educational graph puzzle with a local multiplayer prototype.",
   "scripts": {
+    "prestart": "npm run build",
     "start": "node server.js",
     "dev": "npm run build && npm start",
     "build": "node scripts/build.cjs",

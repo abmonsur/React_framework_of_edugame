@@ -43,6 +43,7 @@ export function createSharedGraph({
   const SHARED_GRAPH_ZOOM_MAX = 2.4;
   const SHARED_GRAPH_ZOOM_STEP = 0.1;
 
+  let constructionRequest = null;
   let activeSharedGraphPan = null;
   let focusBaseline = null;
   let pendingFocus = null;
@@ -90,7 +91,12 @@ export function createSharedGraph({
   }
 
   function focusRemoteGraphContent({ skip = false } = {}) {
-    if (skip) { pendingFocus = null; return; }
+    // Fixed collaborative event grids retain the viewer's position on remote
+    // additions; navigation belongs to the viewer, not the polling response.
+    if (skip || (usesCollaborativePuzzleBoard() && els.sharedPuzzleBoard?.classList.contains("initial-proposal-grid"))) {
+      pendingFocus = null;
+      return;
+    }
     const batch = pendingFocus;
     if (!batch) return;
     const generation = focusGeneration;
@@ -267,11 +273,20 @@ export function createSharedGraph({
   async function submitCollaborativeTurn(progress, boardEdges = []) {
     if (state.collaborativeMovePending) return;
     state.collaborativeMovePending = true;
+    const body = { puzzleProgress: progress, boardEdges, constructionRevision: state.game.constructionRevision ?? 0 };
+    const signature = JSON.stringify([state.game.id, state.user?.id, body]);
+    if (constructionRequest?.signature !== signature) {
+      // getRandomValues also works on classroom HTTP origins where randomUUID is unavailable.
+      const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+      constructionRequest = { signature, requestId };
+    }
+    body.requestId = constructionRequest.requestId;
     try {
       const { game } = await api(`/api/games/${state.game.id}/construction/submit`, {
         method: "POST",
-        body: { puzzleProgress: progress, boardEdges },
+        body,
       });
+      constructionRequest = null;
       suppressLocalGraphContent(game);
       state.game = game;
       state.pendingCollaborativeMove = null;

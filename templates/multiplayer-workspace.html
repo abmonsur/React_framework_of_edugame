@@ -168,7 +168,7 @@
                 class="mp-workspace-tab active"
                 data-workspace-tab="source"
                 aria-selected="true">
-                Source &amp; Assignments
+                Reading
               </button>
 
               <!-- PLAYERS -->
@@ -244,9 +244,6 @@
           data-workspace-panel="assignments"
         >
           <section class="mp-panel mp-player-panel mp-setup-assignments">
-            <h3 id="mpAssignmentsWorkspaceTitle" class="mp-setup-section-title">
-              Source &amp; Assignments
-            </h3>
             <div class="mp-assignment-layout">
               <!-- LEFT: STUDENTS -->
               <aside
@@ -276,27 +273,12 @@
                 <!-- SOURCE TEXT -->
                 <section class="mp-source-text-panel">
                   <div class="mp-assignment-panel-heading">
-                    <h4>Source Text</h4>
+                    <h4>Story Source</h4>
                   </div>
                   <div
                     id="mpAssignedTexts"
                     class="mp-source-text-content">
                   </div>
-                </section>
-                <!-- NODE ASSIGNMENTS -->
-                <section class="mp-node-assignment-panel">
-                  <div class="mp-assignment-panel-heading">
-                    <h4>Node Assignments</h4>
-                  </div>
-                  <details class="mp-node-assignments">
-                    <summary>
-                      Show node assignments
-                    </summary>
-                    <div
-                      id="mpAssignedNodes"
-                      class="mp-chip-list">
-                    </div>
-                  </details>
                 </section>
               </div>
             </div>
@@ -308,6 +290,15 @@
           hidden>
         </section>
         <section id="mpSharedGraphPanel" class="mp-panel" data-workspace-panel="shared">
+          <section id="mpCollaborativeStorySource" class="story-reader" aria-labelledby="mpCollaborativeStoryTitle" hidden>
+            <div class="section-heading"><h2 id="mpCollaborativeStoryTitle">Story Source</h2></div>
+            <div id="mpCollaborativeStoryText" class="story-text"></div>
+          </section>
+          <details id="mpRecentMoves" class="mp-recent-moves" hidden>
+            <summary>Recent Moves</summary>
+            <p data-history-empty>No successful turns yet.</p>
+            <ol aria-label="Recent collaborative moves"></ol>
+          </details>
           <div id="mpSharedPuzzleLayout" class="puzzle-layout mp-shared-puzzle-layout">
             <aside id="mpSharedPuzzleEventPanel" class="puzzle-side-column puzzle-event-column" aria-labelledby="mpSharedPuzzleEventColumnTitle">
               <div class="puzzle-side-heading">
@@ -316,6 +307,7 @@
                   <span class="puzzle-panel-toggle-icon" aria-hidden="true">&larr;</span>
                 </button>
               </div>
+              <div class="puzzle-grid-instruction"><span class="instruction-icon" aria-hidden="true">＋</span><div><strong>Choose an event</strong><p>Click an event to add it below the existing events in your story graph. Scroll down to view and connect arguments to newly added events.</p></div></div>
               <div id="mpSharedPuzzleEventColumn" class="puzzle-column-list"></div>
             </aside>
 
@@ -331,8 +323,10 @@
                     <button id="mpSharedGraphResetZoomButton" class="secondary" type="button">Reset</button>
                   </div>
                   <button id="mpResetConstructionButton" type="button" class="secondary mp-reset-construction-button" hidden>Reset Board</button>
-                  <button id="mpSubmitCollaborativeMoveButton" type="button" hidden>Submit move</button>
-                  <button id="mpHighlightGuideButton" type="button" class="secondary" aria-controls="mpHighlightGuidePanel" aria-expanded="false" hidden>Highlights</button>
+                  <div class="mp-collaborative-primary-actions">
+                    <button id="mpHighlightGuideButton" type="button" class="secondary" aria-controls="mpHighlightGuidePanel" aria-expanded="false" hidden>Highlights</button>
+                    <button id="mpSubmitCollaborativeMoveButton" type="button" hidden>Submit move</button>
+                  </div>
                   <span id="mpTurnSummary" class="mp-badge"></span>
                 </div>
               </div>
@@ -405,6 +399,7 @@
                   <span class="puzzle-panel-toggle-icon" aria-hidden="true">&rarr;</span>
                 </button>
               </div>
+              <div class="puzzle-grid-instruction"><span class="instruction-icon" aria-hidden="true">↗</span><div><strong>Connect the pieces</strong><p>Drag an argument into a slot, or select it and click a slot.</p></div></div>
               <div id="mpSharedPuzzleArgumentColumn" class="puzzle-column-list"></div>
             </aside>
           </div>

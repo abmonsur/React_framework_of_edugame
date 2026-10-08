@@ -49,7 +49,8 @@ function sceneForEvent(event) {
 }
 
 function renderStory() {
-  els.storyTitle.textContent = state.game.title || "Story";
+  els.storyTitle.textContent = state.puzzleRenderOptions.eventGridMode ? "Read the Story" : state.game.title || "Story";
+  els.storyTitle.closest(".mode-view").classList.toggle("initial-proposal-presentation", state.puzzleRenderOptions.eventGridMode);
   const story = state.game.story || buildStoryFromEvents();
   els.storyText.innerHTML = story
     .split(/\n\s*\n/)
@@ -106,6 +107,8 @@ function renderPuzzle() {
   els.puzzleBoard.classList.toggle("puzzle-board-readonly", !puzzleIsInteractive());
   els.puzzleLayout?.classList.toggle("puzzle-readonly", !puzzleIsInteractive());
   els.puzzleBoardViewport?.classList.toggle("puzzle-board-readonly", !puzzleIsInteractive());
+  els.puzzleBoard.classList.toggle("initial-proposal-grid", state.puzzleRenderOptions.eventGridMode);
+  els.puzzleLayout?.classList.toggle("initial-proposal-grid", state.puzzleRenderOptions.eventGridMode);
   renderOptions();
   renderStoryPuzzleBoard();
   applyPuzzleBoardZoom();
@@ -113,7 +116,7 @@ function renderPuzzle() {
   state.activeDrag = null;
   state.activeEventDrag = null;
   state.activeBoardPan = null;
-  if (puzzleIsInteractive()) {
+  if (puzzleIsInteractive() || state.puzzleRenderOptions.eventGridMode) {
     enablePuzzlePieceMovement();
   }
   scheduleArgumentGraphUpdate();
@@ -134,6 +137,18 @@ function renderStoryPuzzleBoard() {
 
   const clusterGrid = document.createElement("div");
   clusterGrid.className = "story-event-grid";
+  if (state.puzzleRenderOptions.eventGridMode) {
+    clusterGrid.style.setProperty("--event-grid-rows", Math.max(1, events.length));
+    const feedback = document.createElement("div");
+    feedback.className = "story-grid-feedback";
+    feedback.setAttribute("role", "status");
+    els.puzzleBoard.append(feedback);
+    events.forEach(() => {
+      const cell = document.createElement("div");
+      cell.className = "story-event-cell";
+      clusterGrid.append(cell);
+    });
+  }
   const pieceLayer = document.createElement("div");
   pieceLayer.className = "argument-piece-layer";
 
@@ -173,8 +188,9 @@ function createPuzzleEventColumnCard(event) {
   const card = document.createElement("article");
   card.className = "puzzle-event-card";
   card.dataset.eventId = event.id;
-  if (puzzleIsInteractive()) {
-    card.tabIndex = 0;
+  if (puzzleIsInteractive() || state.puzzleRenderOptions.eventGridMode) {
+    card.tabIndex = puzzleIsInteractive() ? 0 : -1;
+    card.setAttribute("aria-disabled", String(!puzzleIsInteractive()));
     card.setAttribute("role", "button");
     card.setAttribute("aria-label", `Place event ${event.trigger || "Not specified"} on the puzzle board`);
   }
@@ -259,6 +275,16 @@ function createStoryEventCluster(event, graph) {
   const cluster = document.createElement("div");
   cluster.className = "event-graph-cluster";
   cluster.dataset.eventId = event.id;
+  if (state.puzzleRenderOptions.eventGridMode) {
+    const header = document.createElement("div");
+    header.className = "story-event-header";
+    const number = sortedGameEvents().findIndex(item => item.id === event.id) + 1;
+    header.textContent = `Event ${number} — ${event.trigger}`;
+    header.title = header.textContent;
+    cluster.setAttribute("role", "group");
+    cluster.setAttribute("aria-label", header.textContent);
+    cluster.append(header);
+  }
 
   const sceneArt = document.createElement("div");
   sceneArt.className = "event-action-art";
@@ -276,7 +302,7 @@ function createStoryEventCluster(event, graph) {
   const actionNode = document.createElement("div");
   actionNode.className = solutionMode
     ? "argument-node action-node event-action-node"
-    : `argument-node action-node event-action-node ${interactive ? "movable-image-node" : ""}`;
+    : `argument-node action-node event-action-node ${interactive && !state.puzzleRenderOptions.eventGridMode ? "movable-image-node" : ""}`;
   actionNode.innerHTML = `
     <span class="argument-node-role">Action</span>
     <strong>${escapeHtml(event.trigger)}</strong>
@@ -324,12 +350,18 @@ function createStoryEventCluster(event, graph) {
         ? `argument-node solution-argument-node ${arg.role}-node`
         : `argument-node argument-target-node ${arg.role}-node`;
       node.dataset.argumentId = arg.id;
+      if (state.puzzleRenderOptions.eventGridMode) {
+        const roleLabel = document.createElement("span");
+        roleLabel.className = "argument-node-role";
+        roleLabel.textContent = { agent: "AGENT", patient: "PATIENT", location: "WHERE", time: "WHEN" }[arg.role];
+        node.append(roleLabel);
+      }
       node.append(solutionMode ? createArgumentNodeContent(arg, false) : createStoryDropzone(arg));
 
       branch.append(node);
       cluster.append(branch);
       graph.append(edgeLabel);
-      if (interactive) graph.append(disconnectButton);
+      if (interactive || state.puzzleRenderOptions.eventGridMode) graph.append(disconnectButton);
     });
 
   return cluster;
@@ -525,8 +557,11 @@ function updateStoryArgumentGraphEdges(graph) {
     if (!action || !path || !label) return;
 
     const role = path.dataset.edgeRole;
-    const sourceRect = relativeRect(action, graphRect, graphScale);
-    const targetRect = connectorTargetRect(target, graphRect, graphScale, argumentId);
+    const argumentRect = connectorTargetRect(target, graphRect, graphScale, argumentId);
+    const actionRect = relativeRect(action, graphRect, graphScale);
+    const agentToAction = graph.classList.contains("initial-proposal-grid") && role === "agent";
+    const sourceRect = agentToAction ? argumentRect : actionRect;
+    const targetRect = agentToAction ? actionRect : argumentRect;
     const sourceCenter = rectCenter(sourceRect);
     const targetCenter = rectCenter(targetRect);
     const start = rectAnchor(sourceRect, targetCenter, 8);
@@ -584,6 +619,7 @@ function connectedPieceAnchorRect(target, piece, graphRect, graphScale) {
 }
 
 function edgeTargetElement(target) {
+  if (target.closest(".initial-proposal-grid")) return target;
   const placedPiece = target.querySelector(".argument-piece");
   if (placedPiece) return placedPiece;
 
@@ -633,7 +669,7 @@ function createStoryDropzone(arg) {
   const dropzone = document.createElement("div");
   dropzone.className = "dropzone argument-dropzone";
   dropzone.tabIndex = 0;
-  dropzone.textContent = "";
+  dropzone.textContent = state.puzzleRenderOptions.eventGridMode ? "Drop here" : "";
   dropzone.dataset.acceptArgumentId = arg.id;
   dropzone.dataset.argumentLabel = arg.label;
   dropzone.setAttribute("role", "button");

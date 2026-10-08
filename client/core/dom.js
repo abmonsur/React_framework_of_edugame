@@ -86,7 +86,6 @@ export function collectMultiplayerElements(root = document) {
     endGameButton: root.querySelector("#mpEndGameButton"),
     playerList: root.querySelector("#mpPlayerList"),
     assignedTexts: root.querySelector("#mpAssignedTexts"),
-    assignedNodes: root.querySelector("#mpAssignedNodes"),
     turnSummary: root.querySelector("#mpTurnSummary"),
     sharedGraphPanel: root.querySelector("#mpSharedGraphPanel"),
     nodeDetail: root.querySelector("#mpNodeDetail"),

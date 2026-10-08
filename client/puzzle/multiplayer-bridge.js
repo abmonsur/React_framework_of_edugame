@@ -160,6 +160,7 @@ window.applyPuzzleProgress = applyPuzzleProgress;
 }
 
 export function createMultiplayerPuzzleBridge({
+  getActiveWorkspaceTab,
   collaborativeProgressChange,
   renderGame,
   els,
@@ -178,6 +179,7 @@ export function createMultiplayerPuzzleBridge({
 
   let privateBoardMode = null;
   let mountedPuzzleKey = "";
+  const teacherBoardViewports = new Map();
   let mountedPuzzleProgress = null;
   let protectedRefreshPuzzle = null;
 
@@ -269,7 +271,7 @@ export function createMultiplayerPuzzleBridge({
         state.game.phase === "initial_proposals" ||
         (
           roleIsTeacher() &&
-          state.game.phase === "setup"
+          (state.game.phase === "setup" || getActiveWorkspaceTab() === "solution")
         )
       )
     );
@@ -312,7 +314,7 @@ export function createMultiplayerPuzzleBridge({
 
         if (title) {
           title.textContent = canEdit
-            ? "Complete the whole story graph"
+            ? "Build Your Story Graph"
             : "Your submitted proposal";
         }
 
@@ -352,7 +354,7 @@ export function createMultiplayerPuzzleBridge({
       if (checkButton) checkButton.hidden = true;
     }
 
-  function progressDelta(previous, next, local) {
+  function progressDelta(previous, next, local, { fixedGrid = false, authoritative = false } = {}) {
     const delta = { version: next?.version || 2 };
     for (const [field, identity] of [["placedEvents", "eventId"], ["slots", "slotId"], ["loosePieces", "pieceId"]]) {
       const before = new Map((previous?.[field] || []).map(entry => [entry[identity], entry]));
@@ -361,14 +363,14 @@ export function createMultiplayerPuzzleBridge({
       // Restoration currently applies additions/changes, not removals. Rebuild
       // for removals instead of leaving stale pieces or connections behind.
       if ([...before.keys()].some(id => !after.has(id))) return null;
-      if (field === "slots" && [...before].some(([id, old]) => old.pieceId !== after.get(id)?.pieceId)) return null;
+      if (!fixedGrid && field === "slots" && [...before].some(([id, old]) => old.pieceId !== after.get(id)?.pieceId)) return null;
       delta[field] = [...after.values()].filter(entry => {
         const old = before.get(entry[identity]);
         if (JSON.stringify(old) === JSON.stringify(entry)) return false;
         const current = live.get(entry[identity]);
         if (JSON.stringify(current) === JSON.stringify(entry)) return false;
         // Never overwrite a conflicting unsaved local interaction.
-        return !current || JSON.stringify(current) === JSON.stringify(old);
+        return authoritative || !current || JSON.stringify(current) === JSON.stringify(old);
       });
     }
     return delta;
@@ -378,7 +380,10 @@ export function createMultiplayerPuzzleBridge({
     const runtime = puzzleRuntimes.get(window.renderGame);
     if (!runtime || !runtime.els.puzzleBoard?.isConnected || hasActivePuzzleInteraction(runtime)) return false;
     if (puzzleProgressSignature(mountedPuzzleProgress) === puzzleProgressSignature(progress)) return true;
-    const delta = progressDelta(mountedPuzzleProgress, progress, runtime.exportPuzzleProgress());
+    const delta = progressDelta(mountedPuzzleProgress, progress, runtime.exportPuzzleProgress(), {
+      fixedGrid: usesCollaborativePuzzleBoard(),
+      authoritative: usesCollaborativePuzzleBoard() && !canEditCollaborativePuzzleBoard(),
+    });
     if (!delta) return false;
     if (Object.values(delta).some(value => Array.isArray(value) && value.length)) {
       window.applyPuzzleProgress(delta);
@@ -388,6 +393,18 @@ export function createMultiplayerPuzzleBridge({
     return true;
   }
 
+  function rememberTeacherBoardViewport() {
+    const runtime = puzzleRuntimes.get(window.renderGame);
+    const viewport = runtime?.els.puzzleBoardViewport;
+    // Capture before navigation hides a panel: display:none resets its offsets.
+    if (!roleIsTeacher() || !mountedPuzzleKey || !viewport?.clientHeight) return;
+    teacherBoardViewports.set(mountedPuzzleKey, {
+      zoom: runtime.state.boardZoom,
+      left: viewport.scrollLeft,
+      top: viewport.scrollTop,
+    });
+  }
+
   function syncImportedPuzzleBoard() {
     const puzzleData = state.game?.puzzleData;
     if (!puzzleData?.events?.length) return;
@@ -395,7 +412,8 @@ export function createMultiplayerPuzzleBridge({
       setStatus("Imported ZIP was saved, but the local puzzle renderer is not available. Refresh the page and select the game again.", true);
       return;
     }
-    const collaborativeBoard = usesCollaborativePuzzleBoard();
+    const collaborativeBoard = usesCollaborativePuzzleBoard()
+      && !(roleIsTeacher() && getActiveWorkspaceTab() === "solution");
     const privateBoard = usesPrivatePuzzleBoard();
     if (!collaborativeBoard && !privateBoard) {
       state.renderedPuzzleKey = "";
@@ -418,12 +436,28 @@ export function createMultiplayerPuzzleBridge({
       puzzleData.scenes?.length || 0,
       collaborativeBoard ? "shared-collaborative-board" : "private-board",
       solutionMode ? "teacher-solution" : "puzzle-board",
-      interactionEnabled ? "interactive" : "readonly",
+      collaborativeBoard ? "turn-controlled" : interactionEnabled ? "interactive" : "readonly",
       state.user?.id || "",
       JSON.stringify(puzzleData),
     ].join("|");
     const runtime = puzzleRuntimes.get(window.renderGame);
     const structureUnchanged = mountedPuzzleKey === key && runtime?.els.puzzleBoard?.isConnected;
+    if (collaborativeBoard && structureUnchanged) {
+      // Turn permissions change independently of the mounted graph lifecycle.
+      runtime.state.puzzleRenderOptions.interactionEnabled = interactionEnabled;
+      runtime.els.puzzleBoard.classList.toggle("puzzle-board-readonly", !interactionEnabled);
+      runtime.els.puzzleLayout?.classList.toggle("puzzle-readonly", !interactionEnabled);
+      runtime.els.puzzleBoardViewport?.classList.toggle("puzzle-board-readonly", !interactionEnabled);
+      runtime.els.puzzleLayout?.querySelectorAll(".argument-piece").forEach(piece => {
+        piece.disabled = !interactionEnabled;
+      });
+      runtime.els.puzzleLayout?.querySelectorAll(".puzzle-event-card").forEach(card => {
+        card.tabIndex = interactionEnabled ? 0 : -1;
+        card.setAttribute("aria-disabled", String(!interactionEnabled));
+        card.title = interactionEnabled ? "Click to add this event" : "Waiting for the active player's turn";
+      });
+      if (!interactionEnabled) protectedRefreshPuzzle = null;
+    }
     if (structureUnchanged && hasActivePuzzleInteraction(runtime)) {
       deferredSharedRender = true;
       return;
@@ -434,13 +468,16 @@ export function createMultiplayerPuzzleBridge({
       state.renderedPuzzleKey = key;
       return;
     }
+    if (mountedPuzzleKey !== key) rememberTeacherBoardViewport();
+    const savedViewport = roleIsTeacher() ? teacherBoardViewports.get(key) : null;
     try {
       window.renderGame(puzzleData, {
         solutionMode,
+        eventGridMode: collaborativeBoard || (!solutionMode && state.game.phase === "initial_proposals"),
         zoomIdentity: state.game.id,
         interactionEnabled,
         puzzleTargets,
-        boardZoom: collaborativeBoard ? state.sharedGraphZoom : undefined,
+        boardZoom: savedViewport?.zoom ?? (collaborativeBoard ? state.sharedGraphZoom : undefined),
       });
       if (typeof window.setSetupCollapsed === "function") window.setSetupCollapsed(true);
       if (typeof window.setOptionsCollapsed === "function") window.setOptionsCollapsed(true);
@@ -448,7 +485,16 @@ export function createMultiplayerPuzzleBridge({
       if (!puzzleBoard?.children.length) {
         throw new Error("The imported puzzle board rendered with no puzzle content.");
       }
-      restorePuzzleProgressForCurrentBoard();
+      if (!solutionMode) restorePuzzleProgressForCurrentBoard();
+      if (solutionMode) setPrivateBoardMode("solution");
+      if (savedViewport) {
+        const viewport = puzzleRuntimes.get(window.renderGame)?.els.puzzleBoardViewport;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (mountedPuzzleKey !== key || !viewport?.isConnected) return;
+          viewport.scrollLeft = savedViewport.left;
+          viewport.scrollTop = savedViewport.top;
+        }));
+      }
       if (collaborativeBoard) {
         state.sharedGraphZoom = typeof window.getPuzzleBoardZoom === "function"
           ? window.getPuzzleBoardZoom()
@@ -562,6 +608,7 @@ export function createMultiplayerPuzzleBridge({
     syncSubmitPuzzleButton,
     setPrivateBoardMode,
     syncImportedPuzzleBoard,
+    rememberTeacherBoardViewport,
     sharedPuzzleTargets,
     toggleSharedPuzzleSidePanel,
     handlePuzzleProgressChange,

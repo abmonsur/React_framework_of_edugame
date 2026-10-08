@@ -728,3 +728,21 @@ body.mp-solution-workspace-active #mpWorkspaceContainer{
 #mpStatus{
   display:none!important;
 }
+
+.mp-recent-moves { margin: 0 0 .75rem; padding: .6rem .8rem; border: 1px solid #dbe2ea; border-radius: .5rem; }
+.mp-recent-moves > summary { cursor: pointer; font-weight: 700; color: var(--role-accent, var(--accent)); }
+.mp-recent-moves > ol { display: grid; gap: .4rem; max-height: 15rem; overflow: auto; list-style: none; padding: 0; margin: .6rem 0 0; }
+.mp-move-card { padding: .55rem .7rem; border: 1px solid #dbe2ea; border-radius: .45rem; background: #fff; overflow-wrap: anywhere; }
+.mp-move-card.mp-move-latest { border-left: 3px solid var(--role-accent, var(--accent)); background: var(--role-soft, #eaf6f2); }
+.mp-move-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.mp-move-heading strong { color: var(--role-accent-dark, var(--accent-strong)); }
+.mp-move-latest-label { padding: .1rem .4rem; border-radius: 1rem; background: var(--role-accent, var(--accent)); color: #fff; font-size: .7rem; font-weight: 700; }
+.mp-move-meta { display: block; color: #526174; font-size: .75rem; margin-top: .15rem; }
+.mp-move-summary { font-size: .85rem; line-height: 1.4; margin: .25rem 0; }
+.mp-move-card details { font-size: .8rem; }
+.mp-move-card details > summary { cursor: pointer; }
+.mp-move-card details ul { padding-left: 1.2rem; margin: .3rem 0; }
+.mp-move-card details li + li { margin-top: .25rem; }
+.mp-move-undone { border-style: dashed; }
+.mp-move-undo-status { display: block; font-size: .75rem; font-weight: 600; color: #655346; margin-bottom: .25rem; }
+.mp-recent-moves summary:focus-visible { outline: 2px solid var(--role-accent, var(--accent)); outline-offset: 3px; }

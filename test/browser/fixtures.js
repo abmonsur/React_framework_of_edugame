@@ -138,7 +138,7 @@ async function phase(page, name) {
   await page.locator("#mpRefreshButton").click();
   await expect.poll(async () => (await game(page)).phase).toBe(name);
   await expect(page.locator("#mpPhaseProgress")).toContainText({
-    setup: "Setup", initial_proposals: "Initial Proposals",
+    setup: "Reading", initial_proposals: "Initial Proposals",
     collaborative_construction: "Collaborative Construction", scoring_discussion: "Scoring",
     corrections: "Corrections", final_results: "Final Results",
   }[name]);
@@ -168,20 +168,21 @@ function storedZip(files) {
   return Buffer.concat([...locals, central, end]);
 }
 
-function storyZip() {
+function storyZip(eventCount = 2) {
   return storedZip({
     "story.txt": "Ada carries a basket in the garden. Ben opens the gate in the morning.",
     "events.json": JSON.stringify([
       { id: "event-1", trigger: "carries", description: "Ada carries a basket in the garden.", agent: ["Ada"], patient: ["basket"], location: "garden", scene_index: 0 },
       { id: "event-2", trigger: "opens", description: "Ben opens the gate in the morning.", agent: ["Ben"], patient: ["gate"], time: "morning", scene_index: 1 },
+      ...(eventCount > 2 ? [{ id: "event-3", trigger: "reads", description: "Cara reads a book.", agent: ["Cara"], patient: ["book"], location: "library", time: "evening", scene_index: 2 }] : []),
     ]),
     "images/scene0.png": Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNQaDgARAwQCgAkDgWBfAdHdAAAAABJRU5ErkJggg==", "base64"),
   });
 }
 
-async function createImported(page) {
+async function createImported(page, eventCount = 2) {
   await page.locator('#mpCreateGameForm [name="title"]').fill("Regression story");
-  await page.locator('#mpCreateGameForm [name="zipFile"]').setInputFiles({ name: "story.zip", mimeType: "application/zip", buffer: storyZip() });
+  await page.locator('#mpCreateGameForm [name="zipFile"]').setInputFiles({ name: "story.zip", mimeType: "application/zip", buffer: storyZip(eventCount) });
   await page.locator("#mpCreateGameForm").getByRole("button", { name: /Create Game/ }).click();
   await expect(page.locator("#mpGameTitle")).toHaveText("Regression story");
   return game(page);
@@ -203,11 +204,21 @@ async function placeAgent(page, eventId = "event-1", shared = false) {
   const board = page.locator(shared ? "#mpSharedPuzzleBoard" : "#puzzleBoard");
   const events = page.locator(shared ? "#mpSharedPuzzleEventColumn" : "#puzzleEventColumn");
   const argumentsPanel = page.locator(shared ? "#mpSharedPuzzleArgumentColumn" : "#puzzleArgumentColumn");
-  await drag(page, events.locator(`[data-event-id="${eventId}"]`), viewport, { x: 170, y: 150 });
+  if (await board.evaluate(element => element.classList.contains("initial-proposal-grid"))) {
+    await events.locator(`[data-event-id="${eventId}"]`).click();
+  } else {
+    await drag(page, events.locator(`[data-event-id="${eventId}"]`), viewport, { x: 170, y: 150 });
+  }
   const cluster = board.locator(`.event-graph-cluster[data-event-id="${eventId}"]`);
   await expect(cluster).toBeVisible();
+  const discussion = page.locator("#mpChatToggleButton");
+  const restoreDiscussion = shared && await discussion.isVisible()
+    && await discussion.getAttribute("aria-expanded") === "true";
+  // The existing floating discussion may cover lower argument cards.
+  if (restoreDiscussion) await discussion.click();
   await drag(page, argumentsPanel.locator(`.argument-piece[data-argument-id="${eventId}:agent"]`), cluster.locator(`[data-accept-argument-id="${eventId}:agent"]`));
   await expect(cluster.locator(`.dropzone .argument-piece[data-argument-id="${eventId}:agent"]`)).toBeVisible();
+  if (restoreDiscussion) await discussion.click();
 }
 
 module.exports = { test, expect, login, register, api, game, tab, join, openSample, phase, createImported, drag, placeAgent };

@@ -14,7 +14,7 @@ test("puzzle layout and geometry requests coalesce; ResizeObserver settles", asy
     const interactions = createPuzzleInteractions({
       BOARD_MIN_SIDE: 2800, BOARD_ZOOM_FLOOR: 0.1, BOARD_ZOOM_MAX: 1.5, BOARD_ZOOM_STEP: 0.1,
       els: { puzzleBoard: board, puzzleBoardStage: stage, puzzleBoardViewport: viewport },
-      state: { boardZoom: 1, game: { id: "scheduler-test" } },
+      state: { boardZoom: 1, game: { id: "scheduler-test" }, puzzleRenderOptions: {} },
       updateAllArgumentGraphs: () => { updates++; }, clamp: (n, a, b) => Math.max(a, Math.min(b, n)),
     });
     const frames = async count => { for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame); };
@@ -34,15 +34,14 @@ test("puzzle layout and geometry requests coalesce; ResizeObserver settles", asy
   expect(result.resizeUpdates).toBeLessThanOrEqual(2); expect(result.settled).toBe(true);
 });
 
-test("private puzzle keeps mounted content through placement, connector, zoom, and Refresh", async ({ classroom }, testInfo) => {
+test("private puzzle keeps mounted content through fixed-target placement, zoom, and Refresh", async ({ classroom }, testInfo) => {
   const teacher = await classroom.actor(); const imported = await createImported(teacher);
   const student = await classroom.actor("maya"); await join(student, imported.joinCode); await phase(teacher, "initial_proposals");
   await expect(student.locator("#puzzleZoomSlider")).toBeVisible();
   await student.evaluate(() => { window.livePuzzleLayer = document.querySelector("#puzzleBoard .argument-piece-layer"); });
   await student.locator("#puzzleZoomSlider").fill("50"); await placeAgent(student);
-  await drag(student, student.locator('#puzzleArgumentColumn .argument-piece[data-argument-id="event-1:patient"]'), student.locator("#puzzleBoardViewport"), { x: 320, y: 420 });
-  await drag(student, student.locator('#puzzleBoard .argument-edge-label[data-edge-id="event-1:patient"]'), student.locator('#puzzleBoard .board-piece[data-argument-id="event-1:patient"]'));
-  await expect.poll(async () => (await game(student)).puzzleProgress?.slots.some(slot => slot.slotId === "event-1:patient" && slot.mode === "connected")).toBe(true);
+  await drag(student, student.locator('#puzzleArgumentColumn .argument-piece[data-argument-id="event-1:patient"]'), student.locator('#puzzleBoard .dropzone[data-accept-argument-id="event-1:patient"]'));
+  await expect.poll(async () => (await game(student)).puzzleProgress?.slots.some(slot => slot.slotId === "event-1:patient" && slot.mode === "placed")).toBe(true);
   await student.locator("#mpRefreshButton").click();
   expect(await student.evaluate(() => document.querySelector("#puzzleBoard .argument-piece-layer") === window.livePuzzleLayer)).toBe(true);
   await expect(student.locator("#puzzleZoomValue")).toHaveText("50%");
@@ -92,6 +91,7 @@ test("changed polling cannot reconstruct an active private piece drag", async ({
   await student.evaluate(() => { window.dragLayer = document.querySelector("#puzzleBoard .argument-piece-layer"); });
   const bounds = await source.boundingBox();
   await student.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2); await student.mouse.down();
+  await student.mouse.move(bounds.x + bounds.width / 2 + 8, bounds.y + bounds.height / 2, { steps: 2 });
   await expect(student.locator('.argument-piece.moving[data-argument-id="event-1:agent"]')).toHaveCount(1);
   const received = student.waitForResponse(r => r.url().endsWith(`/api/games/${imported.id}`) && r.status() === 200);
   await api(liam, "/games/join", { joinCode: imported.joinCode }); await received;

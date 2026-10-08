@@ -24,18 +24,16 @@ test("teacher import and solution; private progress, connection, submission and 
   await expect(maya.locator("#mpChatPanel")).toBeHidden();
   await placeAgent(maya);
 
-  // Place a loose patient and connect it using the same pointer interaction as
-  // a player. Preserve the difference between placed and connected slots.
-  await drag(maya, maya.locator('#puzzleArgumentColumn .argument-piece[data-argument-id="event-1:patient"]'), maya.locator("#puzzleBoardViewport"), { x: 320, y: 420 });
-  await drag(maya, maya.locator('#puzzleBoard .argument-edge-label[data-edge-id="event-1:patient"]'), maya.locator('#puzzleBoard .board-piece[data-argument-id="event-1:patient"]'));
-  await expect.poll(async () => (await game(maya)).puzzleProgress?.slots.map(slot => `${slot.slotId}:${slot.mode}`)).toContain("event-1:patient:connected");
+  // Initial Proposal uses fixed targets; shared construction retains loose connections.
+  await drag(maya, maya.locator('#puzzleArgumentColumn .argument-piece[data-argument-id="event-1:patient"]'), maya.locator('#puzzleBoard .dropzone[data-accept-argument-id="event-1:patient"]'));
+  await expect.poll(async () => (await game(maya)).puzzleProgress?.slots.map(slot => `${slot.slotId}:${slot.mode}`)).toContain("event-1:patient:placed");
   const saved = (await game(maya)).puzzleProgress;
   await maya.reload();
   await expect(maya.locator("#mpHomeView")).toBeVisible();
   await maya.locator("#mpMyGamesNavButton").click();
   await maya.locator("#mpGameList .mp-game-card").filter({ hasText: "Regression story" }).getByRole("button", { name: /Continue/ }).click();
   await expect(maya.locator('#puzzleBoard .dropzone .argument-piece[data-argument-id="event-1:agent"]')).toBeVisible();
-  await expect(maya.locator('#puzzleBoard .board-piece[data-argument-id="event-1:patient"]')).toBeVisible();
+  await expect(maya.locator('#puzzleBoard .dropzone .argument-piece[data-argument-id="event-1:patient"]')).toBeVisible();
   expect((await game(maya)).puzzleProgress.slots).toEqual(saved.slots);
   await maya.locator("#mpSubmitPuzzleButton").click();
   await expect(maya.locator("#mpStatus")).toContainText("Initial proposal submitted");
@@ -53,7 +51,7 @@ test("teacher import and solution; private progress, connection, submission and 
   expect(proposals).toHaveLength(1);
   expect(proposals[0].metadata.filledCount).toBe(3);
   await expect.poll(async () => (await game(teacher)).proposals[0]?.id).toBe(proposals[0].id);
-  await expect(teacher.locator("#mpProposalList")).toContainText("maya");
+  await expect(teacher.locator(`#mpProposalList [data-proposal-id="${proposals[0].id}"]`).first()).toBeVisible();
   await teacher.locator("#mpProposalList").getByRole("button", { name: "Score submission", exact: true }).click();
   await expect(teacher.locator("#mpStatus")).toContainText("Scored maya's submission");
   expect((await game(teacher)).proposals[0].score).toBeTruthy();

@@ -157,12 +157,14 @@ function applyPuzzleProgress(progress) {
       const event = eventById(entry.eventId);
       if (!event || !graph) return;
       const cluster = createPlacedEventCluster(event, graph);
-      const fallback = initialEventClusterPosition(index);
-      setEventClusterBoardPosition(
-        cluster,
-        entry.left || fallback.left,
-        entry.top || fallback.top,
-      );
+      if (!state.puzzleRenderOptions.eventGridMode) {
+        const fallback = initialEventClusterPosition(index);
+        setEventClusterBoardPosition(
+          cluster,
+          entry.left || fallback.left,
+          entry.top || fallback.top,
+        );
+      }
     });
 
     slotEntries
@@ -178,6 +180,15 @@ function applyPuzzleProgress(progress) {
       const piece = pieces.get(pieceId);
       if (!piece || !layer) return;
       clearPieceConnections(piece);
+      if (state.puzzleRenderOptions.eventGridMode) {
+        // Old free-canvas drafts remain readable without recreating loose pieces.
+        if (!piece.closest(".dropzone")) {
+          els.puzzleArgumentColumn.append(piece);
+          piece.classList.remove("board-piece");
+          piece.removeAttribute("style");
+        }
+        return;
+      }
       layer.append(piece);
       piece.classList.add("board-piece");
       piece.style.left = entry.left || piece.style.left || "8%";
@@ -189,7 +200,12 @@ function applyPuzzleProgress(progress) {
       .forEach((entry) => {
         const slot = dropzoneForArgument(entry.slotId);
         const piece = pieces.get(entry.pieceId);
-        if (slot && piece) connectSlotToPiece(slot, piece);
+        if (slot && piece) {
+          if (state.puzzleRenderOptions.eventGridMode && !piece.closest(".dropzone")) {
+            placePieceInSlot(piece, slot);
+          }
+          connectSlotToPiece(slot, piece);
+        }
       });
 
     slotEntries

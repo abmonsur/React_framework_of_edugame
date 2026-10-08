@@ -153,7 +153,7 @@ export function createProposals({
       notes.push(`(development message) ${offGraphPlacements.length} placement(s) involve pieces outside this game's graph and were recorded without adding edges.`);
     }
     const noteText = notes.length ? ` ${notes.join(" ")}` : "";
-    setStatus(`Initial proposal submitted with ${boardProposal.filledCount}/${boardProposal.totalSlots} filled slot(s).${noteText} You can resubmit until the phase ends.`);
+    //setStatus(`Initial proposal submitted with ${boardProposal.filledCount}/${boardProposal.totalSlots} filled slot(s).${noteText} You can resubmit until the phase ends.`);
   }
 
   async function scoreProposal(proposalId, username, options = {}) {
@@ -308,9 +308,11 @@ export function createProposals({
           const latestProposal =
             playerProposals[playerProposals.length - 1];
           if (latestProposal) {
-            section.append(
-              createProposalCard(latestProposal)
-            );
+            const proposalCard = createProposalCard(latestProposal, {
+              selectedReview: !roleIsTeacher(),
+            });
+            if (!roleIsTeacher()) proposalCard.classList.add("mp-student-submitted-proposal");
+            section.append(proposalCard);
           }
       }
       els.proposalList.append(section);
@@ -676,7 +678,7 @@ export function createProposals({
         "mp-selected-proposal-graph";
       const proposalCard =
         createProposalCard(
-          selectedProposal
+          selectedProposal, { selectedReview: true }
         );
       proposalCard.classList.add("mp-proposal-card-selected");
       graphWrapper.append(proposalCard);
@@ -693,7 +695,7 @@ export function createProposals({
       .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))[0] || null;
   }
 
-  function createProposalCard(proposal) {
+  function createProposalCard(proposal, { selectedReview = false } = {}) {
     const card = document.createElement("article");
     const isPuzzleSubmission = proposal.metadata?.type === "puzzle-board";
     card.className = `mp-proposal-card ${proposal.status === "executed" ? "executed" : ""} ${proposal.id === state.selectedProposalId ? "selected" : ""}`;
@@ -727,7 +729,7 @@ export function createProposals({
       `;
     }
     if (isPuzzleSubmission) {
-      card.append(createPuzzleSubmissionPreview(proposal));
+      card.append(createPuzzleSubmissionPreview(proposal, { selectedReview }));
     } else {
       card.insertAdjacentHTML("beforeend", proposalDetails(proposal.change));
       if (proposal.rationale) {
@@ -838,11 +840,11 @@ export function createProposals({
     }[change.action] || "Graph change";
   }
 
-  function createPuzzleSubmissionPreview(proposal) {
+  function createPuzzleSubmissionPreview(proposal, { selectedReview = false } = {}) {
     const puzzle = proposal.metadata?.puzzle;
     if (!puzzle?.events?.length) return createProposalGraphPreview(proposal);
-    const board = createSubmittedPuzzleGraph(proposal);
-    board.classList.add("mp-submission-board-card");
+    const board = createSubmittedPuzzleGraph(proposal, { selectedReview });
+    if (!selectedReview) board.classList.add("mp-submission-board-card");
     return board;
   }
 

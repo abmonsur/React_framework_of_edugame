@@ -1,6 +1,6 @@
 export function createWorkspaceNavigation({
   state, els, roleIsTeacher, closeGameView, loadGames,
-  renderGameList, setStatus, refreshSession, setPrivateBoardMode, renderComparisonView,
+  renderGameList, setStatus, refreshSession, rememberWorkspacePuzzle, syncWorkspacePuzzle, setPrivateBoardMode, renderComparisonView,
 }) {
   const workspace = { activeWorkspaceTab: null };
 
@@ -74,7 +74,8 @@ function getAvailableWorkspaceTabs() {
           "source",
           "proposals",
           "shared",
-          "lenses"
+          "lenses",
+          "solution"
         ];
 
       case "scoring_discussion":
@@ -83,7 +84,8 @@ function getAvailableWorkspaceTabs() {
           "proposals",
           "shared",
           "lenses",
-          "results"
+          "results",
+          "solution"
         ];
 
       case "corrections":
@@ -93,7 +95,8 @@ function getAvailableWorkspaceTabs() {
           "shared",
           "lenses",
           "results",
-          "corrections"
+          "corrections",
+          "solution"
         ];
 
       case "final_results":
@@ -102,7 +105,8 @@ function getAvailableWorkspaceTabs() {
           "proposals",
           "shared",
           "lenses",
-          "results"
+          "results",
+          "solution"
         ];
 
       default:
@@ -278,7 +282,38 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
     const lensesPanel = document.querySelector("#mpLensesPanel");
     const correctionsPanel = document.querySelector("#mpCorrectionsPanel");
     const privateBoardPanel = document.querySelector("#mpPrivateBoardPanel");
-    const assignmentsTitle = document.querySelector("#mpAssignmentsWorkspaceTitle");
+    document.querySelectorAll("#mpSharedPuzzleLayout .puzzle-grid-instruction").forEach(instruction => {
+      instruction.hidden = roleIsTeacher();
+    });
+    const sharedStory = document.querySelector("#mpCollaborativeStorySource");
+    const sharedStoryText = document.querySelector("#mpCollaborativeStoryText");
+    if (sharedStory && sharedStoryText) {
+      sharedStory.hidden = state.game.phase !== "collaborative_construction";
+      if (!sharedStory.hidden) {
+        const story = state.game.puzzleData?.story || (state.game.sourceTexts || []).map(text => text.body || "").join("\n\n");
+        const paragraphs = story.split(/\n\s*\n/).filter(Boolean);
+        // Keep the story DOM mounted through ordinary collaborative updates.
+        if (sharedStoryText.textContent !== paragraphs.join("")) {
+          sharedStoryText.replaceChildren(...paragraphs.map(text => {
+            const paragraph = document.createElement("p");
+            paragraph.textContent = text;
+            return paragraph;
+          }));
+        }
+      }
+    }
+    const privateBoardHost = document.querySelector("#mpWorkspacePanelHost");
+    // Progress saves/polling must not detach or hide the live Initial Proposal
+    // scroller. Re-inserting the same panel resets its native scroll offsets.
+    const keepInitialProposalBoard = state.user?.role === "student"
+      && state.game.phase === "initial_proposals"
+      && workspace.activeWorkspaceTab === "proposals"
+      && privateBoardPanel?.parentElement === privateBoardHost
+      && !privateBoardPanel.hidden;
+    const keepSolutionBoard = roleIsTeacher()
+      && workspace.activeWorkspaceTab === "solution"
+      && privateBoardPanel?.parentElement === privateBoardHost
+      && !privateBoardPanel.hidden;
     document.body.classList.toggle("mp-solution-workspace-active", workspace.activeWorkspaceTab === "solution");
     /* ============================
       HIDE ALL WORKSPACES
@@ -299,10 +334,10 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
       scoringPanel.hidden = true;
     if (correctionsPanel)
       correctionsPanel.hidden = true;
-    if (privateBoardPanel)
+    if (privateBoardPanel && !keepInitialProposalBoard && !keepSolutionBoard)
       privateBoardPanel.hidden = true;
 
-    setPrivateBoardMode(null);
+    if (!keepInitialProposalBoard && !keepSolutionBoard) setPrivateBoardMode(null);
 
 
     /* ============================
@@ -316,11 +351,7 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
       if (sourceWorkspace)
         sourceWorkspace.hidden = false;
 
-      if (assignmentsTitle) {
-        assignmentsTitle.hidden = false;
-        assignmentsTitle.textContent =
-          "Source & Assignments";
-      }
+
 
       return;
     }
@@ -335,8 +366,6 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
       if (playersWorkspace)
         playersWorkspace.hidden = false;
 
-      if (assignmentsTitle)
-        assignmentsTitle.hidden = true;
 
       return;
     }
@@ -359,7 +388,7 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
           const host = document.querySelector("#mpWorkspacePanelHost");
 
           if (privateBoardPanel && host) {
-            host.appendChild(privateBoardPanel);
+            if (privateBoardPanel.parentElement !== host) host.appendChild(privateBoardPanel);
             privateBoardPanel.hidden = false;
           }
 
@@ -399,7 +428,7 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
       const host = document.querySelector("#mpWorkspacePanelHost");
 
       if (privateBoardPanel && host) {
-        host.appendChild(privateBoardPanel);
+        if (privateBoardPanel.parentElement !== host) host.appendChild(privateBoardPanel);
         privateBoardPanel.hidden = false;
       }
 
@@ -429,11 +458,13 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
 
         if (!button || button.hidden) return;
 
+        rememberWorkspacePuzzle();
         workspace.activeWorkspaceTab =
           button.dataset.workspaceTab;
 
         renderWorkspaceTabs();
         renderWorkspacePanels();
+        syncWorkspacePuzzle();
       });
   }
 

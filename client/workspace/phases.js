@@ -1,5 +1,5 @@
 export const PHASE_LABELS = {
-    setup: "Setup",
+    setup: "Reading",
     initial_proposals: "Initial Proposals",
     collaborative_construction: "Collaborative Construction",
     scoring_discussion: "Scoring and Discussion",
@@ -15,7 +15,7 @@ export function createPhaseControls({ state, els, roleIsTeacher, api, renderGame
   let lastPhaseHelpPhase = null;
   const PHASE_HELP = {
     setup: {
-      title: "Setup",
+      title: "Reading",
       description: "Prepare for the activity and review the source material.",
       teacher: "Review the game setup, make sure players are ready, then begin Initial Proposals.",
       student: "Review the source material and assignments. Wait for the teacher to begin Initial Proposals."

@@ -1,3 +1,4 @@
+import { renderMoveHistory } from "./client/multiplayer/move-history.js";
 "use strict";
 
 // The matching URL guarantees the puzzle entry runs before multiplayer,
@@ -78,7 +79,7 @@ import {
   const { showHomeView, renderWorkspaceTabs, renderWorkspacePanels, showGameWorkspace, bindWorkspaceNavigation, bindLobbyNavigation, getActiveWorkspaceTab, bindJoinCodeCopy } = createWorkspaceNavigation({
     state, els,
     roleIsTeacher, closeGameView, loadGames, renderGameList, setStatus,
-    refreshSession, setPrivateBoardMode: (...args) => multiplayerPuzzleBridge.setPrivateBoardMode(...args), renderComparisonView: (...args) => renderComparisonView(...args),
+    refreshSession, rememberWorkspacePuzzle: () => multiplayerPuzzleBridge.rememberTeacherBoardViewport(), syncWorkspacePuzzle: () => syncImportedPuzzleBoard(), setPrivateBoardMode: (...args) => multiplayerPuzzleBridge.setPrivateBoardMode(...args), renderComparisonView: (...args) => renderComparisonView(...args),
   });
   const { renderPhaseProgress, renderPhaseDropdown, maybeOpenPhaseHelpForPhase, renderPhaseControls, bindPhaseHelpControls, bindPhaseTransitions } = createPhaseControls({ state, els, roleIsTeacher, api, renderGame, setStatus, escapeHtml });
   const { discussionEventIdForNode, discussionEventLabel, discussionFocusEventId, discussionItemForEvent, renderDiscussionPriorities } = createDiscussion({
@@ -231,6 +232,7 @@ const multiplayerPuzzleProgress = createMultiplayerPuzzleProgress({
 });
 
 const multiplayerPuzzleBridge = createMultiplayerPuzzleBridge({
+  getActiveWorkspaceTab,
   renderGame,
   collaborativeProgressChange: (...args) => sharedGraph.collaborativeProgressChange(...args),
   els,
@@ -356,6 +358,7 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
   }
 
   function renderGame({ explicitRefresh = false } = {}) {
+    renderMoveHistory(state.game);
     sharedGraph.observeRemoteGraphContent();
     document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game));
     // The lower puzzle shell is private: teachers use it for setup preview,

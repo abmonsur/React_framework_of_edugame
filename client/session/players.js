@@ -159,11 +159,7 @@ export function createSessionPlayers({
       `).join("")
       : "<p>No visible source texts.</p>";
 
-    els.assignedNodes.innerHTML = state.game.nodes.length
-      ? state.game.nodes.map((node) => `
-        <span class="mp-chip">${escapeHtml(node.label)} <small>${escapeHtml((node.ownerNames || []).join(", "))}</small></span>
-      `).join("")
-      : "<p>No visible graph nodes.</p>";
+
   }
 
   async function removePlayer(playerId, username) {
