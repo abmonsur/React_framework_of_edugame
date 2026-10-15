@@ -1682,3 +1682,8 @@ body.mp-solution-workspace-active .app-shell{
 
 /* Keep collaborative source text readable even when board controls overflow. */
 #mpCollaborativeStorySource { min-width: 0; max-width: calc(100vw - 56px); }
+
+/* Building slots retain their fixed geometry without an outer role heading. */
+.initial-proposal-grid .grid-event-cluster .argument-target-unlabelled {
+  grid-template-rows: minmax(0, 1fr);
+}

@@ -351,10 +351,7 @@ function createStoryEventCluster(event, graph) {
         : `argument-node argument-target-node ${arg.role}-node`;
       node.dataset.argumentId = arg.id;
       if (state.puzzleRenderOptions.eventGridMode) {
-        const roleLabel = document.createElement("span");
-        roleLabel.className = "argument-node-role";
-        roleLabel.textContent = { agent: "AGENT", patient: "PATIENT", location: "WHERE", time: "WHEN" }[arg.role];
-        node.append(roleLabel);
+        node.classList.add("argument-target-unlabelled");
       }
       node.append(solutionMode ? createArgumentNodeContent(arg, false) : createStoryDropzone(arg));
 

@@ -328,7 +328,8 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
       sourceWorkspace.hidden = true;
     if (proposalsPanel)
       proposalsPanel.hidden = true;
-    if (sharedPanel)
+    if (sharedPanel && !(workspace.activeWorkspaceTab === "shared"
+      && state.game.phase === "collaborative_construction" && !sharedPanel.hidden))
       sharedPanel.hidden = true;
     if (scoringPanel)
       scoringPanel.hidden = true;
