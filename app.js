@@ -36,6 +36,7 @@ const puzzleImports = createPuzzleImports({
 });
 
 const puzzleRenderer = createPuzzleRenderer({
+  cancelActiveInteractions: (...args) => puzzleInteractions.cancelActiveInteractions(...args),
   scheduleArgumentGraphUpdate: (...args) => puzzleInteractions.scheduleArgumentGraphUpdate(...args),
   DISTRACTOR_OPTION_RATE,
   applyPuzzleBoardZoom: (...args) => puzzleInteractions.applyPuzzleBoardZoom(...args),

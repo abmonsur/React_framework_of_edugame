@@ -1,6 +1,7 @@
 export function createPuzzleRenderer({
   DISTRACTOR_OPTION_RATE,
   applyPuzzleBoardZoom,
+  cancelActiveInteractions,
   clearSlotConnection,
   connectedPieceForTarget,
   connectedSlotsForPiece,
@@ -100,6 +101,9 @@ function renderStoryboard() {
 }
 
 function renderPuzzle() {
+  // A reset, phase change, or remote refresh can replace the board while a
+  // pointer is down. Restore/cancel the live gesture before removing its DOM.
+  cancelActiveInteractions();
   els.puzzleBoard.innerHTML = "";
   els.puzzleBoard.className = state.puzzleRenderOptions.solutionMode
     ? "puzzle-board argument-graph story-argument-graph solution-argument-graph solution-board"
@@ -113,9 +117,6 @@ function renderPuzzle() {
   renderStoryPuzzleBoard();
   applyPuzzleBoardZoom();
 
-  state.activeDrag = null;
-  state.activeEventDrag = null;
-  state.activeBoardPan = null;
   if (puzzleIsInteractive() || state.puzzleRenderOptions.eventGridMode) {
     enablePuzzlePieceMovement();
   }

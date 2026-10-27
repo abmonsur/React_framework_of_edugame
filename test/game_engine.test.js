@@ -97,6 +97,8 @@ test("stage 1 authentication: registers users, hashes passwords, and logs in", (
   const login = engine.loginUser(store, { username: "casey", password: "secret123" });
   assert.ok(login.token);
   assert.equal(engine.userForToken(store, login.token).id, user.id);
+  store.sessions[0].expiresAt = new Date(Date.now() - 1000).toISOString();
+  assert.equal(engine.userForToken(store, login.token), null);
 });
 
 test("stage 2 game creation and joining: teachers create join codes and students join", () => {

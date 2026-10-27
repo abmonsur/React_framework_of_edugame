@@ -1,0 +1,137 @@
+    <div id="mpAuthView" class="mp-landing">
+      <div class="mp-auth-welcome">
+        <p class="mp-auth-eyebrow">MOSAIC GAME</p>
+        <h1>Welcome to MOSAIC</h1>
+        <p>Build, connect, and explore stories through collaborative learning.</p>
+      </div>
+
+      <div class="mp-landing-actions">
+        <button id="mpShowLoginButton" type="button">Log in</button>
+        <button id="mpShowRegisterButton" type="button" class="secondary">Register</button>
+      </div>
+
+      <aside class="mp-sample-card">
+        <h3>Sample game login info</h3>
+        <p>Teacher: <code>teacher</code> / <code>teacher123</code></p>
+        <p>Students: <code>maya</code>, <code>liam</code>, <code>noah</code> / <code>student123</code></p>
+        <p>Join code: <code>RIVER7</code></p>
+      </aside>
+    </div>
+
+{{include: dialogs-templates.html#authentication-dialogs}}
+
+    <div id="mpSessionView" hidden>
+
+    <!-- =====================================================
+        HOME VIEW
+        ===================================================== -->
+    <section id="mpHomeView" class="mp-page-view">
+      <div class="mp-home-action-wrapper">
+
+        <!-- TEACHER: CREATE GAME -->
+        <form id="mpCreateGameForm" class="mp-home-action-card mp-create-game-card" hidden>
+          <div class="mp-home-action-heading">
+            <h2>Create a New Game</h2>
+            <span>Set up a collaborative MOSAIC session for your students.</span>
+          </div>
+
+          <div class="mp-home-form-fields">
+            <label>
+              <span>Game title</span>
+              <input name="title" value="MOSAIC GAME" placeholder="Enter game title">
+            </label>
+
+            <label>
+              <span>Game file</span>
+              <div class="mp-home-upload">
+                <div class="mp-home-upload-icon">↑</div>
+                <div class="mp-home-upload-text">
+                  <strong>Upload SIM ZIP</strong>
+                  <small>Select the ZIP file containing your MOSAIC game.</small>
+                </div>
+                <input name="zipFile" type="file" accept="application/zip,.zip" required>
+              </div>
+            </label>
+          </div>
+
+          <button type="submit" class="mp-home-primary-action">+ Create Game</button>
+        </form>
+
+        <!-- STUDENT: JOIN GAME -->
+        <form id="mpJoinGameForm" class="mp-home-action-card mp-join-game-card" hidden>
+          <div class="mp-home-action-heading">
+            <h2>Join a Game</h2>
+            <span>Enter the game code provided by your teacher.</span>
+          </div>
+
+          <div class="mp-home-form-fields">
+            <label>
+              <span>Game code</span>
+              <input name="joinCode" class="mp-join-code-input" placeholder="RIVER7" autocomplete="off">
+            </label>
+          </div>
+
+          <button type="submit" class="mp-home-primary-action">Join Game →</button>
+        </form>
+
+      </div>
+    </section>
+      <!-- =====================================================
+          MY GAMES VIEW
+          ===================================================== -->
+      <section id="mpMyGamesView" class="mp-page-view" hidden>
+        <!-- ACTIVE GAMES -->
+        <section class="mp-games-section">
+          <div class="mp-section-heading">
+            <div>
+              <p class="mp-section-kicker">
+                CURRENT SESSIONS
+              </p>
+              <h2 id="mpGameListTitle">
+                Active Games
+              </h2>
+            </div>
+            <span
+              id="mpActiveGameCount"
+              class="mp-count-badge"
+              hidden>
+            </span>
+          </div>
+          <div
+            id="mpGameList"
+            class="mp-game-list">
+          </div>
+        </section>
+        <!-- COMPLETED / PAST GAMES -->
+        <section
+          id="mpPastGamesPanel"
+          class="mp-games-section mp-completed-games-section">
+          <div class="mp-section-heading">
+            <div>
+              <p class="mp-section-kicker">
+                HISTORY
+              </p>
+              <h2>
+                Completed Games
+              </h2>
+            </div>
+          </div>
+          <div
+            id="mpPastGamesList"
+            class="mp-game-list mp-past-game-list">
+            <div class="mp-games-empty">
+              <div
+                class="mp-games-empty-icon"
+                aria-hidden="true">
+                ✓
+              </div>
+              <strong>
+                No completed games yet
+              </strong>
+              <p>
+                Completed MOSAIC sessions will appear here.
+              </p>
+            </div>
+          </div>
+        </section>
+      </section>

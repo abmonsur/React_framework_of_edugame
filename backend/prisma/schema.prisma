@@ -1,0 +1,107 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+
+enum UserRole {
+  TEACHER
+  STUDENT
+  ADMIN
+}
+enum SessionPhase {
+  SETUP
+  INITIAL
+  COLLABORATIVE
+  SCORING
+  CORRECTIONS
+  FINAL
+}
+
+model User {
+  id String @id
+  username String @unique
+  role UserRole
+  passwordHash String
+  createdAt DateTime @default(now())
+  taught GameSession[] @relation("TeacherSessions")
+  memberships TeamMembership[]
+  submissions GraphSubmission[]
+  reviews LensReview[]
+  authSessions AuthSession[]
+}
+model AuthSession {
+  id String @id @default(cuid())
+  tokenHash String @unique
+  userId String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+model GameSession {
+  id String @id
+  title String
+  joinCode String @unique
+  phase SessionPhase @default(SETUP)
+  revision Int @default(0)
+  teacherId String
+  puzzleData Json?
+  sharedGraph Json?
+  scoring Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  teacher User @relation("TeacherSessions", fields: [teacherId], references: [id])
+  teams Team[]
+  submissions GraphSubmission[]
+}
+model Team {
+  id String @id @default(cuid())
+  name String
+  sessionId String
+  revision Int @default(0)
+  graphState Json?
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  memberships TeamMembership[]
+  submissions GraphSubmission[]
+  @@unique([sessionId, name])
+}
+model TeamMembership {
+  id String @id @default(cuid())
+  teamId String
+  userId String
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([teamId, userId])
+}
+model GraphSubmission {
+  id String @id
+  sessionId String
+  teamId String?
+  playerId String
+  graph Json
+  score Json?
+  submittedAt DateTime @default(now())
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team Team? @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  player User @relation(fields: [playerId], references: [id])
+  reviews LensReview[]
+}
+model LensReview {
+  id String @id @default(cuid())
+  submissionId String
+  reviewerId String
+  content Json
+  createdAt DateTime @default(now())
+  submission GraphSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewer User @relation(fields: [reviewerId], references: [id])
+}
+// Safe migration bridge: the complete legacy state remains atomic while services
+// are progressively normalized into the tables above.
+model LegacyStore {
+  id String @id @default("primary")
+  revision Int @default(0)
+  data Json
+  updatedAt DateTime @updatedAt
+}

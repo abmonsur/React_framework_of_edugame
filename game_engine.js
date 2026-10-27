@@ -19,6 +19,7 @@ const VALID_ROLES = new Set(["teacher", "student"]);
 const PASSWORD_ITERATIONS = 120000;
 const PASSWORD_KEY_LENGTH = 32;
 const PASSWORD_DIGEST = "sha256";
+const AUTH_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function fail(status, message) {
   const error = new Error(message);
@@ -186,6 +187,7 @@ function createAuthSession(store, userId) {
     tokenHash: hashToken(token),
     createdAt: nowIso(),
     lastSeenAt: nowIso(),
+    expiresAt: new Date(Date.now() + AUTH_SESSION_TTL_MS).toISOString(),
   };
   store.sessions.push(session);
   return { token, session };
@@ -207,6 +209,10 @@ function userForToken(store, token) {
   const tokenHash = hashToken(token);
   const session = store.sessions.find((candidate) => candidate.tokenHash === tokenHash);
   if (!session) return null;
+  if (session.expiresAt && Date.parse(session.expiresAt) <= Date.now()) {
+    store.sessions = store.sessions.filter((candidate) => candidate !== session);
+    return null;
+  }
   session.lastSeenAt = nowIso();
   const user = store.users.find((candidate) => candidate.id === session.userId);
   return user || null;
@@ -303,6 +309,9 @@ function requireGame(store, gameId) {
   if (!game.puzzleProgress || typeof game.puzzleProgress !== "object") game.puzzleProgress = {};
   if (!("collaborativePuzzleProgress" in game)) game.collaborativePuzzleProgress = null;
   if (!Array.isArray(game.collaborativeConstructionHistory)) game.collaborativeConstructionHistory = [];
+  if (!Number.isInteger(game.constructionRevision) || game.constructionRevision < 0) {
+    game.constructionRevision = 0;
+  }
   if (!Array.isArray(game.players)) game.players = [];
   if (!Array.isArray(game.sourceTexts)) game.sourceTexts = [];
   if (!Array.isArray(game.nodes)) game.nodes = [];
@@ -320,6 +329,10 @@ function requireGame(store, gameId) {
   game.discussion.updatedAt = String(game.discussion.updatedAt || "");
   collapseSubmittedPuzzleProposals(game);
   return game;
+}
+
+function bumpConstructionRevision(game) {
+  game.constructionRevision = Number(game.constructionRevision || 0) + 1;
 }
 
 function isSubmittedPuzzleProposal(proposal) {
@@ -1038,7 +1051,7 @@ function saveCollaborativePuzzleProgress(store, gameId, userId, input = {}) {
   if (!game.puzzleData?.events?.length) fail(409, "This game does not have an imported puzzle.");
 
   game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, input);
-  game.constructionRevision += 1;
+  bumpConstructionRevision(game);
   return deepClone(game.collaborativePuzzleProgress);
 }
 

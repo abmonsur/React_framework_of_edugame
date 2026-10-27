@@ -1,0 +1,204 @@
+/* Document defaults, typography, shared form controls and hidden semantics. */
+
+/* Document, typography and application-wide controls. */
+
+:root {
+  color-scheme: light;
+  --ink: #18202a;
+  --muted: #687386;
+  --line: #d9dee7;
+  --panel: #ffffff;
+  --wash: #f4f6f9;
+  --accent: #0b6b57;
+  --accent-strong: #084d3f;
+  --warn: #a6401b;
+  --good: #126d32;
+  --bad: #b42318;
+  --shadow: 0 18px 45px rgba(24, 32, 42, 0.1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  min-height: 40px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 0 14px;
+  color: #fff;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+button:hover,
+button:focus-visible {
+  background: var(--accent-strong);
+}
+
+button.secondary {
+  color: var(--accent);
+  background: #fff;
+}
+
+button.secondary:hover,
+button.secondary:focus-visible {
+  color: #fff;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+button:disabled:hover,
+button:disabled:focus-visible {
+  color: #fff;
+  background: var(--accent);
+}
+
+button.secondary:disabled:hover,
+button.secondary:disabled:focus-visible {
+  color: var(--accent);
+  background: #fff;
+}
+
+.eyebrow {
+  margin: 0 0 4px;
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 0;
+  font-size: clamp(1.6rem, 3vw, 2.4rem);
+}
+
+h2 {
+  margin-bottom: 8px;
+  font-size: 1.2rem;
+}
+
+/* Shared multiplayer form controls. */
+
+.mp-form label,
+.mp-inline-form,
+.mp-stack {
+  display: grid;
+  gap: 8px;
+}
+
+.mp-form span,
+.mp-inline-form label,
+.mp-check {
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.mp-form input,
+.mp-form select,
+.mp-form textarea,
+.mp-inline-form input,
+.mp-inline-form select,
+.mp-inline-form textarea,
+.mp-chat-form input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: #fff;
+}
+
+.mp-form textarea,
+.mp-inline-form textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.mp-inline-form {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mp-inline-form:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* Shared check controls. */
+
+.mp-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Hidden semantics. */
+
+[hidden] {
+  display: none !important;
+}
+
+/* Pending form controls and spinner. */
+
+.mp-form.pending button[type="submit"],
+button.mp-btn-loading {
+  position: relative;
+  color: transparent !important;
+}
+
+.mp-form.pending button[type="submit"]::after,
+button.mp-btn-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: mp-auth-spin 0.7s linear infinite;
+}
+
+button.secondary.mp-btn-loading::after {
+  border-color: rgba(0, 0, 0, 0.15);
+  border-top-color: var(--accent);
+}
+
+@keyframes mp-auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Document background. */
+
+body {
+  background: #f5f7f8;
+}

@@ -7,6 +7,12 @@ blob-report/
 
 # Installed dependencies and generated Python caches
 node_modules/
+frontend/public/legacy/
+frontend/dist/
+backend/dist/
+shared/dist/
+.env
+backend/.env
 __pycache__/
 *.py[cod]
 

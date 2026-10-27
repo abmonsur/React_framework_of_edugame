@@ -32,6 +32,14 @@ export function createGameSession({
   // Last-seen etag per game: unchanged games poll as cheap 304s.
   const gameEtags = new Map();
 
+  // React owns the Socket.IO connection during the incremental migration.
+  // Reuse the established load/render path when it reports a server change.
+  window.addEventListener("mosaic:game-changed", (event) => {
+    const gameId = String(event.detail?.gameId || "");
+    if (!gameId || gameId !== state.selectedGameId) return;
+    loadGame(gameId, { conditional: false }).catch((error) => setStatus(error.message, true));
+  });
+
   async function loadGame(gameId = state.selectedGameId, { conditional = true, explicitRefresh = false } = {}) {
     if (!gameId) return;
     const seq = gameLoadSeq;

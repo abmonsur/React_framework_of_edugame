@@ -1,0 +1,1895 @@
+/* Authentication, Home and My Games content, role themes, players and assignments. */
+
+/* Game import controls. */
+
+.mp-zip-import-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.mp-zip-import-form input[type="file"] {
+  max-width: 220px;
+}
+
+/* Player panel. */
+
+.mp-player-panel {
+  grid-column: 1 / -1;
+}
+
+/* Identity, join codes and game lists. */
+
+.mp-badge,
+.mp-code {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid #cfd6e2;
+  border-radius: 999px;
+  color: #334051;
+  background: #f4f7fb;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.mp-code {
+  margin-left: 8px;
+  color: #111827;
+  background: #eef8f4;
+}
+
+.mp-game-list
+/* .mp-chip-list  */
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mp-game-list button {
+  min-height: 34px;
+}
+
+.mp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid #cfd6e2;
+  border-radius: 6px;
+  color: #334051;
+  background: #fff;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+/* Players and removal controls. */
+
+.mp-player-chip {
+  gap: 8px;
+  border-left: 4px solid var(--player-color, #cfd6e2);
+}
+
+.mp-player-color-dot {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--player-color, #617189);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--player-color, #617189) 22%, transparent);
+}
+
+.mp-remove-player-button {
+  min-height: 24px;
+  padding: 3px 7px;
+  border-color: #f0c8b8;
+  color: #8a2f0b;
+  background: #fff5ef;
+  font-size: 0.72rem;
+}
+
+.mp-remove-player-button:hover,
+.mp-remove-player-button:focus-visible {
+  border-color: var(--warn);
+  color: #fff;
+  background: var(--warn);
+}
+
+/* Authentication visibility and landing. */
+
+body.pre-auth .header-actions,
+body.pre-auth .app-shell,
+body.pre-auth .multiplayer-heading,
+body.pre-auth #mpRefreshButton,
+body.pre-auth #mpUserBadge {
+  display: none;
+}
+
+.mp-landing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 48px 16px 56px;
+}
+
+.mp-landing[hidden] {
+  display: none !important;
+}
+
+body.pre-auth .multiplayer-shell {
+  width: min(480px, calc(100% - 32px));
+}
+
+/* In-game lobby visibility. */
+
+body.mp-in-game .mp-lobby-grid {
+  display: none;
+}
+
+/* Role and turn badges. */
+
+.mp-role-badge {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.mp-badge.your-turn {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Authentication landing and dialogs. */
+
+.mp-landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.mp-landing-actions button {
+  font-size: 1.05rem;
+  padding: 12px 36px;
+}
+
+.mp-landing .mp-sample-card {
+  width: min(360px, 100%);
+}
+
+.mp-auth-dialog {
+  border: none;
+  border-radius: 10px;
+  padding: 0;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+.mp-auth-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.mp-auth-dialog .mp-form {
+  width: min(360px, 92vw);
+  border: none;
+  margin: 0;
+}
+
+.mp-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.mp-dialog-sample {
+  gap: 4px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+}
+
+.mp-dialog-sample h3 {
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.mp-auth-dialog .status-line {
+  margin: 0;
+  min-height: 0;
+}
+
+/* Game dashboard, import and join cards. */
+
+.mp-dashboard-intro {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  padding: 8px 4px 18px;
+  border-bottom: 1px solid #e8ecea;
+}
+
+.mp-dashboard-intro h2 {
+  margin: 4px 0 6px;
+  font-size: clamp(1.65rem, 3vw, 2.25rem);
+  line-height: 1.15;
+}
+
+.mp-dashboard-subtitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.98rem;
+}
+
+.mp-lobby-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  margin-top: 8px;
+}
+
+.mp-dashboard-main {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.75fr)
+    minmax(480px, 1.25fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.mp-dashboard-card {
+  border: 1px solid #e1e7e4;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 5px 18px rgba(24, 32, 42, 0.045);
+}
+
+.mp-form.mp-dashboard-card {
+  padding: 22px;
+  background: #ffffff;
+}
+
+.mp-card-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  margin-bottom: 6px;
+}
+
+.mp-card-heading h3 {
+  margin: 0 0 4px;
+  font-size: 1.08rem;
+}
+
+.mp-card-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.mp-card-icon {
+  display: grid;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--accent);
+  background: #eaf6f2;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.mp-dashboard-card input[type="text"],
+.mp-dashboard-card input:not([type]) {
+  min-height: 46px;
+  border-radius: 9px;
+}
+
+.mp-dashboard-card input:focus {
+  border-color: var(--accent);
+  outline: 3px solid rgba(11, 107, 87, 0.11);
+}
+
+.mp-file-upload {
+  gap: 8px !important;
+}
+
+.mp-file-upload-box {
+  display: grid;
+  place-items: center;
+  gap: 7px;
+  padding: 20px 16px;
+  border: 1.5px dashed #b9cbc5;
+  border-radius: 12px;
+  text-align: center;
+  background: #f8fbfa;
+  transition: border-color 160ms ease,
+    background 160ms ease;
+}
+
+.mp-file-upload-box:hover {
+  border-color: var(--accent);
+  background: #f1f8f5;
+}
+
+.mp-upload-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: #e4f3ee;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.mp-file-upload-box strong {
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+
+.mp-file-upload-box small {
+  max-width: 280px;
+  color: var(--muted);
+  font-size: 0.77rem;
+  line-height: 1.4;
+}
+
+.mp-file-upload-box input[type="file"] {
+  width: 100%;
+  margin-top: 5px;
+  padding: 7px;
+  border: 1px solid #dfe6e3;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.mp-primary-action {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 3px;
+  border-radius: 9px;
+  font-weight: 700;
+}
+
+.mp-active-games-card {
+  min-height: 100%;
+  padding: 22px;
+}
+
+.mp-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.mp-section-heading h3 {
+  margin: 2px 0 0;
+  font-size: 1.08rem;
+}
+
+.mp-section-kicker {
+  margin: 0;
+  color: var(--role-accent, var(--accent));
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.mp-count-badge {
+  padding: 5px 10px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: #e9f5f1;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.mp-past-games-card {
+  padding: 22px;
+}
+
+.mp-empty-state {
+  display: grid;
+  place-items: center;
+  min-height: 150px;
+  padding: 26px;
+  border: 1px dashed #d5ddda;
+  border-radius: 12px;
+  text-align: center;
+  background: #fafcfb;
+}
+
+.mp-empty-state-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 9px;
+  place-items: center;
+  border-radius: 50%;
+  color: #718079;
+  background: #edf1ef;
+  font-size: 1.2rem;
+}
+
+.mp-empty-state strong {
+  font-size: 0.92rem;
+}
+
+.mp-empty-state p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+body.mp-student .mp-dashboard-main {
+  grid-template-columns: minmax(280px, 0.65fr)
+    minmax(420px, 1.35fr);
+}
+
+body.mp-student .mp-join-game-card {
+  background: linear-gradient(
+      180deg,
+      #ffffff 0%,
+      #f8fcfa 100%
+    );
+}
+
+.mp-join-code-input {
+  min-height: 54px !important;
+  text-align: center;
+  font-size: 1.2rem !important;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* Responsive: game dashboard. */
+
+@media (max-width: 900px) {
+  .mp-dashboard-main,
+  body.mp-student .mp-dashboard-main {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Responsive: Game list, cards and responsive dashboard. */
+
+@media (max-width: 600px) {
+  .mp-dashboard-intro {
+    padding-bottom: 14px;
+  }
+
+  .mp-form.mp-dashboard-card,
+  .mp-active-games-card,
+  .mp-past-games-card {
+    padding: 16px;
+  }
+}
+
+/* Game list, cards and responsive dashboard. */
+
+.mp-game-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.mp-game-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #dfe6e3;
+  border-radius: 12px;
+  background: #ffffff;
+  transition: transform 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.mp-game-card:hover {
+  transform: translateY(-2px);
+  border-color: #b7cec6;
+  box-shadow: 0 8px 22px rgba(24, 32, 42, 0.08);
+}
+
+.mp-game-card::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  content: "";
+  background: var(--role-accent, var(--accent));
+}
+
+.mp-game-card-content {
+  display: grid;
+  gap: 18px;
+  padding: 18px 18px 16px 21px;
+}
+
+.mp-game-card-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.mp-game-card-title-group {
+  min-width: 0;
+}
+
+.mp-game-card-title-group h4 {
+  margin: 0 0 5px;
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.mp-game-card-phase {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.mp-game-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  color: #126d32;
+  background: #edf8f1;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mp-game-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22a447;
+}
+
+.mp-game-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding-top: 13px;
+  border-top: 1px solid #edf0ef;
+}
+
+.mp-game-card-helper {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.mp-open-game-button {
+  min-height: 34px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--role-accent, var(--accent));
+  background: var(--role-soft, #edf7f3);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.mp-open-game-button:hover:not(:disabled),
+.mp-open-game-button:focus-visible {
+  color: #ffffff;
+  background: var(--role-accent, var(--accent));
+}
+
+.mp-games-empty {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  padding: 28px;
+  border: 1px dashed #d5ddda;
+  border-radius: 12px;
+  text-align: center;
+  background: #fafcfb;
+}
+
+.mp-games-empty-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 9px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: #e8f4f0;
+  font-size: 1.2rem;
+}
+
+.mp-games-empty strong {
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.mp-games-empty p {
+  max-width: 320px;
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+/* Responsive: Game list, cards and responsive dashboard. */
+
+@media (min-width: 1200px) {
+  .mp-active-games-card .mp-game-list {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .mp-game-card-heading,
+  .mp-game-card-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .mp-open-game-button {
+    width: 100%;
+  }
+}
+
+/* Role theme variables and dashboard accents. */
+
+body.mp-teacher {
+  --role-accent: #0b735f;
+  --role-accent-dark: #075b4b;
+  --role-soft: #eaf6f2;
+  --role-soft-strong: #dcefe9;
+}
+
+body.mp-student {
+  --role-accent: #2563a6;
+  --role-accent-dark: #1d4f87;
+  --role-soft: #edf4fc;
+  --role-soft-strong: #dceafa;
+}
+
+body.mp-teacher .mp-dashboard-intro .eyebrow,
+body.mp-student .mp-dashboard-intro .eyebrow {
+  color: var(--role-accent);
+}
+
+body.mp-teacher .mp-card-icon,
+body.mp-student .mp-card-icon {
+  color: var(--role-accent);
+  background: var(--role-soft);
+}
+
+body.mp-student button.secondary {
+  color: var(--role-accent);
+  border-color: #b9d3ef;
+  background: #ffffff;
+}
+
+/* Student application range accent. */
+
+body.mp-student input[type="range"] {
+  accent-color: var(--role-accent);
+}
+
+/* Join actions and count badges. */
+
+body.mp-student .mp-join-game-card .mp-primary-action {
+  border-color: var(--role-accent);
+  background: var(--role-accent);
+}
+
+body.mp-student .mp-join-game-card .mp-primary-action:hover {
+  border-color: var(--role-accent-dark);
+  background: var(--role-accent-dark);
+}
+
+body.mp-teacher .mp-count-badge,
+body.mp-student .mp-count-badge {
+  color: var(--role-accent);
+  background: var(--role-soft);
+}
+
+/* Student assignments and join code. */
+
+body.mp-student .mp-student-column {
+  border-color: #d7e4f2;
+  background: linear-gradient(
+      180deg,
+      #f3f7fc 0%,
+      #f8fafd 100%
+    );
+}
+
+body.mp-student .mp-student-count {
+  color: #1d4f87;
+  background: #dceafa;
+}
+
+body.mp-student .mp-student-list .mp-player-chip {
+  border-left-color: #2563a6;
+}
+
+body.mp-student .mp-player-color-dot {
+  background: #2563a6;
+}
+
+body.mp-student #mpJoinCode {
+  color: #1d4f87;
+  border-color: #cddff4;
+  background: #edf4fc;
+}
+
+/* Page views, Home forms and My Games content. */
+
+.mp-page-view {
+  padding: 24px 18px 20px;
+}
+
+.mp-home-hero {
+  max-width: 680px;
+  margin: 0 auto 18px;
+  text-align: center;
+}
+
+.mp-home-hero .eyebrow {
+  color: var(--role-accent, var(--accent));
+}
+
+.mp-home-hero h1 {
+  margin: 4px 0 6px;
+  color: var(--ink);
+  font-size: clamp(1.7rem, 3vw, 2.15rem);
+  line-height: 1.1;
+}
+
+.mp-home-hero > p:last-child {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.mp-home-action-wrapper {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.mp-home-action-card {
+  display: grid;
+  width: min(100%, 520px);
+  gap: 14px;
+  padding: 22px 26px;
+  border: 1px solid #dde5e1;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(24, 32, 42, 0.06);
+}
+
+.mp-home-action-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--role-accent, var(--accent));
+  background: var(--role-soft, #eaf6f2);
+  font-size: 1.35rem;
+  font-weight: 850;
+}
+
+.mp-home-action-heading {
+  text-align: center;
+}
+
+.mp-home-action-heading p {
+  margin: 0 0 5px;
+  color: var(--role-accent, var(--accent));
+  font-size: 0.67rem;
+  font-weight: 850;
+  letter-spacing: 0.12em;
+}
+
+.mp-home-action-heading h2 {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: 1.25rem;
+}
+
+.mp-home-action-heading span {
+  display: block;
+  max-width: 390px;
+  margin: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.mp-home-form-fields {
+  display: grid;
+  gap: 16px;
+}
+
+.mp-home-form-fields label {
+  display: grid;
+  gap: 7px;
+  color: #5e6965;
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.mp-home-form-fields input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 13px;
+  border: 1px solid #d6dfdb;
+  border-radius: 9px;
+  background: #ffffff;
+}
+
+.mp-home-form-fields input:focus {
+  border-color: var(--role-accent, var(--accent));
+  outline: 3px solid
+    color-mix(
+      in srgb,
+      var(--role-accent, var(--accent)) 12%,
+      transparent
+    );
+}
+
+.mp-home-upload {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px 14px;
+  border: 1.5px dashed #bdcbc5;
+  border-radius: 10px;
+  text-align: left;
+  background: #fafcfb;
+}
+
+.mp-home-upload-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--role-accent, var(--accent));
+  background: var(--role-soft, #eaf6f2);
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.mp-home-upload small {
+  color: var(--muted);
+}
+
+.mp-home-upload input[type="file"] {
+  min-height: auto;
+  background: #ffffff;
+}
+
+.mp-home-primary-action {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--role-accent, var(--accent));
+  border-radius: 9px;
+  color: #ffffff;
+  background: var(--role-accent, var(--accent));
+  font-weight: 800;
+}
+
+.mp-home-primary-action:hover {
+  border-color: var(--role-accent-dark, var(--accent));
+  background: var(--role-accent-dark, var(--accent));
+}
+
+.mp-games-section {
+  margin-top: 28px;
+  padding: 24px;
+  border: 1px solid #e0e6e3;
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+.mp-games-section .mp-game-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mp-completed-games-section {
+  margin-top: 22px;
+}
+
+/* Responsive: page and Home content. */
+
+@media (max-width: 900px) {
+  .mp-games-section .mp-game-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .mp-page-view {
+    padding:
+      30px 4px
+      20px;
+  }
+
+  .mp-home-action-card {
+    padding: 22px 18px;
+  }
+}
+
+/* Home ZIP upload. */
+
+.mp-home-upload-icon {
+  grid-row: 1 / 3;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+}
+
+.mp-home-upload strong {
+  align-self: end;
+  font-size: 0.82rem;
+}
+
+.mp-home-upload small {
+  align-self: start;
+  font-size: 0.7rem;
+}
+
+.mp-home-upload input[type="file"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px;
+}
+
+/* Player assignments and responsive roster. */
+
+.mp-setup-assignments {
+  padding: 20px;
+}
+
+.mp-setup-section-title {
+  margin: 0 0 16px;
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.mp-assignment-layout {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.22fr)
+    minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.mp-student-column {
+  padding: 16px;
+  border: 1px solid #dfe8e4;
+  border-radius: 12px;
+  background: linear-gradient(
+      180deg,
+      #f4faf7 0%,
+      #f8fbfa 100%
+    );
+}
+
+.mp-student-column-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.mp-student-column-heading h4 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.mp-student-count {
+  display: grid;
+  min-width: 25px;
+  height: 25px;
+  padding: 0 7px;
+  place-items: center;
+  border-radius: 999px;
+  color: #08705c;
+  background: #dff2ec;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.mp-student-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mp-student-list .mp-player-chip {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid #e0e7e4;
+  border-left: 3px solid var(--player-color, #0b735f);
+  border-radius: 9px;
+  background: #ffffff;
+  box-sizing: border-box;
+}
+
+.mp-student-list .mp-player-chip > span:nth-child(2) {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-student-list .mp-player-chip small {
+  display: none;
+}
+
+.mp-student-list .mp-remove-player-button {
+  margin-left: auto;
+  padding: 5px 9px;
+  border: 1px solid #f0c4b4;
+  border-radius: 7px;
+  color: #9a3c17;
+  background: #fff6f2;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.mp-student-list .mp-remove-player-button:hover {
+  border-color: #dc9f88;
+  background: #ffede5;
+}
+
+.mp-assignment-content {
+  display: grid;
+  grid-template-rows: auto auto;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mp-source-text-panel,
+.mp-node-assignment-panel {
+  border: 1px solid #dfe5e9;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.mp-assignment-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 8px;
+}
+
+.mp-assignment-panel-heading h4 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.mp-source-text-content {
+  padding: 0 16px 16px;
+}
+
+.mp-source-text-content .mp-text-card {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mp-source-text-content .mp-text-card strong {
+  display: none;
+}
+
+.mp-source-text-content .mp-text-card p {
+  margin: 0;
+  color: #344253;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.mp-node-assignment-panel {
+  padding-bottom: 12px;
+}
+
+.mp-node-assignments {
+  margin: 0 14px;
+}
+
+.mp-node-assignments summary {
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: #667487;
+  background: #f4f6f8;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 700;
+  list-style-position: inside;
+}
+
+.mp-node-assignments summary:hover {
+  color: #0b735f;
+  background: #eef5f2;
+}
+
+.mp-node-assignments[open] summary {
+  margin-bottom: 12px;
+}
+
+/* .mp-node-assignments .mp-chip-list {
+  padding: 4px 2px 2px;
+} */
+
+/* Responsive: Player assignments and responsive roster. */
+
+@media (max-width: 850px) {
+  .mp-assignment-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .mp-student-column {
+    min-height: auto;
+  }
+
+  .mp-student-list {
+    display: grid;
+
+    grid-template-columns:
+      repeat(auto-fit, minmax(180px, 1fr));
+  }
+}
+
+/* Teacher player chip presentation. */
+
+/* =========================================================
+   TEACHER PLAYER COLORS
+   Keep all teacher-view player indicators green
+   ========================================================= */
+body.mp-teacher .mp-player-chip {
+  --player-color: #0b735f !important;
+  border-left-color: #0b735f !important;
+}
+
+body.mp-teacher .mp-player-color-dot {
+  background: #0b735f !important;
+  border-color: #0b735f !important;
+}
+
+/* Assignment workspace content. */
+
+/* =========================================================
+   WORKSPACE TAB - SOURCE & ASSIGNMENTS
+   Expand source content when Players column is hidden
+   ========================================================= */
+#mpAssignmentsWorkspace .mp-assignment-layout:has(#mpPlayersWorkspace[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#mpAssignmentsWorkspace #mpSourceWorkspace {
+  width: 100%;
+  min-width: 0;
+}
+
+#mpAssignmentsWorkspace #mpSourceWorkspace:not([hidden]) {
+  grid-column: 1 / -1;
+}
+
+/* Make source/node panels use the full available width */
+#mpAssignmentsWorkspace .mp-source-text-panel,
+#mpAssignmentsWorkspace .mp-node-assignment-panel {
+  width: 100%;
+  max-width: none;
+}
+
+/* Players workspace layout. */
+
+/* Players workspace: centered layout. */
+/* The Players workspace replaces the two-column assignment layout. */
+#mpAssignmentsWorkspace:has(#mpPlayersWorkspace:not([hidden]))
+.mp-assignment-layout {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+
+  width: 100%;
+  grid-template-columns: none !important;
+}
+
+/* Center the actual Players card */
+#mpAssignmentsWorkspace
+#mpPlayersWorkspace:not([hidden]) {
+  display: block !important;
+
+  width: min(520px, calc(100% - 48px)) !important;
+  max-width: 520px !important;
+
+  margin: 0 auto !important;
+
+  grid-column: auto !important;
+  grid-row: auto !important;
+  justify-self: center !important;
+  align-self: center !important;
+}
+
+/* Vertical player list */
+#mpPlayersWorkspace:not([hidden]) .mp-student-list {
+  display: flex !important;
+  flex-direction: column;
+  gap: 10px;
+
+  width: 100%;
+}
+
+/* Players tab — plain clean container */
+#mpPlayersWorkspace:not([hidden]) {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Header roster trigger and player card. */
+
+.mp-header-players-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 5px 9px;
+
+  background: transparent;
+  border: 1px solid #d7dee7;
+  border-radius: 7px;
+
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+
+  cursor: pointer;
+}
+
+.mp-header-players-button:hover {
+  background: #f8fafc;
+}
+
+.mp-header-player-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+
+  border-radius: 10px;
+
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Teacher */
+body.mp-teacher .mp-header-player-count {
+  background: #e6f5f1;
+  color: #0b735f;
+}
+
+/* Student */
+body.mp-student .mp-header-player-count {
+  background: #edf4fc;
+  color: #2563a6;
+}
+
+/* Floating players card */
+.mp-header-players-card {
+  position: absolute;
+
+  top: calc(100% + 10px);
+  left: 0;
+
+  width: 240px;
+
+  padding: 14px;
+
+  background: #fff;
+  border: 1px solid #dbe3ec;
+  border-radius: 10px;
+
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.12),
+    0 3px 8px rgba(15, 23, 42, 0.06);
+
+  z-index: 200;
+}
+
+.mp-header-player-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+
+  padding: 8px 4px;
+
+  border-bottom: 1px solid #eef2f6;
+
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-header-player-row:last-child {
+  border-bottom: none;
+}
+
+/* Header roster, avatars, person icon and chevron. */
+
+.mp-header-players-wrapper {
+  position: relative;
+}
+
+/* Main roster trigger */
+.mp-header-players-button {
+  appearance: none;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+
+  padding: 7px 11px 7px 8px;
+
+  background: #fff;
+  border: 1px solid #d9e1e8;
+  border-radius: 10px;
+
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+
+  cursor: pointer;
+
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.mp-header-players-button:hover {
+  background: #fff;
+  border-color: #b8c4d0;
+
+  box-shadow:
+    0 3px 8px rgba(15, 23, 42, 0.08);
+
+  transform: translateY(-1px);
+}
+
+.mp-header-players-chevron {
+  margin-left: 2px;
+
+  color: #94a3b8;
+  font-size: 15px;
+
+  transition: transform 0.15s ease;
+}
+
+.mp-header-players-button[aria-expanded="true"]
+.mp-header-players-chevron {
+  transform: rotate(180deg);
+}
+
+/* ================================
+   ROSTER POPOVER
+   ================================ */
+.mp-header-players-card {
+  position: absolute;
+
+  top: calc(100% + 10px);
+  left: 0;
+
+  width: 280px;
+
+  padding: 0;
+
+  background: #fff;
+  border: 1px solid #dce3ea;
+  border-radius: 12px;
+
+  box-shadow:
+    0 14px 35px rgba(15, 23, 42, 0.14),
+    0 3px 8px rgba(15, 23, 42, 0.06);
+
+  overflow: hidden;
+
+  z-index: 300;
+}
+
+.mp-header-players-card[hidden] {
+  display: none;
+}
+
+/* Card heading */
+.mp-header-players-card-header {
+  padding: 15px 16px 12px;
+
+  border-bottom: 1px solid #edf1f5;
+}
+
+.mp-header-players-card-header strong {
+  display: block;
+
+  margin-bottom: 2px;
+
+  color: #172033;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.mp-header-players-card-header span {
+  color: #7b8798;
+  font-size: 12px;
+}
+
+/* Players */
+.mp-header-players-list {
+  padding: 6px;
+}
+
+.mp-header-player-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+
+  padding: 10px;
+
+  border-radius: 8px;
+}
+
+.mp-header-player-row:hover {
+  background: #f8fafc;
+}
+
+/* Larger roster avatar */
+.mp-header-player-avatar {
+  width: 34px;
+  height: 34px;
+
+  flex: 0 0 34px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border-radius: 50%;
+
+  font-size: 13px;
+  font-weight: 800;
+}
+
+body.mp-teacher .mp-header-player-avatar {
+  background: #e6f5f1;
+  color: #0b735f;
+}
+
+body.mp-student .mp-header-player-avatar {
+  background: #edf4fc;
+  color: #2563a6;
+}
+
+.mp-header-player-details {
+  min-width: 0;
+
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-header-player-details strong {
+  color: #1e293b;
+
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mp-header-player-details span {
+  margin-top: 1px;
+
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+/* Single black person icon */
+.mp-header-single-person {
+  position: relative;
+  width: 16px;
+  height: 18px;
+  flex: 0 0 16px;
+}
+
+/* Head */
+.mp-header-single-person::before {
+  content: "";
+  position: absolute;
+
+  width: 7px;
+  height: 7px;
+
+  top: 1px;
+  left: 4.5px;
+
+  background: #334155;
+  border-radius: 50%;
+}
+
+/* Body */
+.mp-header-single-person::after {
+  content: "";
+  position: absolute;
+
+  width: 12px;
+  height: 8px;
+
+  left: 2px;
+  bottom: 1px;
+
+  background: #334155;
+  border-radius: 7px 7px 3px 3px;
+}
+
+/* Make sure chevron has space */
+.mp-header-players-chevron {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+
+  margin-left: 3px;
+  margin-right: 1px;
+  margin-top: -4px;
+
+  flex: 0 0 8px;
+
+  border-right: 2px solid #475569;
+  border-bottom: 2px solid #475569;
+
+  transform: rotate(45deg);
+
+  transition:
+    transform 0.18s ease,
+    margin-top 0.18s ease;
+}
+
+/* Arrow points upward when opened */
+.mp-header-players-button[aria-expanded="true"]
+.mp-header-players-chevron {
+  transform: rotate(225deg);
+  margin-top: 4px;
+}
+
+/* Student active and completed game presentation. */
+
+/* Student - Active game badge */
+body.mp-student .mp-game-status {
+  background: #edf4fc;
+  color: #2563a6;
+}
+
+body.mp-student .mp-game-status-dot {
+  background: #2563a6;
+}
+
+/* Keep the completed-games list itself normal */
+body.mp-student #mpPastGamesList {
+  background: transparent;
+}
+
+/* Student - empty completed games card */
+body.mp-student #mpPastGamesList .mp-games-empty {
+  background: #f8fbff;
+  border-color: #dceafa;
+}
+
+/* Student - empty-state check icon */
+body.mp-student #mpPastGamesList .mp-games-empty-icon {
+  background: #edf4fc;
+  color: #2563a6;
+}
+
+/* Home actions, join controls and authentication welcome. */
+
+/* Home: role-specific actions. */
+#mpHomeView{
+  display:flex;
+  justify-content:center;
+  align-items:flex-start;
+  min-height:calc(100vh - 110px);
+  padding:64px 24px 40px;
+}
+
+#mpHomeView[hidden]{
+  display:none!important;
+}
+
+.mp-home-action-wrapper{
+  width:100%;
+  display:flex;
+  justify-content:center;
+}
+
+.mp-home-action-card{
+  width:min(620px,100%);
+  margin:0;
+  padding:32px;
+  background:#fff;
+  border:1px solid #dbe3ec;
+  border-radius:16px;
+  box-shadow:0 10px 30px rgba(15,23,42,.06);
+}
+
+.mp-home-action-card[hidden]{
+  display:none!important;
+}
+
+.mp-home-action-heading{
+  text-align:left;
+  margin-bottom:28px;
+  padding-bottom:20px;
+  border-bottom:1px solid #e5eaf0;
+}
+
+.mp-home-action-heading h2{
+  margin:0 0 6px;
+  color:#172033;
+  font-size:25px;
+  font-weight:750;
+  line-height:1.2;
+}
+
+.mp-home-action-heading span{
+  display:block;
+  margin:0;
+  color:#64748b;
+  font-size:14px;
+  line-height:1.5;
+}
+
+.mp-home-form-fields{
+  display:flex;
+  flex-direction:column;
+  gap:20px;
+}
+
+.mp-home-form-fields label{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.mp-home-form-fields label>span{
+  color:#475569;
+  font-size:13px;
+  font-weight:700;
+}
+
+.mp-home-form-fields input:not([type="file"]){
+  width:100%;
+  height:48px;
+  padding:0 14px;
+  border:1px solid #cfd8e3;
+  border-radius:9px;
+  background:#fff;
+  color:#172033;
+  font:inherit;
+  box-sizing:border-box;
+}
+
+.mp-home-upload{
+  display:grid;
+  grid-template-columns:40px 1fr;
+  gap:4px 12px;
+  align-items:center;
+  padding:16px;
+  border:1px dashed #b8c7d5;
+  border-radius:10px;
+  background:#fafcfd;
+}
+
+.mp-home-upload-icon{
+  grid-row:1 / 3;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:38px;
+  height:38px;
+  border-radius:50%;
+  font-size:20px;
+  font-weight:700;
+}
+
+.mp-home-upload-text{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+
+.mp-home-upload-text strong{
+  color:#334155;
+  font-size:14px;
+}
+
+.mp-home-upload-text small{
+  color:#64748b;
+  font-size:12px;
+}
+
+.mp-home-upload input[type="file"]{
+  grid-column:1 / -1;
+  width:100%;
+  margin-top:10px;
+}
+
+.mp-home-primary-action{
+  width:100%;
+  min-height:48px;
+  margin-top:24px;
+  border:0;
+  border-radius:9px;
+  color:#fff;
+  font-size:15px;
+  font-weight:750;
+  cursor:pointer;
+}
+
+/* Teacher — green */
+body.mp-teacher .mp-home-primary-action{
+  background:#0b735f;
+}
+
+body.mp-teacher .mp-home-primary-action:hover{
+  background:#075b4b;
+}
+
+body.mp-teacher .mp-home-upload-icon{
+  background:#eaf6f2;
+  color:#0b735f;
+}
+
+/* Student — blue */
+body.mp-student .mp-home-primary-action{
+  background:#2563a6;
+}
+
+body.mp-student .mp-home-primary-action:hover{
+  background:#1d4f87;
+}
+
+body.mp-student .mp-home-upload-icon{
+  background:#edf4fc;
+  color:#2563a6;
+}
+
+.mp-join-code-input{
+  height:56px!important;
+  text-align:center;
+  font-size:20px!important;
+  font-weight:750;
+  letter-spacing:4px;
+  text-transform:uppercase;
+}
+
+.mp-join-code-input::placeholder{
+  color:#94a3b8;
+  opacity:1;
+}
+
+.mp-auth-welcome{
+  text-align:center;
+  margin-bottom:26px;
+}
+
+.mp-auth-eyebrow{
+  margin:0 0 7px;
+  color:#0b735f;
+  font-size:12px;
+  font-weight:800;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+}
+
+.mp-auth-welcome h1{
+  margin:0 0 8px;
+  color:#172033;
+  font-size:32px;
+  font-weight:800;
+  line-height:1.15;
+}
+
+.mp-auth-welcome>p:last-child{
+  margin:0;
+  color:#64748b;
+  font-size:15px;
+  line-height:1.5;
+}
+
+.mp-landing{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  width:100%;
+  padding-top:54px;
+}
+
+.mp-landing-actions{
+  display:flex;
+  justify-content:center;
+  gap:12px;
+  margin-bottom:20px;
+}
+
+.mp-sample-card{
+  width:min(420px,calc(100% - 32px));
+  box-sizing:border-box;
+}
+
+/* Completed game cards and actions. */
+
+.mp-completed-game-card{
+  background:#fff;
+  border-color:#dbe3ec;
+}
+
+.mp-game-status-completed{
+  background:#f1f5f9!important;
+  color:#64748b!important;
+}
+
+.mp-game-status-completed .mp-game-status-dot{
+  background:#94a3b8!important;
+}
+
+.mp-completed-game-card .mp-open-game-button{
+  background:#fff;
+  color:#475569;
+  border:1px solid #cbd5e1;
+}
+
+.mp-completed-game-card .mp-open-game-button:hover{
+  background:#f8fafc;
+  border-color:#94a3b8;
+}

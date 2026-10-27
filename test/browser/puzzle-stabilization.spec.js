@@ -102,3 +102,60 @@ test("changed polling cannot reconstruct an active private piece drag", async ({
   await expect(source).toBeVisible();
   expect(await student.evaluate(() => document.querySelector("#puzzleBoard .argument-piece-layer") === window.dragLayer)).toBe(true);
 });
+
+test("piece and connector gestures clean up on cancel, outside release, and reset", async ({ classroom }) => {
+  const teacher = await classroom.actor(); const imported = await createImported(teacher);
+  const student = await classroom.actor("maya"); await join(student, imported.joinCode); await phase(teacher, "initial_proposals");
+
+  await student.locator('#puzzleEventColumn [data-event-id="event-1"]').click();
+  const agent = student.locator('#puzzleArgumentColumn .argument-piece[data-argument-id="event-1:agent"]');
+  const patient = student.locator('#puzzleArgumentColumn .argument-piece[data-argument-id="event-1:patient"]');
+  const agentBox = await agent.boundingBox();
+  await student.evaluate(() => {
+    window.lastPuzzlePointerId = null;
+    document.addEventListener("pointerdown", event => { window.lastPuzzlePointerId = event.pointerId; }, { capture: true, once: true });
+  });
+  await student.mouse.move(agentBox.x + agentBox.width / 2, agentBox.y + agentBox.height / 2);
+  await student.mouse.down();
+  await student.mouse.move(agentBox.x + agentBox.width / 2 + 12, agentBox.y + agentBox.height / 2, { steps: 2 });
+  await expect(student.locator(".story-argument-drag-chip")).toHaveCount(1);
+
+  // A second pointer must not replace the active gesture.
+  await patient.dispatchEvent("pointerdown", { pointerId: 99, pointerType: "touch", button: 0, isPrimary: false });
+  await expect(student.locator(".story-argument-drag-chip")).toHaveCount(1);
+  await student.evaluate(() => document.dispatchEvent(new PointerEvent("pointercancel", {
+    bubbles: true, pointerId: window.lastPuzzlePointerId, pointerType: "mouse",
+  })));
+  await expect(student.locator(".story-argument-drag-chip")).toHaveCount(0);
+  await expect(agent).not.toHaveClass(/moving/);
+  await student.mouse.up();
+
+  // Releasing away from the board is an invalid move, not a stranded piece.
+  const patientBox = await patient.boundingBox();
+  await student.mouse.move(patientBox.x + patientBox.width / 2, patientBox.y + patientBox.height / 2);
+  await student.mouse.down();
+  await student.mouse.move(4, 4, { steps: 8 });
+  await student.mouse.up();
+  await expect(patient).toBeVisible();
+  await expect(student.locator(".story-argument-drag-chip")).toHaveCount(0);
+
+  // Reset while a piece is moving must remove body-level previews/listeners.
+  await student.mouse.move(agentBox.x + agentBox.width / 2, agentBox.y + agentBox.height / 2);
+  await student.mouse.down();
+  await student.mouse.move(agentBox.x + agentBox.width / 2 + 12, agentBox.y + agentBox.height / 2, { steps: 2 });
+  await expect(student.locator(".story-argument-drag-chip")).toHaveCount(1);
+  await student.evaluate(() => document.querySelector("#newPuzzleButton").click());
+  await expect(student.locator(".story-argument-drag-chip, .argument-piece.moving")).toHaveCount(0);
+  await student.mouse.up();
+
+  // A connector is a rendered arrow while held; reset must cancel it as well.
+  await student.locator('#puzzleEventColumn [data-event-id="event-1"]').click();
+  const label = student.locator('#puzzleBoard .argument-edge-label[data-edge-id="event-1:agent"]');
+  await label.dispatchEvent("pointerdown", { pointerId: 77, pointerType: "touch", button: 0, isPrimary: true });
+  await expect(student.locator("body")).toHaveClass(/connector-dragging/);
+  await student.evaluate(() => document.querySelector("#newPuzzleButton").click());
+  await expect(student.locator("body")).not.toHaveClass(/connector-dragging/);
+
+  // Normal movement remains available after every interrupted gesture.
+  await placeAgent(student);
+});

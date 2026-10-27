@@ -22,6 +22,30 @@ export function createPuzzleInteractions({
 const boardZooms = new WeakMap();
 let selectedGridPiece = null;
 let gridEscapeBound = false;
+function hasActiveInteraction() {
+  return Boolean(state.activeDrag || state.activeEventDrag || state.activeConnector
+    || state.activeImageDrag || state.activeBoardPan);
+}
+function capturePointer(pointerId, cancel) {
+  const target = document.body;
+  try {
+    target.setPointerCapture?.(pointerId);
+  } catch {
+    // Synthetic events and browser-level cancellation may not have a capturable pointer.
+  }
+  target.addEventListener("lostpointercapture", cancel);
+  return target;
+}
+function releaseCapturedPointer(interaction, cancel) {
+  const target = interaction?.captureTarget;
+  if (!target) return;
+  target.removeEventListener("lostpointercapture", cancel);
+  try {
+    if (target.hasPointerCapture?.(interaction.pointerId)) target.releasePointerCapture(interaction.pointerId);
+  } catch {
+    // The browser may already have released capture during cancellation.
+  }
+}
 function selectGridPiece(piece) {
   if (selectedGridPiece) {
     selectedGridPiece.classList.remove("grid-piece-selected");
@@ -51,7 +75,7 @@ function connectSelectedGridPiece(slot) {
   scheduleArgumentGraphUpdate();
 }
 function beginGridPieceGesture(event, piece) {
-  if (event.button !== 0 || !puzzleIsInteractive() || state.activeDrag) return;
+  if (event.button !== 0 || !puzzleIsInteractive() || hasActiveInteraction()) return;
   event.preventDefault();
   const id = event.pointerId;
   const captureTarget = document.body;
@@ -283,7 +307,7 @@ function restorePuzzleViewportFocalPoint(focalPoint) {
 
 function startBoardPan(event) {
   if (event.button !== undefined && event.button !== 0) return;
-  if (state.activeDrag || state.activeConnector || state.activeImageDrag) return;
+  if (hasActiveInteraction()) return;
   if (!isBoardPanStartTarget(event.target)) return;
 
   event.preventDefault();
@@ -300,6 +324,7 @@ function startBoardPan(event) {
   els.puzzleBoardViewport.addEventListener("pointermove", moveBoardPan);
   els.puzzleBoardViewport.addEventListener("pointerup", finishBoardPan, { once: true });
   els.puzzleBoardViewport.addEventListener("pointercancel", cancelBoardPan, { once: true });
+  els.puzzleBoardViewport.addEventListener("lostpointercapture", cancelBoardPan, { once: true });
 }
 
 function moveBoardPan(event) {
@@ -324,6 +349,7 @@ function cleanupBoardPan(pointerId) {
   els.puzzleBoardViewport.removeEventListener("pointermove", moveBoardPan);
   els.puzzleBoardViewport.removeEventListener("pointerup", finishBoardPan);
   els.puzzleBoardViewport.removeEventListener("pointercancel", cancelBoardPan);
+  els.puzzleBoardViewport.removeEventListener("lostpointercapture", cancelBoardPan);
   try {
     els.puzzleBoardViewport.releasePointerCapture?.(pointerId);
   } catch {
@@ -459,6 +485,7 @@ function enableStoryEventClusterInteractions(cluster) {
 
 function startImageBoxMove(event, node) {
   if (event.button !== undefined && event.button !== 0) return;
+  if (!puzzleIsInteractive() || hasActiveInteraction()) return;
   event.preventDefault();
 
   state.activeImageDrag = {
@@ -467,7 +494,9 @@ function startImageBoxMove(event, node) {
     startY: Number(node.dataset.moveY) || 0,
     pointerX: event.clientX,
     pointerY: event.clientY,
+    pointerId: event.pointerId,
   };
+  state.activeImageDrag.captureTarget = capturePointer(event.pointerId, cancelImageBoxMove);
 
   node.classList.add("moving");
   document.addEventListener("pointermove", moveImageBox);
@@ -477,7 +506,7 @@ function startImageBoxMove(event, node) {
 
 function moveImageBox(event) {
   const drag = state.activeImageDrag;
-  if (!drag) return;
+  if (!drag || event.pointerId !== drag.pointerId) return;
 
   const nextX = drag.startX + (event.clientX - drag.pointerX) / state.boardZoom;
   const nextY = drag.startY + (event.clientY - drag.pointerY) / state.boardZoom;
@@ -485,22 +514,25 @@ function moveImageBox(event) {
   scheduleArgumentGraphUpdate();
 }
 
-function finishImageBoxMove() {
-  if (!state.activeImageDrag) return;
+function finishImageBoxMove(event) {
+  if (!state.activeImageDrag || event.pointerId !== state.activeImageDrag.pointerId) return;
 
   document.removeEventListener("pointermove", moveImageBox);
   document.removeEventListener("pointercancel", cancelImageBoxMove);
+  releaseCapturedPointer(state.activeImageDrag, cancelImageBoxMove);
   state.activeImageDrag.node.classList.remove("moving");
   state.activeImageDrag = null;
   scheduleArgumentGraphUpdate();
 }
 
-function cancelImageBoxMove() {
+function cancelImageBoxMove(event) {
   const drag = state.activeImageDrag;
-  if (!drag) return;
+  if (!drag || (event?.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
 
   document.removeEventListener("pointermove", moveImageBox);
   document.removeEventListener("pointerup", finishImageBoxMove);
+  document.removeEventListener("pointercancel", cancelImageBoxMove);
+  releaseCapturedPointer(drag, cancelImageBoxMove);
   setImageBoxPosition(drag.node, drag.startX, drag.startY);
   drag.node.classList.remove("moving");
   state.activeImageDrag = null;
@@ -532,6 +564,7 @@ function syncClusterArgumentTargets(cluster) {
 function startConnectorDrag(event, argumentId) {
   if (!puzzleIsInteractive()) return;
   if (event.button !== undefined && event.button !== 0) return;
+  if (hasActiveInteraction()) return;
   event.preventDefault();
 
   state.activeConnector = {
@@ -539,7 +572,9 @@ function startConnectorDrag(event, argumentId) {
     x: event.clientX,
     y: event.clientY,
     currentPiece: null,
+    pointerId: event.pointerId,
   };
+  state.activeConnector.captureTarget = capturePointer(event.pointerId, cancelConnectorDrag);
 
   document.body.classList.add("connector-dragging");
   setCurrentConnectorPiece(pieceFromPoint(event.clientX, event.clientY));
@@ -552,7 +587,7 @@ function startConnectorDrag(event, argumentId) {
 
 function moveConnector(event) {
   const connector = state.activeConnector;
-  if (!connector) return;
+  if (!connector || event.pointerId !== connector.pointerId) return;
 
   connector.x = event.clientX;
   connector.y = event.clientY;
@@ -562,7 +597,7 @@ function moveConnector(event) {
 
 function finishConnectorDrag(event) {
   const connector = state.activeConnector;
-  if (!connector) return;
+  if (!connector || event.pointerId !== connector.pointerId) return;
 
   document.removeEventListener("pointermove", moveConnector);
   document.removeEventListener("pointercancel", cancelConnectorDrag);
@@ -578,14 +613,19 @@ function finishConnectorDrag(event) {
   scheduleArgumentGraphUpdate();
 }
 
-function cancelConnectorDrag() {
+function cancelConnectorDrag(event) {
+  const connector = state.activeConnector;
+  if (!connector || (event?.pointerId !== undefined && event.pointerId !== connector.pointerId)) return;
   document.removeEventListener("pointermove", moveConnector);
   document.removeEventListener("pointerup", finishConnectorDrag);
+  document.removeEventListener("pointercancel", cancelConnectorDrag);
   cleanupConnectorDrag();
   scheduleArgumentGraphUpdate();
 }
 
 function cleanupConnectorDrag() {
+  const connector = state.activeConnector;
+  releaseCapturedPointer(connector, cancelConnectorDrag);
   setCurrentConnectorPiece(null);
   document.body.classList.remove("connector-dragging");
   state.activeConnector = null;
@@ -683,6 +723,7 @@ function placeEventInNextGridSlot(card) {
 function startEventMove(event, card) {
   if (event.button !== undefined && event.button !== 0) return;
   if (!puzzleIsInteractive()) return;
+  if (hasActiveInteraction()) return;
   event.preventDefault();
 
   const originParent = card.parentElement;
@@ -710,7 +751,9 @@ function startEventMove(event, card) {
     offsetX: event.clientX - rect.left,
     offsetY: event.clientY - rect.top,
     placed: false,
+    pointerId: event.pointerId,
   };
+  state.activeEventDrag.captureTarget = capturePointer(event.pointerId, cancelEventMove);
 
   document.addEventListener("pointermove", moveEventCard);
   document.addEventListener("pointerup", finishEventMove, { once: true });
@@ -719,7 +762,7 @@ function startEventMove(event, card) {
 
 function moveEventCard(event) {
   const drag = state.activeEventDrag;
-  if (!drag) return;
+  if (!drag || event.pointerId !== drag.pointerId) return;
 
   drag.card.style.left = `${event.clientX - drag.offsetX}px`;
   drag.card.style.top = `${event.clientY - drag.offsetY}px`;
@@ -727,7 +770,7 @@ function moveEventCard(event) {
 
 function finishEventMove(event) {
   const drag = state.activeEventDrag;
-  if (!drag) return;
+  if (!drag || event.pointerId !== drag.pointerId) return;
 
   document.removeEventListener("pointermove", moveEventCard);
   document.removeEventListener("pointercancel", cancelEventMove);
@@ -747,12 +790,13 @@ function finishEventMove(event) {
   scheduleArgumentGraphUpdate();
 }
 
-function cancelEventMove() {
+function cancelEventMove(event) {
   const drag = state.activeEventDrag;
-  if (!drag) return;
+  if (!drag || (event?.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
 
   document.removeEventListener("pointermove", moveEventCard);
   document.removeEventListener("pointerup", finishEventMove);
+  document.removeEventListener("pointercancel", cancelEventMove);
   restoreEventToOrigin(drag);
   cleanupActiveEventMove();
   scheduleArgumentGraphUpdate();
@@ -829,6 +873,7 @@ function cleanupActiveEventMove() {
   const drag = state.activeEventDrag;
   if (!drag) return;
 
+  releaseCapturedPointer(drag, cancelEventMove);
   drag.placeholder.remove();
   if (!drag.placed) {
     drag.card.classList.remove("moving");
@@ -840,6 +885,7 @@ function cleanupActiveEventMove() {
 function startPieceMove(event, piece) {
   if (event.button !== undefined && event.button !== 0) return;
   if (!puzzleIsInteractive()) return;
+  if (hasActiveInteraction()) return;
   event.preventDefault();
 
   const originParent = piece.parentElement;
@@ -857,10 +903,9 @@ function startPieceMove(event, piece) {
     document.body.append(preview);
     piece.classList.add("moving");
     state.activeDrag = { piece, preview, board: els.puzzleBoard, originParent, originNextSibling, originLeft, originTop,
-      offsetX: -12, offsetY: -12, pointerId: event.pointerId, currentSlot: null, captureTarget: document.body };
+      offsetX: -12, offsetY: -12, pointerId: event.pointerId, currentSlot: null };
     // The source board can be reattached by polling; capture on its stable host.
-    document.body.setPointerCapture(event.pointerId);
-    document.body.addEventListener("lostpointercapture", cancelPieceMove);
+    state.activeDrag.captureTarget = capturePointer(event.pointerId, cancelPieceMove);
     document.addEventListener("pointermove", movePiece);
     document.addEventListener("pointerup", finishPieceMove);
     document.addEventListener("pointercancel", cancelPieceMove);
@@ -912,11 +957,7 @@ function startPieceMove(event, piece) {
     pointerId: event.pointerId,
     currentSlot: null,
   };
-
-  if (state.puzzleRenderOptions.eventGridMode) {
-    piece.setPointerCapture(event.pointerId);
-    piece.addEventListener("lostpointercapture", cancelPieceMove);
-  }
+  state.activeDrag.captureTarget = capturePointer(event.pointerId, cancelPieceMove);
   document.addEventListener("pointermove", movePiece);
   document.addEventListener("pointerup", finishPieceMove);
   document.addEventListener("pointercancel", cancelPieceMove);
@@ -1067,9 +1108,7 @@ function cleanupActivePieceMove() {
   document.removeEventListener("pointercancel", cancelPieceMove);
   document.removeEventListener("scroll", refreshDragDropTarget, true);
   window.removeEventListener("resize", refreshDragDropTarget);
-  const captureTarget = drag.captureTarget || drag.piece;
-  captureTarget.removeEventListener("lostpointercapture", cancelPieceMove);
-  if (captureTarget.hasPointerCapture(drag.pointerId)) captureTarget.releasePointerCapture(drag.pointerId);
+  releaseCapturedPointer(drag, cancelPieceMove);
   drag.preview?.remove();
   drag.placeholder?.remove();
   drag.piece.classList.remove("moving");
@@ -1143,6 +1182,15 @@ function resetEmptyDropzones() {
   });
 }
 
+function cancelActiveInteractions() {
+  if (state.activeDrag?.pending) state.activeDrag.cancel();
+  else if (state.activeDrag) cancelPieceMove();
+  if (state.activeEventDrag) cancelEventMove();
+  if (state.activeConnector) cancelConnectorDrag();
+  if (state.activeImageDrag) cancelImageBoxMove();
+  if (state.activeBoardPan) cleanupBoardPan(state.activeBoardPan.pointerId);
+}
+
 function bindPuzzleViewportControls() {
 els.zoomOutButton.addEventListener("click", () => {
   setPuzzleUserZoom(boardZoomModel().userZoom - BOARD_ZOOM_STEP);
@@ -1158,6 +1206,7 @@ els.puzzleZoomSlider.addEventListener("input", () => {
 });
 bindZoomWheel(els.puzzleBoardViewport, boardZoomModel, setPuzzleUserZoom);
 els.puzzleBoardViewport.addEventListener("pointerdown", startBoardPan);
+window.addEventListener("blur", cancelActiveInteractions);
 
 }
 
@@ -1244,6 +1293,7 @@ function observePuzzleLayout() {
     storyBoardGraphFromPoint,
     moveFocusedPieceToSlot,
     resetEmptyDropzones,
+    cancelActiveInteractions,
     bindPuzzleViewportControls,
     observePuzzleLayout,
   };
