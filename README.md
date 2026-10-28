@@ -1,58 +1,53 @@
-# MOSAIC GAME
+# MOSAIC Game
 
-MOSAIC is an educational multiplayer graph-puzzle game with a React + TypeScript frontend, an Express + TypeScript backend, durable local JSON storage, optional PostgreSQL/Prisma persistence, and Socket.IO collaboration.
+The active game uses native React + TypeScript screens/graphs, Express + TypeScript transport, Socket.IO notifications/recovery and default JSON persistence. Existing JavaScript domain/scoring/import modules remain authoritative on the backend. The separate standalone application/checker and `legacy/` snapshot are retained.
 
-The migration is deliberately incremental. The proven puzzle renderer, graph geometry, lens comparisons, ZIP importer, scoring rules, and phase engine remain in place behind typed adapters. The original working source is preserved in `legacy/`; new work lives in `frontend/`, `backend/`, and `shared/`.
+The frontend migration is complete for active screens. **An unrestricted production release is blocked by the security and operational findings in [Stage 12](docs/FRONTEND_STAGE_12.md).** Passing local browser tests does not certify classroom capacity, physical Safari/trackpad behavior or deployment security.
 
 ## Local setup
 
-Requirements: Node.js 20+ and npm. Docker is not required for local play.
+Use the pinned Node version (verified on macOS ARM64); PostgreSQL and Docker are optional.
 
 ```bash
-npm install
-npm start
-```
-
-Open `http://localhost:8000`. The first start builds the application automatically, and game data is saved to `data/game_store.json`.
-
-For frontend/backend development with automatic reload:
-
-```bash
+nvm install
+nvm use
+npm ci
+npm run db:generate
 npm run dev
 ```
 
-Open `http://localhost:5173`; Vite proxies API and Socket.IO traffic to `http://localhost:8000`.
+Open <http://localhost:5173>. Vite proxies `/api` and `/socket.io` to port 8000. The predev scripts build shared types, generate Prisma Client and generate native shared assets; no manual legacy build is needed.
 
-Sample accounts are `teacher / teacher123` and `maya`, `liam`, or `noah / student123`. The sample join code is `RIVER7`.
+For the built application:
+
+```bash
+PERSISTENCE_DRIVER=json npm start
+```
+
+Open <http://localhost:8000>. `prestart` runs the shared/frontend/backend build, including Prisma generation. Default data is `data/game_store.json`; do not reset or replace it. Test instructions in [TESTING](docs/TESTING.md) use isolated stores.
+
+Sample accounts on a newly seeded store: teacher/teacher123 and maya, liam, noah/student123; sample code RIVER7. These are development defaults, not safe public deployment credentials.
 
 ## Commands
 
 ```bash
-npm run dev             # React/Vite and Express/Socket.IO
-npm start               # build and run locally at localhost:8000
-npm run build           # legacy assets, shared types, frontend, backend
-npm test                # legacy engine + backend + frontend tests
-npm run test:browser    # Playwright browser regression suite
-npm run db:generate     # generate Prisma client
-npm run db:migrate      # apply the checked-in PostgreSQL migration
-npm run db:push         # development-only schema synchronization
+npm run build           # shared types, native React assets/bundle, backend/client generation
+npm test                # engine + backend API/Socket.IO + frontend unit tests
+npm run test:browser    # retained STANDALONE Chromium suite, not the native React suite
+npm run build:legacy    # separate legacy/standalone root dist build
+npm run db:generate     # Prisma Client; no live database required
+npm run db:migrate      # prisma migrate dev: development PostgreSQL only
+npm run db:push         # development schema sync; not a data-normalization command
 ```
 
-Local mode uses atomic JSON-file persistence and needs no separate database process. To use PostgreSQL instead, copy `backend/.env.example` to `backend/.env`, set `PERSISTENCE_DRIVER=postgres` and `DATABASE_URL`, start PostgreSQL, then run `npm run db:migrate`. PostgreSQL imports `data/game_store.json` only when it has no compatibility state and `IMPORT_LEGACY_STORE=true`.
+Native release suites are local/ignored under `test/migration-stage12/`; they are not yet a durable clean-checkout CI artifact. Preserve and review them before a release commit. See [testing](docs/TESTING.md) for exact commands and limitations.
 
-## Architecture
+## Technical handoff
 
-- `frontend/`: React 19, TypeScript, Vite, React Router. `LegacyGameHost` mounts the exact established HTML/CSS/game modules; named React component boundaries make later feature-by-feature conversion possible without a big-bang rewrite.
-- `backend/`: Express API, authorization middleware, local JSON and Prisma repositories, Socket.IO rooms and authoritative revision checks. Existing domain rules are called through a compatibility service.
-- `shared/types/`: shared graph, phase, API acknowledgment, and Socket.IO contracts.
-- `backend/prisma/`: normalized users, sessions, games, teams, memberships, submissions and lens reviews, plus a lossless `LegacyStore` migration bridge.
-- `legacy/`: recoverable snapshot of the pre-migration source at migration start.
-- `docs/`: architecture, migration decisions, verification and known limitations.
+- [Current architecture and retained JavaScript](docs/ARCHITECTURE.md)
+- [Environment, operations and macOS manual checklist](docs/RELEASE_HANDOFF.md)
+- [Stage 12 evidence and readiness classifications](docs/FRONTEND_STAGE_12.md)
+- [Git inventory and proposed commit strategy](docs/GIT_HANDOFF_STAGE_12.md)
+- [Historical migration summary](docs/MIGRATION.md)
 
-Detailed notes: [architecture](docs/ARCHITECTURE.md), [migration summary](docs/MIGRATION.md), and [test report](docs/TESTING.md).
-
-## Data and security
-
-Passwords continue to use the established salted PBKDF2 records, bearer tokens are random and stored only as SHA-256 hashes, and sessions expire after seven days. All game reads/mutations pass through server-side membership, role, phase, ownership, and turn checks. Individual work uses per-user state and its contents are never emitted through collaborative Socket.IO events. Registration no longer resets an existing account's password.
-
-Set `FRONTEND_ORIGIN` to the allowed browser origin(s) in production and terminate TLS at a reverse proxy. Replace the included sample credentials before deployment.
+Optional PostgreSQL currently stores the full game representation in Prisma `LegacyStore.data`; normalized tables are schema targets, not active normalized gameplay persistence. See the handoff before enabling it. No database/server infrastructure is required for local JSON mode.

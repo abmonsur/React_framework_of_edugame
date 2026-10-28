@@ -1,2 +1,156 @@
 #root { min-height: 100vh; }
 .migration-error { max-width: 48rem; margin: 4rem auto; padding: 2rem; font-family: system-ui, sans-serif; }
+
+/* Stage 4 retains the existing student proposal-button theme under its native ID. */
+body.mp-student .native-submit-puzzle { color: #fff; border-color: var(--role-accent); background: var(--role-accent); }
+body.mp-student .native-submit-puzzle:hover { border-color: var(--role-accent-dark); background: var(--role-accent-dark); }
+
+/* Keep the existing native header and controls inside narrow viewports.
+   The standalone stylesheet/desktop layout are intentionally unaffected. */
+@media (max-width: 600px) {
+  #root .app-header { height: auto; padding: 0 16px 12px; gap: 8px; }
+  #root .app-header-brand { height: 72px; flex-shrink: 1; }
+  #root .mp-header-navigation { width: 100%; min-width: 0; margin-left: 0; }
+  #root .mp-header-navigation .mp-navbar-navigation { min-width: 0; flex-wrap: wrap; }
+  #root .mp-user-badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  #root .mp-game-header { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  #root .mp-game-header > * { min-width: 0; }
+  #root .mp-game-header-title strong { overflow-wrap: anywhere; }
+  #root .mp-phase-help-wrap { position: static; }
+  #root .mp-phase-help-popover { left: 0; right: auto; max-width: calc(100vw - 96px); }
+}
+
+/* Non-button graph controls need an explicit keyboard focus ring in all engines.
+   Inset keeps the indicator visible inside the fixed target's clipped parent. */
+#root .dropzone:focus-visible,
+#root .argument-edge-label[role="button"]:focus-visible {
+  outline: 2px solid var(--role-accent, #0b6b57);
+  outline-offset: -2px;
+}
+
+/* Native construction controls use the same role tokens as the proposal board.
+   Keep teacher controls and the shared legacy stylesheet unchanged. */
+body.mp-student #reactSubmitCollaborativeMoveButton,
+body.mp-student #reactTurnSummary.your-turn {
+  color: #fff;
+  background: var(--role-accent);
+  border-color: var(--role-accent);
+}
+body.mp-student #reactSubmitCollaborativeMoveButton:is(:hover, :focus-visible, :active):not(:disabled) {
+  background: var(--role-accent-dark);
+  border-color: var(--role-accent-dark);
+}
+
+/* Only the teacher's aggregate graph toolbar: Reset needs a text-button width,
+   while the numeric controls stay square and can wrap in narrow containers. */
+body.mp-teacher #root .mp-all-submissions-preview .mp-graph-zoom-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  padding: 8px 0;
+  margin: 0;
+}
+body.mp-teacher #root .mp-all-submissions-preview .mp-graph-zoom-toolbar > button {
+  flex: 0 0 auto;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  font-size: 20px;
+  color: var(--role-accent);
+  background: #fff;
+  border-color: var(--role-accent);
+}
+body.mp-teacher #root .mp-all-submissions-preview .mp-graph-zoom-toolbar > button.secondary {
+  width: auto;
+  min-width: 72px;
+  padding: 0 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+body.mp-teacher #root .mp-all-submissions-preview .mp-graph-zoom-toolbar > button:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--role-accent-dark);
+  background: var(--role-soft);
+  border-color: var(--role-accent-dark);
+}
+body.mp-teacher #root .mp-all-submissions-preview .mp-graph-zoom-toolbar > input[type="range"] {
+  flex: 0 1 140px;
+  width: 140px;
+  min-width: 72px;
+  max-width: 140px;
+  margin: 0;
+  accent-color: var(--role-accent);
+}
+body.mp-teacher #root .mp-all-submissions-preview .mp-graph-zoom-toolbar > .mp-graph-zoom-label {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 4ch;
+  margin: 0;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--role-accent);
+}
+
+/* Passive construction refreshes still announce to assistive technology without
+   repeating Recent Moves or reserving an empty status row in the layout. */
+.mp-construction-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Keep the existing chat dock geometry; only the icon and role colors change. */
+#root #mpChatToggleButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--role-accent);
+  border-color: var(--role-accent);
+  background: #fff;
+}
+#root #mpChatToggleButton:is(:hover, :focus-visible) {
+  color: var(--role-accent-dark);
+  border-color: var(--role-accent-dark);
+  background: var(--role-soft);
+}
+#root #mpChatToggleButton:focus-visible {
+  outline: 2px solid var(--role-accent);
+  outline-offset: 2px;
+}
+#root #mpChatToggleButton > svg { display: block; flex-shrink: 0; }
+
+/* Native teacher reset is destructive; do not inherit secondary-button white
+   hover text or change the student's blue Undo control. */
+body.mp-teacher #reactResetConstructionButton {
+  color: var(--role-accent);
+  background: #ffffff;
+  border-color: var(--bad);
+}
+body.mp-teacher #reactResetConstructionButton:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--bad);
+  background: #fef2f2;
+  border-color: var(--bad);
+}
+body.mp-teacher #reactResetConstructionButton:focus-visible:not(:disabled) {
+  outline: 2px solid var(--bad);
+  outline-offset: 2px;
+}
+body.mp-teacher #reactResetConstructionButton:disabled {
+  color: var(--muted);
+  background: var(--wash);
+  border-color: var(--line);
+  opacity: .6;
+  cursor: not-allowed;
+}

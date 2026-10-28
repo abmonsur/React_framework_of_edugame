@@ -364,6 +364,7 @@ export function createMultiplayerPuzzleProgress({
   }
 
   async function saveCurrentPuzzleProgress(progress) {
+    if (window.mosaicPrivatePuzzle?.isActive()) return window.mosaicPrivatePuzzle.flush();
     if (!canSavePuzzleProgress()) return null;
     const currentProgress = progress || (typeof window.exportPuzzleProgress === "function" ? window.exportPuzzleProgress() : null);
     if (!currentProgress) return null;

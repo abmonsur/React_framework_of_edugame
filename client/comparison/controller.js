@@ -85,6 +85,7 @@ function syncHighlightGuide() {
   function renderComparisonView(
     visibleProposals = state.game?.proposals || []
   ) {
+    if (window.mosaicReactBridge?.ownsSubmissions) return;
     const lensesPanel =
       document.querySelector("#mpLensesPanel");
 

@@ -1,5 +1,6 @@
 // Read-only history updates never replace the graph or its viewport.
 export function renderMoveHistory(game) {
+  if (window.mosaicReactBridge?.ownsCollaboration) return;
   const panel = document.querySelector("#mpRecentMoves");
   if (!panel) return;
   panel.hidden = game?.phase !== "collaborative_construction";

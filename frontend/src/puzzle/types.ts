@@ -1,0 +1,12 @@
+import type { PuzzleProgress as Progress } from "../types/contracts";
+export interface PuzzleEvent { id: string; order: number; trigger: string; description?: string; source_text?: string; scene_index: number; agent?: string[]; patient?: string[]; location?: string; time?: string }
+export interface Scene { id: string; order: number; title: string; text?: string; image_data_url?: string; image_url?: string; image_path?: string; image_blob?: Blob }
+export interface PuzzleData { title?: string; story?: string; events: PuzzleEvent[]; scenes?: Scene[] }
+export interface Argument { id: string; eventId: string; eventOrder: number; role: string; label: string; value: string; isDistractor?: boolean; sourceArgumentId?: string }
+export interface Slot { slotId: string; pieceId: string; mode: "placed" | "connected"; [key: string]: unknown }
+export interface Snapshot extends Progress { slots: Slot[]; loosePieces: { pieceId: string; left: string; top: string; [key: string]: unknown }[] }
+export interface PuzzleModel { data: PuzzleData; arguments: Argument[]; pieces: Argument[] }
+export interface Connector { argumentId: string; x: number; y: number }
+export interface Geometry { viewBox: string; edges: { id: string; d: string; label: { x: number; y: number }; end: { x: number; y: number } }[] }
+export interface Viewport { layout(): void; dispose(): void; zoom(): number; setZoom(value: number, options?: Record<string, unknown>): void; interaction(active: boolean): boolean | void }
+export interface PuzzleSubmissionHandle { flush(): Promise<Progress>; proposal(): ReturnType<typeof import("./model").buildProposal> }

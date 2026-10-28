@@ -1,5 +1,7 @@
 # Migration summary
 
+> Historical initial migration report. The compatibility-host description below is superseded by Stages 10–12. For current native React ownership, retained standalone boundaries and release blockers, read [ARCHITECTURE.md](ARCHITECTURE.md) and [FRONTEND_STAGE_12.md](FRONTEND_STAGE_12.md).
+
 ## Reused unchanged
 
 - Puzzle generation from events/arguments and SIM ZIP import

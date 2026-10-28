@@ -48,7 +48,7 @@ export function userZoomForScale(zoom, scale) {
 export function bindZoomWheel(viewport, getZoom, applyUserZoom) {
   let pending = null;
   let frame = null;
-  viewport.addEventListener("wheel", event => {
+  const wheel = event => {
     if (!event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       viewport.scrollLeft += event.deltaX;
@@ -69,5 +69,7 @@ export function bindZoomWheel(viewport, getZoom, applyUserZoom) {
       const nextScale = actualZoom(zoom) * Math.exp(-change.delta * 0.0015);
       applyUserZoom(userZoomForScale(zoom, nextScale), change);
     });
-  }, { passive: false });
+  };
+  viewport.addEventListener("wheel", wheel, { passive: false });
+  return () => { viewport.removeEventListener("wheel", wheel); if (frame !== null) cancelAnimationFrame(frame); pending = null; };
 }

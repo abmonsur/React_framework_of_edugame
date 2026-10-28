@@ -130,14 +130,24 @@ export function createAuthentication({
     state.puzzleSaveTimer = null;
     state.collaborativeMovePending = false;
     state.collaborativePuzzleRenderBaseline = null;
-    safeStorageRemove("mpToken");
-    safeStorageRemove("mpGameId");
+    if (!window.mosaicReactBridge?.ownsScreens) {
+      safeStorageRemove("mpToken"); safeStorageRemove("mpGameId");
+    }
     stopPolling();
     renderGame();
     renderAuthState();
   }
 
   function renderAuthState() {
+    if (window.mosaicReactBridge?.ownsScreens) {
+      els.sessionView.hidden = !state.user;
+      syncSubmitPuzzleButton();
+      return;
+    }
+    window.mosaicReactBridge?.publish({
+      token: state.token, user: state.user, gameId: state.game?.id || "", game: state.game,
+      games: [...state.games, ...(state.completedGames || [])],
+    });
     const signedIn = Boolean(state.user);
     document.body.classList.toggle("pre-auth", !signedIn);
     if (signedIn) {
@@ -200,6 +210,38 @@ export function createAuthentication({
     els.registerCancelButton?.addEventListener("click", () => els.registerDialog?.close());
   }
 
+  async function logout() {
+    try {
+      await api("/api/logout", { method: "POST", body: {} });
+    } catch {
+      // Local cleanup still matters if the server session was already gone.
+    }
+    invalidateGameLoads();
+    state.token = "";
+    state.user = null;
+    state.game = null;
+    state.games = [];
+    state.selectedGameId = "";
+    state.selectedProposalId = "";
+    state.comparisonLeftId = "";
+    state.comparisonRightId = "";
+    state.comparisonOverlayOpen = false;
+    state.comparisonHost = "graph";
+    state.renderedPuzzleKey = "";
+    state.pendingPuzzleProgress = null;
+    if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
+    state.puzzleSaveTimer = null;
+    state.collaborativeMovePending = false;
+    state.collaborativePuzzleRenderBaseline = null;
+    if (!window.mosaicReactBridge?.ownsScreens) {
+      safeStorageRemove("mpToken"); safeStorageRemove("mpGameId");
+    }
+    stopPolling();
+    renderGame();
+    renderAuthState();
+    setStatus("Logged out.");
+  }
+
   function bindAuthenticationForms() {
     // Enter in any dialog field submits its form (explicitly, so exactly once).
     [els.loginForm, els.registerForm].forEach((form) => {
@@ -231,38 +273,9 @@ export function createAuthentication({
       }
     });
 
-    els.logoutButton.addEventListener("click", async () => {
-      try {
-        await api("/api/logout", { method: "POST", body: {} });
-      } catch {
-        // Local cleanup still matters if the server session was already gone.
-      }
-      invalidateGameLoads();
-      state.token = "";
-      state.user = null;
-      state.game = null;
-      state.games = [];
-      state.selectedGameId = "";
-      state.selectedProposalId = "";
-      state.comparisonLeftId = "";
-      state.comparisonRightId = "";
-      state.comparisonOverlayOpen = false;
-      state.comparisonHost = "graph";
-      state.renderedPuzzleKey = "";
-      state.pendingPuzzleProgress = null;
-      if (state.puzzleSaveTimer) window.clearTimeout(state.puzzleSaveTimer);
-      state.puzzleSaveTimer = null;
-      state.collaborativeMovePending = false;
-      state.collaborativePuzzleRenderBaseline = null;
-      safeStorageRemove("mpToken");
-      safeStorageRemove("mpGameId");
-      stopPolling();
-      renderGame();
-      renderAuthState();
-      setStatus("Logged out.");
-    });
+    els.logoutButton.addEventListener("click", logout);
   }
 
-  return { renderAuthState, handleSessionExpired, restoreAuthentication,
+  return { applyAuthResult, logout, renderAuthState, handleSessionExpired, restoreAuthentication,
     bindAuthenticationDialogs, bindAuthenticationForms };
 }

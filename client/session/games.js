@@ -8,12 +8,17 @@ export function createGameSession({
 }) {
   async function loadGames({ preserveOpenGame = false } = {}) {
     if (!state.user) return;
+    if (window.mosaicReactBridge?.ownsScreens) return window.mosaicReactBridge.gamesChanged();
     const payload = await api("/api/games");
     const games = payload.games || [];
 
     state.games = games.filter((game) => !game.completedAt);
     state.completedGames = games.filter((game) => game.completedAt);
 
+    window.mosaicReactBridge?.publish({
+      token: state.token, user: state.user, gameId: state.game?.id || "", game: state.game,
+      games: [...state.games, ...(state.completedGames || [])],
+    });
     renderGameList();
     renderCompletedGameList();
 
@@ -26,6 +31,7 @@ export function createGameSession({
   // Generation counter: leaving a game (or losing the session) invalidates any
   // game fetch still in flight, so a slow response can't reopen the game view.
   let gameLoadSeq = 0;
+  let gameReadController = null;
   // Generation counter for join attempts: Refresh can abandon a slow join
   // request so its late response does not reopen the loading state.
   let joinSubmitSeq = 0;
@@ -40,40 +46,70 @@ export function createGameSession({
     loadGame(gameId, { conditional: false }).catch((error) => setStatus(error.message, true));
   });
 
+  // A socket refresh/poll for the previous game cannot cancel or replace the
+  // game explicitly selected by the native router while its fetch is pending.
+  function routeAllowsGame(gameId) {
+    if (!window.mosaicReactBridge?.ownsScreens) return true;
+    const match = window.location.pathname.match(/^\/games\/([^/]+)\/?$/);
+    return !match || decodeURIComponent(match[1]) === gameId;
+  }
+
   async function loadGame(gameId = state.selectedGameId, { conditional = true, explicitRefresh = false } = {}) {
-    if (!gameId) return;
+    if (!gameId || !routeAllowsGame(gameId)) return;
+    gameReadController?.abort();
+    const controller = new AbortController();
+    gameReadController = controller;
     const seq = gameLoadSeq;
-    const sameGameOpen = state.game?.id === gameId;
-    const progressAtRequest = explicitRefresh && sameGameOpen
-      ? JSON.stringify([state.game.puzzleProgress, state.game.collaborativePuzzleProgress])
-      : "";
-    const payload = await api(`/api/games/${gameId}`, {
-      ifNoneMatch: conditional && sameGameOpen ? gameEtags.get(gameId) : undefined,
-    });
-    if (seq !== gameLoadSeq) return;
-    if (payload.notModified) return;
-    gameEtags.set(gameId, api.lastEtag);
-    const { game } = payload;
-    if (state.game?.id && state.game.id !== game.id) {
-      state.selectedProposalId = "";
-      state.comparisonLeftId = "";
-      state.comparisonRightId = "";
-      state.comparisonOverlayOpen = false;
-      state.comparisonHost = "graph";
-    }
-    if (explicitRefresh && sameGameOpen) {
-      prepareExplicitPuzzleRefresh(state.game, {
-        progressChangedDuringFetch: progressAtRequest !== JSON.stringify([state.game.puzzleProgress, state.game.collaborativePuzzleProgress]),
+    try {
+      const readEpoch = window.mosaicReactBridge?.gameReadEpoch(gameId);
+      const sameGameOpen = state.game?.id === gameId;
+      const progressAtRequest = sameGameOpen
+        ? JSON.stringify([state.game.puzzleProgress, state.game.collaborativePuzzleProgress])
+        : "";
+      const payload = await api(`/api/games/${gameId}`, {
+        ifNoneMatch: conditional && sameGameOpen ? gameEtags.get(gameId) : undefined,
+        signal: controller.signal,
       });
+      if (seq !== gameLoadSeq || controller !== gameReadController || !routeAllowsGame(gameId)) return;
+      if (window.mosaicReactBridge && readEpoch !== window.mosaicReactBridge.gameReadEpoch(gameId)) return;
+      if (payload.notModified) return;
+      gameEtags.set(gameId, api.lastEtag);
+      const { game } = payload;
+      if (game.id === state.game?.id && game.constructionRevision < state.game.constructionRevision) return;
+      if (state.game?.id && state.game.id !== game.id) {
+        state.selectedProposalId = "";
+        state.comparisonLeftId = "";
+        state.comparisonRightId = "";
+        state.comparisonOverlayOpen = false;
+        state.comparisonHost = "graph";
+      }
+      if (sameGameOpen && state.game.phase === game.phase) {
+        prepareExplicitPuzzleRefresh(state.game, {
+          progressChangedDuringFetch: progressAtRequest !== JSON.stringify([state.game.puzzleProgress, state.game.collaborativePuzzleProgress]),
+        });
+      }
+      state.game = game;
+      state.selectedGameId = game.id;
+      safeStorageSet("mpGameId", game.id);
+      renderGame({ explicitRefresh });
+      if (!state.pollId) startPolling();
+    } catch (error) {
+      // A removed player must leave the visible workspace. Keep normal draft
+      // preservation for all successful same-game refreshes.
+      if (window.mosaicReactBridge?.ownsScreens && [403, 404].includes(error.status)
+          && controller === gameReadController && state.selectedGameId === gameId) {
+        closeGameView();
+        // A delayed denial must not redirect someone who already left for Home.
+        if (window.location.pathname === `/games/${encodeURIComponent(gameId)}`) window.mosaicReactBridge.navigation("/games");
+      }
+      if (error.name !== "AbortError") throw error;
+    } finally {
+      if (gameReadController === controller) gameReadController = null;
     }
-    state.game = game;
-    state.selectedGameId = game.id;
-    safeStorageSet("mpGameId", game.id);
-    renderGame({ explicitRefresh });
-    if (!state.pollId) startPolling();
   }
 
   function closeGameView() {
+    gameReadController?.abort();
     gameLoadSeq += 1;
     state.game = null;
     state.selectedGameId = "";
@@ -110,6 +146,7 @@ export function createGameSession({
   }
 
   function renderGameList() {
+    if (window.mosaicReactBridge?.ownsScreens) return;
     els.gameList.innerHTML = "";
     const isTeacher = roleIsTeacher();
     // Change heading based on role.
@@ -225,6 +262,7 @@ export function createGameSession({
     });
   }
     function renderCompletedGameList() {
+      if (window.mosaicReactBridge?.ownsScreens) return;
       if (!els.pastGamesList) return;
 
       els.pastGamesList.innerHTML = "";
@@ -447,7 +485,7 @@ export function createGameSession({
 
   }
 
-  function invalidateGameLoads() { gameLoadSeq += 1; }
+  function invalidateGameLoads() { gameReadController?.abort(); gameLoadSeq += 1; }
 
   return { loadGames, loadGame, closeGameView, startPolling, stopPolling,
     renderGameList, renderCompletedGameList, refreshSession,

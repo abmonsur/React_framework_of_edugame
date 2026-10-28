@@ -51,6 +51,8 @@ export function createSharedGraph({
   let zoomInteracting = false;
 
   function observeRemoteGraphContent() {
+    if (window.mosaicReactBridge?.ownsCollaboration && state.game?.phase === "collaborative_construction"
+      || window.mosaicReactBridge?.ownsResults && ["scoring_discussion", "corrections", "final_results"].includes(state.game?.phase)) return;
     focusGeneration += 1;
     const game = state.game;
     if (!game) { focusBaseline = null; pendingFocus = null; return; }
@@ -214,9 +216,10 @@ export function createSharedGraph({
       state.game = game;
       state.selectedNodeId = "";
       renderGame();
-      setStatus(teacherReset
-        ? "The collaborative board was reset to its initial state."
-        : "The most recent collaborative construction move was undone.");
+      setStatus("");
+      // setStatus(teacherReset
+      //   ? "The collaborative board was reset to its initial state."
+      //   : "The most recent collaborative construction move was undone.");
     } finally {
       if (button) {
         button.disabled = false;
@@ -293,7 +296,7 @@ export function createSharedGraph({
       state.selectedNodeId = "";
       state.renderedPuzzleKey = "";
       renderGame();
-      setStatus("Move added to the collaborative puzzle board. The turn passes to the next player.");
+      setStatus("");
     } finally {
       state.collaborativeMovePending = false;
     }
@@ -402,6 +405,8 @@ export function createSharedGraph({
   }
 
   function renderGraph() {
+    if (window.mosaicReactBridge?.ownsCollaboration && state.game?.phase === "collaborative_construction"
+      || window.mosaicReactBridge?.ownsResults && ["scoring_discussion", "corrections", "final_results"].includes(state.game?.phase)) return;
     const nodes = state.game.nodes || [];
     const score = graphScoreForPhase();
     const edges = discussionRenderEdges(state.game.sharedEdges || [], score);
@@ -984,6 +989,8 @@ export function createSharedGraph({
   }
 
   function renderNodeDetail() {
+    if (window.mosaicReactBridge?.ownsCollaboration && state.game?.phase === "collaborative_construction"
+      || window.mosaicReactBridge?.ownsResults && ["scoring_discussion", "corrections", "final_results"].includes(state.game?.phase)) return;
     if (!els.nodeDetail) return;
     const node = (state.game?.nodes || []).find((candidate) => candidate.id === state.selectedNodeId);
     const show = Boolean(node) && state.game.phase === "collaborative_construction";
@@ -1282,6 +1289,7 @@ function observeMultiplayerGraphLayout() {
       applySharedGraphZoom();
     }
     document.querySelectorAll(".mp-submission-board-review").forEach((wrapper) => {
+      if (wrapper.closest("[data-native-submissions]")) return;
       syncSubmittedPuzzleBoardStage(wrapper);
       const graph = wrapper.querySelector(".mp-submission-argument-graph");
       if (graph) updateSubmittedPuzzleEdges(graph);

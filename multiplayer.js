@@ -1,3 +1,5 @@
+import { createReactSubmissionReference } from "./client/comparison/react-adapter.js";
+import { createGameplayViewportBoundary } from "./client/workspace/react-boundary.js";
 import { renderMoveHistory } from "./client/multiplayer/move-history.js";
 "use strict";
 
@@ -41,7 +43,8 @@ import {
 
 (() => {
 
-  const state = createMultiplayerState(safeStorageGet);
+  const state = createMultiplayerState(key =>
+    window.mosaicReactBridge?.ownsScreens && ["mpToken", "mpGameId"].includes(key) ? "" : safeStorageGet(key));
   const els = collectMultiplayerElements();
   const { setStatus, showToast, closeToast } = createMultiplayerFeedback(els);
 
@@ -55,14 +58,14 @@ import {
     state, setStatus,
     handleSessionExpired: () => handleSessionExpired(),
   });
-  const { loadGames, closeGameView, stopPolling, renderGameList, refreshSession, bindGameSessionForms, bindEndGameButton, invalidateGameLoads } = createGameSession({
+  const { loadGame, loadGames, closeGameView, stopPolling, renderGameList, refreshSession, bindGameSessionForms, bindEndGameButton, invalidateGameLoads } = createGameSession({
     state, els, api, setStatus, showToast, renderGame,
     prepareExplicitPuzzleRefresh: (...args) => multiplayerPuzzleBridge.prepareExplicitPuzzleRefresh(...args),
     renderAuthState: () => renderAuthState(), showHomeView: () => showHomeView(),
     roleIsTeacher, phaseLabel, formData, resetForm: (...args) => proposals.resetForm(...args),
   });
   const {
-    renderAuthState, handleSessionExpired, restoreAuthentication,
+    applyAuthResult, logout, renderAuthState, handleSessionExpired, restoreAuthentication,
     bindAuthenticationDialogs, bindAuthenticationForms,
   } = createAuthentication({
     state, els, api, setStatus, loadGames, stopPolling, invalidateGameLoads,
@@ -76,7 +79,7 @@ import {
     state, els, api, loadGames, renderGame, setStatus, roleIsTeacher, escapeHtml,
   });
 
-  const { showHomeView, renderWorkspaceTabs, renderWorkspacePanels, showGameWorkspace, bindWorkspaceNavigation, bindLobbyNavigation, getActiveWorkspaceTab, bindJoinCodeCopy } = createWorkspaceNavigation({
+  const { showHomeView, showMyGamesView, renderWorkspaceTabs, renderWorkspacePanels, showGameWorkspace, bindWorkspaceNavigation, bindLobbyNavigation, getActiveWorkspaceTab, bindJoinCodeCopy, selectWorkspaceTab } = createWorkspaceNavigation({
     state, els,
     roleIsTeacher, closeGameView, loadGames, renderGameList, setStatus,
     refreshSession, rememberWorkspacePuzzle: () => multiplayerPuzzleBridge.rememberTeacherBoardViewport(), syncWorkspacePuzzle: () => syncImportedPuzzleBoard(), setPrivateBoardMode: (...args) => multiplayerPuzzleBridge.setPrivateBoardMode(...args), renderComparisonView: (...args) => renderComparisonView(...args),
@@ -303,6 +306,8 @@ const submissionGraph = createSubmissionGraph({
   submissionRectCenter,
 });
 
+  if (window.mosaicReactBridge?.ownsSubmissions) window.mosaicSubmissionReference = createReactSubmissionReference({state,model:comparisonModel,submissions:comparisonSubmissions,graphEvent:comparisonGraphEvent,source:comparisonSource,graph:submissionGraph,proposals,userName,nodeLabel,edgeLabel,shared:sharedGraph});
+
 const { usesPrivatePuzzleBoard, syncSubmitPuzzleButton, syncImportedPuzzleBoard, usesCollaborativePuzzleBoard, bindMultiplayerPuzzleProgress } = multiplayerPuzzleBridge;
 
 const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSharedGraphCanvas, bindSharedGraphControls, bindConstructionControls, observeMultiplayerGraphLayout } = sharedGraph;
@@ -315,41 +320,78 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     return state.game?.players.find((user) => user.id === userId)?.username || userId;
   }
 
-  async function boot() {
-    bindEvents();
-    bindMultiplayerPuzzleProgress();
-    syncSubmitPuzzleButton();
-    const apiReady = await discoverApiBase();
-    if (!apiReady) {
-      renderAuthState();
-      setStatus("Shared multiplayer server is not reachable. Start it with node server.js and open the URL it prints.", true);
-      return;
-    }
+  const viewportBoundary = createGameplayViewportBoundary({ state, getActiveTab: getActiveWorkspaceTab, workspace: els.workspace });
 
-    await restoreAuthentication();
+  async function boot() {
+    window.mosaicReactBridge?.register({
+      identity: ({ token, user }) => {
+        if (state.token !== token || state.user?.id !== user?.id) { viewportBoundary.clear(); handleSessionExpired(); }
+        state.token = token; state.user = user;
+        renderAuthState(); renderGame();
+      },
+      adoptGame: (game, token) => {
+        if (state.token !== token || state.game?.id !== game.id || game.constructionRevision < state.game.constructionRevision) return false;
+        const match = window.location.pathname.match(/^\/games\/([^/]+)\/?$/);
+        if (match && decodeURIComponent(match[1]) !== game.id) return false;
+        state.game = game; renderGame(); return true;
+      },
+      submitPuzzle: () => proposals.submitPuzzleProposal(),
+      refresh: () => state.game ? loadGame(state.game.id, { conditional: false, explicitRefresh: true }) : Promise.resolve(),
+      selectTab: tab => { viewportBoundary.remember(); selectWorkspaceTab(tab); viewportBoundary.restore(); },
+      navigate: async path => {
+        const match = path.match(/^\/games\/([^/]+)\/?$/);
+        if (!match) {
+          viewportBoundary.remember();
+          els.workspace.hidden = true;
+          document.body.classList.remove("mp-in-game", "mp-has-puzzle");
+          return;
+        }
+        const id = decodeURIComponent(match[1]);
+        if (state.game?.id !== id) { els.workspace.hidden = true; await loadGame(id); }
+        else {
+          els.workspace.hidden = false;
+          document.body.classList.add("mp-in-game");
+          document.body.classList.toggle("mp-has-puzzle", usesPrivatePuzzleBoard());
+          viewportBoundary.restore();
+        }
+      },
+    });
+    try {
+      bindEvents();
+      bindMultiplayerPuzzleProgress();
+      syncSubmitPuzzleButton();
+      const apiReady = await discoverApiBase();
+      if (!apiReady) {
+        renderAuthState();
+        setStatus("Shared multiplayer server is not reachable. Start it with node server.js and open the URL it prints.", true);
+        return;
+      }
+
+      if (!window.mosaicReactBridge?.ownsScreens) await restoreAuthentication();
+    } finally { window.mosaicReactBridge?.ready(); }
   }
 
   function bindEvents() {
-    bindAuthenticationDialogs();
+    if (!window.mosaicReactBridge?.ownsScreens) bindAuthenticationDialogs();
     els.toastClose?.addEventListener("click", closeToast);
     bindChatToggle();
     bindSharedGraphCanvas();
     bindProposalHelp();
 
     bindSharedGraphControls();
-    bindAuthenticationForms();
-    bindHeaderPlayerToggle();
-    bindJoinCodeCopy();
-    bindPlayerOutsideClick();
-    bindWorkspaceNavigation();
-    bindPhaseHelpControls();
-    bindLobbyNavigation();
+    if (!window.mosaicReactBridge?.ownsScreens) bindAuthenticationForms();
+    if (!window.mosaicReactBridge?.ownsScreens) bindHeaderPlayerToggle();
+    if (!window.mosaicReactBridge?.ownsScreens) bindJoinCodeCopy();
+    if (!window.mosaicReactBridge?.ownsScreens) bindPlayerOutsideClick();
+    if (!window.mosaicReactBridge?.ownsScreens) bindWorkspaceNavigation();
+    if (!window.mosaicReactBridge?.ownsScreens) bindPhaseHelpControls();
+    if (!window.mosaicReactBridge?.ownsScreens) bindLobbyNavigation();
     bindComparisonControls();
 
-    bindGameSessionForms();
+    if (!window.mosaicReactBridge?.ownsScreens) bindGameSessionForms();
 
-    bindPhaseTransitions();
-    bindEndGameButton();
+    if (!window.mosaicReactBridge?.ownsScreens) bindPhaseTransitions();
+    if (!window.mosaicReactBridge?.ownsScreens) bindEndGameButton();
 
     bindConstructionControls();
     bindProposalForms();
@@ -358,12 +400,17 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
   }
 
   function renderGame({ explicitRefresh = false } = {}) {
+    window.mosaicReactBridge?.publish({
+      token: state.token, user: state.user, gameId: state.game?.id || "", game: state.game,
+      games: [...state.games, ...(state.completedGames || [])],
+    });
     renderMoveHistory(state.game);
     sharedGraph.observeRemoteGraphContent();
-    document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game));
+    const visibleGame = !window.mosaicReactBridge?.ownsScreens || window.location.pathname === `/games/${encodeURIComponent(state.game?.id || "")}`;
+    document.body.classList.toggle("mp-in-game", Boolean(state.user && state.game && visibleGame));
     // The lower puzzle shell is private: teachers use it for setup preview,
     // students use it only during Initial Proposals.
-    const boardVisible = Boolean(state.user && usesPrivatePuzzleBoard());
+    const boardVisible = Boolean(state.user && visibleGame && usesPrivatePuzzleBoard());
     document.body.classList.toggle("mp-has-puzzle", boardVisible);
     document.body.classList.toggle("mp-phase-final", state.game?.phase === "final_results");
     document.body.classList.toggle("mp-phase-discussion", state.game?.phase === "scoring_discussion");
@@ -397,12 +444,12 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
       return;
     }
     showGameWorkspace();
-    els.gameTitle.textContent = state.game.title;
-    els.joinCode.textContent = state.game.joinCode;
-    renderPhaseProgress();
-    renderPhaseDropdown();
+    if (!window.mosaicReactBridge?.ownsScreens) els.gameTitle.textContent = state.game.title;
+    if (!window.mosaicReactBridge?.ownsScreens) els.joinCode.textContent = state.game.joinCode;
+    if (!window.mosaicReactBridge?.ownsScreens) renderPhaseProgress();
+    if (!window.mosaicReactBridge?.ownsScreens) renderPhaseDropdown();
     renderWorkspaceTabs({ preserveActiveTab: explicitRefresh });
-    renderPhaseControls();
+    if (!window.mosaicReactBridge?.ownsScreens) renderPhaseControls();
     syncSubmitPuzzleButton();
     if (els.resetConstructionButton) {
       const collaborativePhase = state.game.phase === "collaborative_construction";
@@ -446,7 +493,7 @@ const { syncCollaborativeMoveSubmitButton, renderGraph, renderNodeDetail, bindSh
     renderCorrections();
     renderChat();
     renderWorkspacePanels();
-    maybeOpenPhaseHelpForPhase();
+    if (!window.mosaicReactBridge?.ownsScreens) maybeOpenPhaseHelpForPhase();
     sharedGraph.focusRemoteGraphContent({ skip: preserveSharedBoard });
   }
 

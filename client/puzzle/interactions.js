@@ -664,6 +664,7 @@ function connectSlotToPiece(slot, piece) {
 
 function clearPieceConnections(piece) {
   document.querySelectorAll(".dropzone.connected").forEach((slot) => {
+    if (slot.closest("[data-native-puzzle]")) return;
     if (slot.dataset.connectedPieceId !== piece.dataset.argumentId) return;
     delete slot.dataset.connectedPieceId;
     slot.classList.remove("connected", "correct", "incorrect");
@@ -1177,6 +1178,7 @@ function moveFocusedPieceToSlot(slot) {
 
 function resetEmptyDropzones() {
   document.querySelectorAll(".dropzone").forEach((slot) => {
+    if (slot.closest("[data-native-puzzle]")) return;
     if (!slot.querySelector(".argument-piece") && !slot.dataset.connectedPieceId) slot.textContent = slot.closest(".grid-event-cluster") ? "Drop here" : "";
     slot.classList.remove("piece-over", "needs-selection");
   });
@@ -1192,22 +1194,22 @@ function cancelActiveInteractions() {
 }
 
 function bindPuzzleViewportControls() {
-els.zoomOutButton.addEventListener("click", () => {
-  setPuzzleUserZoom(boardZoomModel().userZoom - BOARD_ZOOM_STEP);
-});
-els.zoomInButton.addEventListener("click", () => {
-  setPuzzleUserZoom(boardZoomModel().userZoom + BOARD_ZOOM_STEP);
-});
-els.resetZoomButton.addEventListener("click", () => {
-  setPuzzleUserZoom(0);
-});
-els.puzzleZoomSlider.addEventListener("input", () => {
-  setPuzzleUserZoom(Number(els.puzzleZoomSlider.value) / 100);
-});
-bindZoomWheel(els.puzzleBoardViewport, boardZoomModel, setPuzzleUserZoom);
-els.puzzleBoardViewport.addEventListener("pointerdown", startBoardPan);
-window.addEventListener("blur", cancelActiveInteractions);
-
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  els.zoomOutButton.addEventListener("click", () => setPuzzleUserZoom(boardZoomModel().userZoom - BOARD_ZOOM_STEP), options);
+  els.zoomInButton.addEventListener("click", () => setPuzzleUserZoom(boardZoomModel().userZoom + BOARD_ZOOM_STEP), options);
+  els.resetZoomButton.addEventListener("click", () => setPuzzleUserZoom(0), options);
+  els.puzzleZoomSlider.addEventListener("input", () => setPuzzleUserZoom(Number(els.puzzleZoomSlider.value) / 100), options);
+  const unbindWheel = bindZoomWheel(els.puzzleBoardViewport, boardZoomModel, setPuzzleUserZoom);
+  els.puzzleBoardViewport.addEventListener("pointerdown", startBoardPan, options);
+  window.addEventListener("blur", cancelActiveInteractions, options);
+  return () => {
+    cancelActiveInteractions(); controller.abort(); unbindWheel();
+    puzzleBoardResizeObserver?.disconnect();
+    window.removeEventListener("resize", schedulePuzzleBoardLayout);
+    if (puzzleLayoutFrame !== null) cancelAnimationFrame(puzzleLayoutFrame);
+    puzzleLayoutFrame = null;
+  };
 }
 
 function observePuzzleLayout() {

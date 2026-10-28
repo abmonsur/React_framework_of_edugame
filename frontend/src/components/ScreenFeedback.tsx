@@ -1,0 +1,2 @@
+export function ErrorMessage({ message }: { message: string }) { return message ? <p className="status-line error" role="alert">{message}</p> : null; }
+export function SampleLogin({ dialog = false }: { dialog?: boolean }) { return <aside className={`mp-sample-card ${dialog ? "mp-dialog-sample" : ""}`}><h3>Sample game login info</h3><p>Teacher: <code>teacher</code> / <code>teacher123</code></p><p>Students: <code>maya</code>, <code>liam</code>, <code>noah</code> / <code>student123</code></p><p>Join code: <code>RIVER7</code></p></aside>; }

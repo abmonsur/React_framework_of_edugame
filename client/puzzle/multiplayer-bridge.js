@@ -144,12 +144,12 @@ window.renderGame = renderGame;
 window.setSetupCollapsed = setSetupCollapsed;
 window.setOptionsCollapsed = setOptionsCollapsed;
 window.setPuzzleSidePanelCollapsed = setPuzzleSidePanelCollapsed;
-window.setPuzzleBoardZoom = setPuzzleBoardZoom;
-window.getPuzzleBoardZoom = () => state.boardZoom;
+window.setPuzzleBoardZoom = (...args) => window.mosaicPrivatePuzzle?.isActive() ? window.mosaicPrivatePuzzle.setZoom(...args) : setPuzzleBoardZoom(...args);
+window.getPuzzleBoardZoom = () => window.mosaicPrivatePuzzle?.isActive() ? window.mosaicPrivatePuzzle.zoom() : state.boardZoom;
 window.syncPuzzleBoardLayout = syncPuzzleBoardLayout;
-window.buildPuzzleProposalFromBoard = buildPuzzleProposalFromBoard;
-window.exportPuzzleProgress = exportPuzzleProgress;
-window.applyPuzzleProgress = applyPuzzleProgress;
+window.buildPuzzleProposalFromBoard = () => window.mosaicPrivatePuzzle?.isActive() ? window.mosaicPrivatePuzzle.proposal() : buildPuzzleProposalFromBoard();
+window.exportPuzzleProgress = () => window.mosaicPrivatePuzzle?.isActive() ? window.mosaicPrivatePuzzle.snapshot() : exportPuzzleProgress();
+window.applyPuzzleProgress = progress => window.mosaicPrivatePuzzle?.isActive() ? window.mosaicPrivatePuzzle.receive(progress) : applyPuzzleProgress(progress);
 
 }
 
@@ -218,6 +218,8 @@ export function createMultiplayerPuzzleBridge({
   }
 
   function prepareExplicitPuzzleRefresh(previousGame, { progressChangedDuringFetch = false } = {}) {
+    if (window.mosaicReactBridge?.ownsCollaboration && previousGame?.phase === "collaborative_construction") return;
+    if (window.mosaicPrivatePuzzle?.isActive()) return;
     const runtime = puzzleRuntimes.get(window.renderGame);
     if (!runtime || !previousGame?.puzzleData?.events?.length) return;
     const collaborative = previousGame.phase === "collaborative_construction";
@@ -406,8 +408,20 @@ export function createMultiplayerPuzzleBridge({
   }
 
   function syncImportedPuzzleBoard() {
+    const nativeCollaboration = Boolean(window.mosaicReactBridge?.ownsCollaboration && state.game?.phase === "collaborative_construction");
+    const legacyShared = document.querySelector("#legacySharedConstruction");
+    const nativeResults = Boolean(window.mosaicReactBridge?.ownsResults && ["scoring_discussion", "corrections", "final_results"].includes(state.game?.phase));
+    if (legacyShared) legacyShared.hidden = nativeCollaboration || nativeResults;
+    if (nativeCollaboration && !(roleIsTeacher() && getActiveWorkspaceTab() === "solution")) return;
     const puzzleData = state.game?.puzzleData;
+    const nativePrivate = Boolean(window.mosaicReactBridge?.ownsPrivatePuzzle && puzzleData?.events?.length);
+    const legacyPrivate = document.querySelector("#legacyPrivatePuzzle");
+    if (legacyPrivate) legacyPrivate.hidden = nativePrivate;
     if (!puzzleData?.events?.length) return;
+    if (nativePrivate && (!usesCollaborativePuzzleBoard() || (roleIsTeacher() && getActiveWorkspaceTab() === "solution"))) {
+      state.renderedPuzzleKey = "react-private-board";
+      return;
+    }
     if (typeof window.renderGame !== "function") {
       setStatus("Imported ZIP was saved, but the local puzzle renderer is not available. Refresh the page and select the game again.", true);
       return;

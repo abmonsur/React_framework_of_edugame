@@ -153,15 +153,19 @@ export function createProposals({
       notes.push(`(development message) ${offGraphPlacements.length} placement(s) involve pieces outside this game's graph and were recorded without adding edges.`);
     }
     const noteText = notes.length ? ` ${notes.join(" ")}` : "";
-    //setStatus(`Initial proposal submitted with ${boardProposal.filledCount}/${boardProposal.totalSlots} filled slot(s).${noteText} You can resubmit until the phase ends.`);
+    // Acknowledge the saved submission without exposing development/off-graph notes.
+    setStatus("Initial proposal submitted. You can resubmit until the phase ends.");
   }
 
   async function scoreProposal(proposalId, username, options = {}) {
+    const gameId = state.game.id, token = state.token;
     state.selectedProposalId = proposalId;
-    const { game } = await api(`/api/games/${state.game.id}/proposals/${proposalId}/score`, {
+    const { game } = await api(`/api/games/${gameId}/proposals/${proposalId}/score`, {
       method: "POST",
       body: {},
     });
+    // A delayed review request must not reopen a game after navigation/logout.
+    if (state.game?.id !== gameId || state.token !== token) return;
     state.game = game;
     renderGame();
     if (!options.silent) setStatus(`Scored ${username}'s submission.`);
@@ -177,13 +181,17 @@ export function createProposals({
   }
 
   function renderProposals() {
-    if (preserveProposalViewports()) return;
+    if (!window.mosaicReactBridge?.ownsSubmissions && preserveProposalViewports()) return;
     const usePuzzleProposal =
       canSubmitProposal() &&
       Boolean(state.game.puzzleData?.events?.length);
     els.puzzleProposalTools.hidden = true;
     els.proposalForm.hidden =
       !canSubmitProposal() || usePuzzleProposal;
+    if (window.mosaicReactBridge?.ownsSubmissions) {
+      els.proposalsPanel?.classList.toggle("teacher-proposal-workspace", roleIsTeacher() && state.game.phase !== "setup");
+      return;
+    }
     els.proposalList.innerHTML = "";
 
     const visibleProposals =

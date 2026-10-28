@@ -42,6 +42,13 @@ export function createApiRouter({ engine, gameDataFromZip, store, io }: Dependen
   });
 
   router.use(auth);
+  // Actor-specific game views must never be reused by another tab's session.
+  // sessionStorage isolates tokens, but the browser HTTP cache is shared.
+  router.use((_request, response, next) => {
+    response.set("Cache-Control", "private, no-store");
+    response.vary("Authorization");
+    next();
+  });
   router.post("/logout", async (request: AuthenticatedRequest, response) => {
     engine.logoutToken(store.data, request.auth!.token); await save(); response.json({ ok: true });
   });
@@ -57,9 +64,7 @@ export function createApiRouter({ engine, gameDataFromZip, store, io }: Dependen
     const game = engine.endGame(store.data, current(request).id, request.params.gameId); await save(request.params.gameId, "game-ended"); response.json({ game });
   });
   router.get("/games/:gameId", (request: AuthenticatedRequest, response) => {
-    const etag = store.revision(request.params.gameId);
-    if (request.headers["if-none-match"] === etag) return response.status(304).end();
-    response.set("etag", etag).json({ game: engine.getGameView(store.data, request.params.gameId, current(request).id) });
+    response.json({ game: engine.getGameView(store.data, request.params.gameId, current(request).id) });
   });
   router.get("/games/:gameId/puzzle-progress", (request: AuthenticatedRequest, response) => response.json({ progress: engine.getPuzzleProgress(store.data, request.params.gameId, current(request).id) }));
   router.post("/games/:gameId/puzzle-progress", async (request: AuthenticatedRequest, response) => {

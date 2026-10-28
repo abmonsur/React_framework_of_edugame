@@ -28,6 +28,8 @@ export function createCorrectionsResults({
   }
 
   function renderScoring() {
+    if (window.mosaicReactBridge?.ownsResults) return;
+    if (window.mosaicReactBridge?.ownsDiscussion) els.issueList.hidden = state.game.phase === "scoring_discussion";
     const phase = state.game.phase;
     const show = ["scoring_discussion", "corrections", "final_results"].includes(phase);
     els.scoringPanel.hidden = !show;
@@ -106,6 +108,7 @@ export function createCorrectionsResults({
   }
 
   function renderCorrections() {
+    if (window.mosaicReactBridge?.ownsDiscussion) return;
     const show = state.game.phase === "corrections";
     els.correctionsPanel.hidden = !show;
     if (!show) return;

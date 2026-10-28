@@ -1,3 +1,4 @@
+import { createReactPuzzleReference } from "./client/puzzle/react-adapter.js";
 import { createPuzzleController } from "./client/puzzle/controller.js";
 import { demoGame } from "./client/puzzle/demo.js";
 import { createPuzzleImports } from "./client/puzzle/imports.js";
@@ -170,6 +171,11 @@ bindPuzzleModeTabs();
 observePuzzleLayout();
 
 installPuzzleWindowInterfaces();
+if (window.mosaicReactBridge?.ownsPrivatePuzzle) {
+  window.mosaicPuzzleReference = createReactPuzzleReference({ createPuzzleRenderer, createPuzzleInteractions,
+    normalizeList: puzzleImports.normalizeList, normalizeComparableText: puzzleScoring.normalizeComparableText,
+    escapeRegExp, escapeHtml, geometry: { rectCenter, rectAnchor, edgeCurve, pointOnCubic }, renderer: puzzleRenderer });
+}
 
 setSetupCollapsed(true);
 setOptionsCollapsed(true);

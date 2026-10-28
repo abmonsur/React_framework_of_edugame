@@ -33,6 +33,7 @@ export function createSessionPlayers({
   }
 
   function renderHeaderPlayers() {
+  if (window.mosaicReactBridge?.ownsScreens) return;
   if (!els.headerPlayersWrapper || !state.game) return;
 
   const shouldShow =
@@ -113,6 +114,7 @@ export function createSessionPlayers({
 }
 
   function renderAssignments() {
+    if (window.mosaicReactBridge?.ownsScreens) return;
     els.playerList.innerHTML = "";
     const students =
     state.game.players.filter(

@@ -44,6 +44,10 @@ export function collectPuzzleElements(root = document) {
 }
 
 export function collectMultiplayerElements(root = document) {
+  // Stage 3 chrome is detached before boot. Legacy helpers receive only their
+  // retired nodes, never React-owned elements with matching public selectors.
+  const source = root;
+  root = { querySelector: selector => window.mosaicReactBridge?.legacyElements?.querySelector(selector) || source.querySelector(selector) };
   return {
     authView: root.querySelector("#mpAuthView"),
     sessionView: root.querySelector("#mpSessionView"),

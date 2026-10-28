@@ -17,6 +17,7 @@ export function createMultiplayerFeedback(els) {
   let toastTimer = null;
 
   function showToast(message) {
+    if (window.mosaicReactBridge?.ownsResults) { window.mosaicReactBridge.feedback("toast", message); return; }
     if (!els.toast) return;
     els.toastMessage.textContent = message;
     els.toast.hidden = false;
@@ -25,6 +26,7 @@ export function createMultiplayerFeedback(els) {
   }
 
   function setStatus(message, isError = false) {
+    if (window.mosaicReactBridge?.ownsResults) { window.mosaicReactBridge.feedback("status", message, isError); return; }
     els.status.textContent = message || "";
     els.status.classList.toggle("error", isError);
     // The page status line is hidden behind an open auth modal, so mirror it there.
@@ -38,6 +40,7 @@ export function createMultiplayerFeedback(els) {
   }
 
   function closeToast() {
+    if (window.mosaicReactBridge?.ownsResults) { window.mosaicReactBridge.feedback("toast", ""); return; }
     if (toastTimer) window.clearTimeout(toastTimer);
     els.toast.hidden = true;
   }

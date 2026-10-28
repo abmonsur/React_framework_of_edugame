@@ -6,6 +6,27 @@ export function createApiClient({ state, setStatus, handleSessionExpired }) {
   }
 
   async function api(path, options = {}) {
+    // The React host owns one transport. Standalone legacy mode keeps its
+    // original discovery/client path until the compatibility layer is retired.
+    if (window.mosaicReactBridge) {
+      const nativeWrite = window.mosaicReactBridge.ownsDiscussion && options.method && options.method !== "GET";
+      const requestedGameId = state.game?.id;
+      if (nativeWrite && requestedGameId) window.mosaicReactBridge.invalidateGameReads(requestedGameId);
+      const result = await window.mosaicReactBridge.request(path, { ...options, token: state.token });
+      api.lastEtag = result.etag;
+      const payload = result.data;
+      if (window.mosaicReactBridge.ownsDiscussion && options.method && options.method !== "GET"
+          && payload.game?.id === state.game?.id) {
+        // Native phase interfaces adopt only actor-specific reads. A delayed
+        // legacy scoring/graph write must not roll back their newer projection.
+        // Keep the entire current projection: an old write acknowledgement
+        // may also describe an earlier phase/turn. Its fresh GET is authoritative.
+        payload.game = state.game;
+        window.mosaicReactBridge.invalidateGameReads(payload.game.id);
+        window.dispatchEvent(new CustomEvent("mosaic:game-changed", { detail: { gameId: payload.game.id } }));
+      }
+      return payload;
+    }
     if (!state.apiReady) {
       const ready = await discoverApiBase();
       if (!ready) {
@@ -84,6 +105,13 @@ export function createApiClient({ state, setStatus, handleSessionExpired }) {
   }
 
   async function discoverApiBase(options = {}) {
+    if (window.mosaicReactBridge) {
+      try {
+        const result = await window.mosaicReactBridge.request("/api/health", { token: "" });
+        state.apiInfo = result.data; state.apiBase = ""; state.apiReady = true;
+        return true;
+      } catch { state.apiReady = false; return false; }
+    }
     return discoverApiBaseFromCandidates(apiBaseCandidates(options));
   }
 

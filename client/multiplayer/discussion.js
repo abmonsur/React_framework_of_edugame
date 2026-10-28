@@ -88,6 +88,7 @@ export function createDiscussion({
   }
 
   function renderDiscussionPriorities(score) {
+    if (window.mosaicReactBridge?.ownsDiscussion) return;
     const items = discussionItemsForScore(score);
     if (!items.length) {
       els.issueList.innerHTML = "<p>No scoring issues to discuss.</p>";

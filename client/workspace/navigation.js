@@ -172,6 +172,7 @@ function getAvailableWorkspaceTabs() {
   }
 }
   function showHomeView() {
+    if (window.mosaicReactBridge?.ownsScreens) { window.mosaicReactBridge.navigation("/"); return; }
     if (!els.homeView || !els.myGamesView) return;
     // If a game is currently open, exit it using the
     // application's existing cleanup logic.
@@ -190,9 +191,11 @@ function getAvailableWorkspaceTabs() {
     els.myGamesNavButton?.classList.remove("active");
     document.body.classList.add("mp-view-home");
     document.body.classList.remove("mp-view-my-games");
+    window.mosaicReactBridge?.navigation("/");
   }
 
   function showMyGamesView() {
+    if (window.mosaicReactBridge?.ownsScreens) { window.mosaicReactBridge.navigation("/games"); return; }
     if (!els.homeView || !els.myGamesView) return;
     // If a game is currently open, exit it using the
     // application's existing cleanup logic.
@@ -211,6 +214,7 @@ function getAvailableWorkspaceTabs() {
     els.myGamesNavButton?.classList.add("active");
     document.body.classList.remove("mp-view-home");
     document.body.classList.add("mp-view-my-games");
+    window.mosaicReactBridge?.navigation("/games");
     // Render the games already stored in state.
     renderGameList();
     // Refresh from the server so My Games is current.
@@ -219,7 +223,7 @@ function getAvailableWorkspaceTabs() {
     });
   }
 function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
-  const tabBar = document.querySelector("#mpWorkspaceTabs");
+  const tabBar = window.mosaicReactBridge?.ownsScreens ? window.mosaicReactBridge.legacyElements.querySelector("#mpWorkspaceTabs") : document.querySelector("#mpWorkspaceTabs");
 
   if (!tabBar || !state.game) {
     if (tabBar) tabBar.hidden = true;
@@ -252,6 +256,10 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
   }
   previousWorkspacePhase = phase;
 
+  if (window.mosaicReactBridge?.ownsScreens) {
+    window.mosaicReactBridge.workspace(workspace.activeWorkspaceTab, availableTabs);
+    return;
+  }
   tabBar.querySelectorAll("[data-workspace-tab]").forEach(button => {
     const tabName = button.dataset.workspaceTab;
     const available = availableTabs.includes(tabName);
@@ -481,6 +489,10 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
   }
 
   function showGameWorkspace() {
+    if (window.mosaicReactBridge?.ownsScreens) {
+      els.workspace.hidden = window.location.pathname !== `/games/${encodeURIComponent(state.game.id)}`;
+      return;
+    }
     // A game is open.
     // Hide the Home and My Games views.
     if (els.homeView) {
@@ -494,8 +506,16 @@ function renderWorkspaceTabs({ preserveActiveTab = false } = {}) {
     els.myGamesNavButton?.classList.remove("active");
     // Show the existing game workspace.
     els.workspace.hidden = false;
+    window.mosaicReactBridge?.navigation(`/games/${encodeURIComponent(state.game.id)}`);
   }
 
-  return { getActiveWorkspaceTab, bindJoinCodeCopy, showHomeView, showMyGamesView, renderWorkspaceTabs, renderWorkspacePanels,
+  function selectWorkspaceTab(tab) {
+    if (!getAvailableWorkspaceTabs().includes(tab)) return;
+    rememberWorkspacePuzzle();
+    workspace.activeWorkspaceTab = tab;
+    renderWorkspaceTabs({ preserveActiveTab: true });
+    renderWorkspacePanels(); syncWorkspacePuzzle();
+  }
+  return { selectWorkspaceTab, getActiveWorkspaceTab, bindJoinCodeCopy, showHomeView, showMyGamesView, renderWorkspaceTabs, renderWorkspacePanels,
     showGameWorkspace, bindWorkspaceNavigation, bindLobbyNavigation };
 }

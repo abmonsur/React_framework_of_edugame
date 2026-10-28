@@ -3,6 +3,7 @@ export function createChat({
   formData, resetForm, syncLayoutAfterChatDockChange,
 }) {
   function renderChat() {
+    if (window.mosaicReactBridge?.ownsDiscussion) return;
     const show = phaseAllowsChat(state.game.phase);
     els.chatPanel.hidden = !show;
     syncChatDockState(show);
@@ -111,6 +112,7 @@ export function createChat({
   }
 
   function bindChatToggle() {
+    if (window.mosaicReactBridge?.ownsDiscussion) return;
     els.chatToggleButton?.addEventListener("click", () => {
       setChatCollapsed(!state.chatCollapsed);
     });
@@ -118,6 +120,7 @@ export function createChat({
   }
 
   function bindChatMessages() {
+    if (window.mosaicReactBridge?.ownsDiscussion) return;
     els.chatForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const data = formData(els.chatForm);

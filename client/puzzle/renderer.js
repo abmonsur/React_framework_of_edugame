@@ -491,7 +491,7 @@ function createArgumentGraphEdges() {
 }
 
 function updateAllArgumentGraphs() {
-  document.querySelectorAll(".argument-graph").forEach(updateArgumentGraphEdges);
+  document.querySelectorAll(".argument-graph").forEach(graph => { if (!graph.closest("[data-native-puzzle], [data-native-submissions]")) updateArgumentGraphEdges(graph); });
 }
 
 function updateArgumentGraphEdges(graph) {
@@ -535,15 +535,16 @@ function updateArgumentGraphEdges(graph) {
   });
 }
 
-function updateStoryArgumentGraphEdges(graph) {
+function measureStoryArgumentGraph(graph, options = {}) {
   const svg = graph.querySelector(".argument-edges");
-  if (!svg) return;
+  if (!svg) return { viewBox: "", edges: [] };
 
-  const graphScale = argumentGraphScale(graph);
+  const graphScale = options.scale || argumentGraphScale(graph);
   const graphRect = graph.getBoundingClientRect();
   const graphWidth = graphRect.width / graphScale;
   const graphHeight = graphRect.height / graphScale;
-  svg.setAttribute("viewBox", `0 0 ${graphWidth} ${graphHeight}`);
+  const viewBox = `0 0 ${graphWidth} ${graphHeight}`;
+  const edges = [];
 
   graph.querySelectorAll(".event-graph-cluster .argument-branch > .argument-node[data-argument-id]").forEach((target) => {
     const cluster = target.closest(".event-graph-cluster");
@@ -555,7 +556,7 @@ function updateStoryArgumentGraphEdges(graph) {
     if (!action || !path || !label) return;
 
     const role = path.dataset.edgeRole;
-    const argumentRect = connectorTargetRect(target, graphRect, graphScale, argumentId);
+    const argumentRect = connectorTargetRect(target, graphRect, graphScale, argumentId, options);
     const actionRect = relativeRect(action, graphRect, graphScale);
     const agentToAction = graph.classList.contains("initial-proposal-grid") && role === "agent";
     const sourceRect = agentToAction ? argumentRect : actionRect;
@@ -567,13 +568,23 @@ function updateStoryArgumentGraphEdges(graph) {
     const curve = edgeCurve(start, end, role);
     const labelPoint = pointOnCubic(start, curve.controlOne, curve.controlTwo, end, 0.5);
 
-    path.setAttribute(
-      "d",
-      `M ${start.x} ${start.y} C ${curve.controlOne.x} ${curve.controlOne.y}, ${curve.controlTwo.x} ${curve.controlTwo.y}, ${end.x} ${end.y}`,
-    );
-    label.style.left = `${labelPoint.x}px`;
-    label.style.top = `${labelPoint.y}px`;
-    updateDisconnectButton(disconnectButton, target, end);
+    edges.push({ id: argumentId, target, end, label: labelPoint,
+      d: `M ${start.x} ${start.y} C ${curve.controlOne.x} ${curve.controlOne.y}, ${curve.controlTwo.x} ${curve.controlTwo.y}, ${end.x} ${end.y}` });
+  });
+  return { viewBox, edges };
+}
+
+function updateStoryArgumentGraphEdges(graph) {
+  const svg = graph.querySelector(".argument-edges");
+  if (!svg) return;
+  const geometry = measureStoryArgumentGraph(graph);
+  svg.setAttribute("viewBox", geometry.viewBox);
+  geometry.edges.forEach(edge => {
+    const path = svg.querySelector(`[data-edge-id="${cssEscape(edge.id)}"]`);
+    const label = graph.querySelector(`.argument-edge-label[data-edge-id="${cssEscape(edge.id)}"]`);
+    path?.setAttribute("d", edge.d);
+    if (label) { label.style.left = `${edge.label.x}px`; label.style.top = `${edge.label.y}px`; }
+    updateDisconnectButton(graph.querySelector(`.disconnect-connection-button[data-argument-id="${cssEscape(edge.id)}"]`), edge.target, edge.end);
   });
 }
 
@@ -589,23 +600,24 @@ function updateDisconnectButton(button, target, end) {
   button.style.top = `${end.y}px`;
 }
 
-function connectorTargetRect(target, graphRect, graphScale, argumentId) {
-  if (state.activeConnector?.argumentId === argumentId) {
-    return pointRect(relativePoint(state.activeConnector.x, state.activeConnector.y, graphRect, graphScale));
+function connectorTargetRect(target, graphRect, graphScale, argumentId, options = {}) {
+  const connector = options.connector === undefined ? state.activeConnector : options.connector;
+  if (connector?.argumentId === argumentId) {
+    return pointRect(relativePoint(connector.x, connector.y, graphRect, graphScale));
   }
 
-  const connectedPiece = connectedPieceForTarget(target);
+  const connectedPiece = (options.pieceForTarget || connectedPieceForTarget)(target);
   if (connectedPiece) {
-    return connectedPieceAnchorRect(target, connectedPiece, graphRect, graphScale);
+    return connectedPieceAnchorRect(target, connectedPiece, graphRect, graphScale, options.slotsForPiece);
   }
 
   return relativeRect(edgeTargetElement(target), graphRect, graphScale);
 }
 
-function connectedPieceAnchorRect(target, piece, graphRect, graphScale) {
+function connectedPieceAnchorRect(target, piece, graphRect, graphScale, slotsForPiece = connectedSlotsForPiece) {
   const pieceRect = relativeRect(piece, graphRect, graphScale);
   const slot = target.querySelector(".dropzone");
-  const connectedSlots = connectedSlotsForPiece(piece);
+  const connectedSlots = slotsForPiece(piece);
   const index = Math.max(0, connectedSlots.indexOf(slot));
   const point = connectionAnchorPoint(pieceRect, index, connectedSlots.length);
   return {
@@ -903,7 +915,7 @@ function clearSlotScore(slot) {
 }
 
 function clearAllNodeScores() {
-  document.querySelectorAll(".dropzone").forEach(clearSlotScore);
+  document.querySelectorAll(".dropzone").forEach(slot => { if (!slot.closest("[data-native-puzzle], [data-native-submissions]")) clearSlotScore(slot); });
 }
 
 function renderNodeScore(slot, score) {
@@ -957,6 +969,7 @@ function renderReview() {
     updateAllArgumentGraphs,
     updateArgumentGraphEdges,
     updateStoryArgumentGraphEdges,
+    measureStoryArgumentGraph,
     updateDisconnectButton,
     connectorTargetRect,
     connectedPieceAnchorRect,

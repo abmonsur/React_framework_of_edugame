@@ -1,0 +1,17 @@
+import { useState } from "react";
+import type { PuzzleData, PuzzleEvent, Scene } from "./types";
+export function SceneImage({ scene }: { scene?: Scene }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  return scene?.image_url && failed !== scene.image_url ? <img draggable={false} key={scene.image_url} src={scene.image_url} alt={scene.title || "Story scene"} onError={() => setFailed(scene.image_url || "")} /> : <span>{scene?.title || "Scene image unavailable"}</span>;
+}
+export function StoryPanel({ data, solution }: { data: PuzzleData; solution: boolean }) {
+  const story = data.story || data.events.map(event => event.description).filter(Boolean).join("\n\n");
+  return <div className="story-reader"><div className="section-heading"><h2 id="reactStoryTitle">{solution ? data.title || "Story" : "Read the Story"}</h2></div>{!solution && <p className="initial-proposal-story-help">Read the story carefully, then build your interpretation using the events and arguments below.</p>}<div id="reactStoryText" className="story-text">{story.split(/\n\s*\n/).filter(Boolean).map((paragraph,index) => <p key={index}>{paragraph}</p>)}</div></div>;
+}
+export function Storyboard({ scenes, solution }: { scenes: Scene[]; solution: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <section className="storyboard-panel" aria-labelledby="reactStoryboardTitle" hidden={!solution}><div className="section-heading"><h2 id="reactStoryboardTitle">Generated Image Sequence</h2><button className="secondary" onClick={() => setOpen(!open)}>{open ? "Hide images" : "Show images"}</button></div><div id="reactStoryboard" className={`storyboard-strip ${open ? "" : "hidden"}`}>{[...scenes].sort((a,b) => a.order-b.order).map(scene => <article key={scene.id} className="storyboard-card"><div className="storyboard-art"><SceneImage scene={scene} /></div><div className="storyboard-copy"><span>Image {scene.order+1}</span><h3>{scene.title}</h3><p>{scene.text || "Generated visual clue for this part of the story."}</p></div></article>)}</div></section>;
+}
+export function EventCard({ event, scene, enabled, add }: { event: PuzzleEvent; scene?: Scene; enabled: boolean; add(): void }) {
+  return <article className="puzzle-event-card" data-event-id={event.id} role="button" aria-label={`Place event ${event.trigger} on the puzzle board`} aria-disabled={!enabled} tabIndex={enabled ? 0 : -1} onClick={() => { if (enabled) add(); }} onKeyDown={e => { if (enabled && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); add(); } }}><div className="puzzle-event-art"><SceneImage scene={scene} /></div><div className="puzzle-event-card-body"><span className="argument-node-role">Action</span><strong>{event.trigger}</strong></div></article>;
+}

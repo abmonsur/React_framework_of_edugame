@@ -8,6 +8,9 @@ blob-report/
 # Installed dependencies and generated Python caches
 node_modules/
 frontend/public/legacy/
+# Generated native styles and isolated standalone checker
+frontend/public/mosaic/
+frontend/public/standalone/
 frontend/dist/
 backend/dist/
 shared/dist/
@@ -29,3 +32,8 @@ __pycache__/
 /dist/
 
 test/
+
+# Generated TypeScript project metadata and Vite config compilation
+*.tsbuildinfo
+/frontend/vite.config.js
+/frontend/vite.config.d.ts
