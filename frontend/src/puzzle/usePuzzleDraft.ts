@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PuzzleProgress } from "../types/contracts";
+import { retainConnectionEvidence } from "./evidence";
 import { draftIdentity, emptySnapshot, normalizeSnapshot, signature } from "./model";
 import type { PuzzleModel, Snapshot } from "./types";
 
@@ -61,7 +62,7 @@ export function usePuzzleDraft(model: PuzzleModel, identity: string, remote: Puz
   const flushRef = useRef(flush); flushRef.current = flush;
   const change = (updater: (snapshot: Snapshot) => Snapshot) => {
     if (!options.current.editable) return;
-    const next = updater(current.current);
+    const next = retainConnectionEvidence(updater(current.current));
     if (signature(next) === signature(current.current)) return;
     revision.current++; current.current = next; cache(next); setSnapshot(next); setStatus("Unsaved changes");
     clearTimeout(timer.current); timer.current = setTimeout(() => { void flushRef.current().catch(() => {}); }, 450);

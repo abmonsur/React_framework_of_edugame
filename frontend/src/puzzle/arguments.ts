@@ -185,5 +185,7 @@ function alphaCompare(a: string, b: string) {
 
 
 const args = [...game.events].sort((a,b)=>a.order-b.order).flatMap(eventArguments).filter(arg=>arg.role!=="action");
-return {arguments:args,pieces:alphabetizedArguments([...args,...createDistractorArguments(args)])};
+return {arguments:args,pieces: game.argumentModelVersion === 2 ? (game.semanticArguments || []).map(argument => ({
+  id: argument.id, value: argument.value, eventId: "", eventOrder: 0, role: "argument", label: "Argument", semantic: true, occurrences: argument.occurrences,
+})).sort((a,b) => alphaCompare(a.value,b.value) || alphaCompare(a.id,b.id)) : alphabetizedArguments([...args,...createDistractorArguments(args)])};
 }

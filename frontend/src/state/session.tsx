@@ -208,19 +208,20 @@ class SessionStore {
         const s = this.snapshot, puzzle = this.puzzle;
         if (s.user?.role !== "student" || s.game?.phase !== "initial_proposals" || !puzzle)
             throw new Error("Only students can submit their board during Initial Proposals.");
-        const proposal = puzzle.proposal();
+        let proposal = puzzle.proposal();
         if (!proposal.filledCount)
             throw new Error("Place at least one puzzle piece on the board before submitting.");
         this.proposalBusy = true;
         this.invalidateGameReads(s.game.id);
         try {
             const progress = await puzzle.flush();
+            proposal = puzzle.proposal(progress);
             if (this.snapshot.token !== s.token || this.snapshot.gameId !== s.game.id)
                 throw new DOMException("Game changed.", "AbortError");
             const known = new Set(s.game.nodes.map(node => node.id));
             const changes = proposal.changes.filter(change => known.has(change.edge.source) && known.has(change.edge.target));
             const offGraphPlacements = proposal.changes.filter(change => !known.has(change.edge.source) || !known.has(change.edge.target)).map(change => change.edge);
-            await this.request(`/api/games/${encodeURIComponent(s.game.id)}/proposals`, { method: "POST", body: { change: { action: "batch", changes }, rationale: "", metadata: { type: "puzzle-board", boardEdges: proposal.boardEdges, puzzle: proposal.puzzle, puzzleProgress: progress, skipped: proposal.skipped, offGraphPlacements, filledCount: proposal.filledCount, placedCount: proposal.placedCount, totalSlots: proposal.totalSlots } } });
+            await this.request(`/api/games/${encodeURIComponent(s.game.id)}/proposals`, { method: "POST", body: { change: { action: "batch", changes }, rationale: "", metadata: { type: "puzzle-board", ...(s.game.puzzleData?.argumentModelVersion === 2 ? { argumentModelVersion: 2 } : {}), boardEdges: proposal.boardEdges, puzzle: proposal.puzzle, puzzleProgress: progress, skipped: proposal.skipped, offGraphPlacements, filledCount: proposal.filledCount, placedCount: proposal.placedCount, totalSlots: proposal.totalSlots } } });
         }
         finally {
             this.invalidateGameReads(s.game.id);

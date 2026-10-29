@@ -72,7 +72,7 @@ export function createApiServices(client: ApiClient) {
     games: {
       list: (signal?: AbortSignal) => data<{ games: GameSummary[] }>("/api/games", { signal }),
       get: (id: string, options?: RequestOptions) => client.request<GameResult>(`/api/games/${encodeURIComponent(id)}`, options),
-      create: (title: string) => data<GameResult>("/api/games", { method: "POST", body: { title } }),
+      create: (title: string) => data<GameResult>("/api/games", { method: "POST", body: { title, argumentModelVersion: 2 } }),
       join: (joinCode: string) => data<GameResult>("/api/games/join", { method: "POST", body: { joinCode } }),
       savePuzzle: (id: string, progress: import("../types/contracts").PuzzleProgress) => data<{ progress: import("../types/contracts").PuzzleProgress }>(`/api/games/${encodeURIComponent(id)}/puzzle-progress`, { method: "POST", body: { progress } }),
       phase: (id: string, phase: import("../types/contracts").GamePhase) => data<GameResult>(`/api/games/${encodeURIComponent(id)}/phase`, { method: "POST", body: { phase } }),

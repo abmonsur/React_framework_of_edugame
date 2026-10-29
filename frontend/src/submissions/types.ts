@@ -1,7 +1,9 @@
+import type { PuzzleProgress } from "@mosaic/shared";
 import type { GameView } from "../types/contracts";
 import type { Scene } from "../puzzle/types";
 import type { Point } from "../puzzle/geometry";
 export interface Edge {
+    connectionId?: string;
     id: string;
     source: string;
     target: string;
@@ -75,8 +77,11 @@ export interface Proposal {
     change: Change;
     score?: Score;
     metadata?: {
+        argumentModelVersion?: number;
+        puzzleProgress?: PuzzleProgress;
         type?: string;
         puzzle?: {
+            progress?: PuzzleProgress;
             events: SubmittedEvent[];
             filledCount?: number;
             totalSlots?: number;

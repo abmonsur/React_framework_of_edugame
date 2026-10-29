@@ -1,6 +1,8 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const semanticArguments = require("./backend/domain/semantic-arguments");
+const connectionEvidence = require("./backend/domain/connection-evidence");
 const constructionHistory = require("./backend/domain/construction-history");
 const { createGraphScoring } = require("./backend/domain/scoring");
 const { scoreGraph } = createGraphScoring({ deepClone });
@@ -266,6 +268,9 @@ function createGame(store, teacherId, input = {}) {
     id: createId(store, "game", "g"),
     title: String(input.title || "MOSAIC GAME").trim() || "MOSAIC GAME",
     joinCode: generateJoinCode(store),
+    // Older API clients retain their occurrence contract; React explicitly opts in.
+    argumentModelVersion: input.argumentModelVersion === 2 ? 2 : 1,
+    ...(input.argumentModelVersion === 2 ? { evidenceModelVersion: 1 } : {}),
     teacherId,
     phase: PHASES.SETUP,
     createdAt: nowIso(),
@@ -669,6 +674,12 @@ function importGameData(store, gameId, teacherId, input = {}) {
     });
   }
 
+  if (game.argumentModelVersion === 2) {
+    game.puzzleData.argumentModelVersion = 2;
+    if (game.evidenceModelVersion === 1) game.puzzleData.evidenceModelVersion = 1;
+    game.puzzleData.semanticArguments = semanticArguments.catalogue(events);
+  }
+
   const seenNodeIds = new Set();
   const addImportedNode = (node) => {
     if (seenNodeIds.has(node.id)) return;
@@ -693,7 +704,7 @@ function importGameData(store, gameId, teacherId, input = {}) {
         type: "action",
       });
 
-      importedEventArguments(event).forEach((arg) => {
+      importedEventArguments(event).filter(arg => game.puzzleData.argumentModelVersion !== 2 || game.puzzleData.semanticArguments.some(piece => piece.occurrences.some(occ => occ.id === `${event.id}:${arg.role}`))).forEach((arg) => {
         const targetNodeId = `${eventId}:${arg.role}`;
         addImportedNode({
           id: targetNodeId,
@@ -708,6 +719,10 @@ function importGameData(store, gameId, teacherId, input = {}) {
         });
       });
     });
+
+  for (const argument of game.puzzleData.semanticArguments || []) {
+    addImportedNode({ id: argument.id, label: argument.value, type: "argument" });
+  }
 
   return {
     game: getGameView(store, gameId, teacherId),
@@ -830,7 +845,8 @@ function getGameView(store, gameId, userId) {
     scoring: game.scoring,
     discussion: game.discussion,
     finalResults: game.finalResults,
-    puzzleData: game.puzzleData,
+    puzzleData: game.puzzleData?.argumentModelVersion === 2
+      ? { ...game.puzzleData, evidenceSource: connectionEvidence.storySource(game) } : game.puzzleData,
       puzzleProgress: game.puzzleProgress?.[user.id] || null,
       collaborativePuzzleProgress: game.collaborativePuzzleProgress
         ? normalizePuzzleProgress(game.collaborativePuzzleProgress)
@@ -842,7 +858,7 @@ function getGameView(store, gameId, userId) {
   });
 }
 
-function normalizePuzzleProgress(input = {}) {
+function normalizePuzzleProgress(input = {}, { privateEvidence = false } = {}) {
   const progress = input.progress && typeof input.progress === "object" ? input.progress : input;
   const slots = Array.isArray(progress.slots) ? progress.slots : [];
   const loosePieces = Array.isArray(progress.loosePieces) ? progress.loosePieces : [];
@@ -855,6 +871,7 @@ function normalizePuzzleProgress(input = {}) {
   const placedPieceIds = new Set();
   return {
     version: Number(progress.version) || 1,
+    ...(privateEvidence && Object.prototype.hasOwnProperty.call(progress, "evidence") ? { evidence: deepClone(progress.evidence) } : {}),
     placedEvents: placedEvents
       .map((event) => ({
         eventId: String(event.eventId || "").trim(),
@@ -1031,7 +1048,12 @@ function savePuzzleProgress(store, gameId, userId, input = {}) {
   const game = requireGame(store, gameId);
   ensureGameAccess(store, game, userId);
   if (!game.puzzleData?.events?.length) fail(409, "This game does not have an imported puzzle.");
-  const progress = normalizePuzzleProgress(input);
+  let progress = normalizePuzzleProgress(input, { privateEvidence: game.puzzleData.argumentModelVersion === 2 });
+  if (game.puzzleData.argumentModelVersion === 2) {
+    if (requireUser(store, userId).role === "student" && game.phase !== PHASES.INITIAL) fail(409, "Private drafts are only editable during Initial Proposals.");
+    semanticArguments.validateProgress(game, progress, fail);
+    progress = connectionEvidence.validateEvidence(game, progress, fail);
+  }
   game.puzzleProgress[userId] = progress;
   return deepClone(progress);
 }
@@ -1129,6 +1151,16 @@ function submitProposal(store, gameId, userId, input = {}) {
   if (user.role !== "student") fail(403, "Only students submit proposals.");
   if (game.phase !== PHASES.INITIAL) fail(409, "Proposals are only open during Initial Proposals.");
 
+  if (game.puzzleData?.argumentModelVersion === 2) {
+    if (input.metadata?.type !== "puzzle-board" || input.metadata.argumentModelVersion !== 2) fail(400, "This game requires a semantic puzzle proposal.");
+    let progress = semanticArguments.validateProgress(game, normalizePuzzleProgress(input.metadata.puzzleProgress || {}, { privateEvidence: true }), fail);
+    progress = connectionEvidence.validateEvidence(game, progress, fail, game.puzzleData.evidenceModelVersion === 1);
+    if (!progress.slots.length) fail(400, "Place at least one argument before submitting.");
+    const changes = progress.slots.map(slot => ({ action: "add", edge: edgeFromPuzzleProgressSlot(slot) }));
+    const supplied = input.change?.changes || [];
+    if (input.change?.action !== "batch" || supplied.length !== changes.length || changes.some(item => supplied.filter(candidate => candidate.action === "add" && edgeIdentity(candidate.edge) === edgeIdentity(item.edge)).length !== 1)) fail(400, "Proposal connections do not match its snapshot.");
+    input = { ...input, change: { action: "batch", changes }, metadata: { ...semanticArguments.submissionMetadata(game, progress), type: "puzzle-board", argumentModelVersion: 2, ...(game.puzzleData.evidenceModelVersion === 1 ? { evidenceModelVersion: 1 } : {}), puzzleProgress: progress } };
+  }
   const isPuzzleProposal = input.metadata?.type === "puzzle-board";
   const filledPuzzleSlots = Number(input.metadata?.puzzle?.filledCount || input.metadata?.filledCount || input.metadata?.placedCount || 0);
   const change = normalizeGraphChange(store, game, input.change || input, { allowEmptyBatch: isPuzzleProposal });
@@ -1232,6 +1264,12 @@ function nodeScoresForScore(game, score) {
   }));
 }
 
+function scoreGameGraph(game, edges) {
+  if (game.puzzleData?.argumentModelVersion !== 2) return scoreGraph(edges, game.goldEdges);
+  const canonical = edge => ({ ...edge, target: semanticArguments.semanticTarget(game, edge.target) });
+  return scoreGraph(edges.map(canonical), game.goldEdges.map(canonical));
+}
+
 function scoreProposal(store, gameId, teacherId, proposalId) {
   const game = requireGame(store, gameId);
   ensureTeacherForGame(store, game, teacherId);
@@ -1240,7 +1278,9 @@ function scoreProposal(store, gameId, teacherId, proposalId) {
   if (!game.goldEdges.length) fail(409, "Import a ZIP or add gold edges before scoring proposals.");
 
   const score = {
-    ...scoreGraph(graphEdgesFromChange(game, proposal.change), game.goldEdges),
+    ...(proposal.metadata?.argumentModelVersion === 2
+      ? scoreGameGraph(game, graphEdgesFromChange(game, proposal.change))
+      : scoreGraph(graphEdgesFromChange(game, proposal.change), game.goldEdges)),
     scoredAt: nowIso(),
     scoredBy: teacherId,
   };
@@ -1335,7 +1375,7 @@ function executeNodeMove(store, gameId, userId, input = {}) {
   if (exact) {
     fail(409, "That connection is already in the shared graph.");
   }
-  const existing = game.sharedEdges.find((edge) => edge.source === source && edge.target === target)
+  const existing = game.sharedEdges.find((edge) => edge.source === source && (game.puzzleData?.argumentModelVersion === 2 ? String(edge.label || "") === label : edge.target === target))
     || (
       origin === "board" && game.puzzleData?.events?.length
         ? game.sharedEdges.find((edge) => edge.source === source && String(edge.label || "") === label)
@@ -1372,10 +1412,11 @@ function submitConstructionTurn(store, gameId, userId, input = {}) {
   if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Turn submission is only open during Collaborative Construction.");
   if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
 
+  const incomingProgress = game.puzzleData?.events?.length && input.puzzleProgress
+    ? normalizePuzzleProgress(input.puzzleProgress) : null;
+  if (incomingProgress && game.puzzleData.argumentModelVersion === 2) semanticArguments.validateProgress(game, incomingProgress, fail);
   recordCollaborativeConstructionSnapshot(game);
-  if (game.puzzleData?.events?.length && input.puzzleProgress) {
-    game.collaborativePuzzleProgress = normalizePuzzleProgress(input.puzzleProgress);
-  }
+  if (incomingProgress) game.collaborativePuzzleProgress = incomingProgress;
   const knownNodeIds = new Set(game.nodes.map((node) => node.id));
   for (const boardEdge of Array.isArray(input.boardEdges) ? input.boardEdges : []) {
     const edge = boardEdge?.edge || boardEdge;
@@ -1387,8 +1428,9 @@ function submitConstructionTurn(store, gameId, userId, input = {}) {
       candidate.source === source && candidate.target === target && String(candidate.label || "") === label
     ));
     if (exact) continue;
-    const existing = game.sharedEdges.find((candidate) => candidate.source === source && candidate.target === target);
+    const existing = game.sharedEdges.find((candidate) => candidate.source === source && (game.puzzleData?.argumentModelVersion === 2 ? String(candidate.label || "") === label : candidate.target === target));
     if (existing) {
+      if (game.puzzleData?.argumentModelVersion === 2) existing.target = target;
       existing.label = label;
     } else {
       game.sharedEdges.push({ id: createId(store, "edge", "e"), source, target, label });
@@ -1557,7 +1599,7 @@ function updateDiscussionFocus(store, gameId, userId, input = {}) {
   const isLeader = discussion.leaderUserId && discussion.leaderUserId === user.id;
   if (!isTeacher && !isLeader) fail(403, "Only the teacher or current discussion leader can change focus.");
 
-  const score = game.scoring.phase2 || scoreGraph(game.sharedEdges, game.goldEdges);
+  const score = game.scoring.phase2 || scoreGameGraph(game, game.sharedEdges);
   const allowedFocusIds = discussionEventCountsForScore(score);
   const requestedFocus = String(input.focusEventId ?? discussion.focusEventId ?? "").trim();
   if (requestedFocus && !allowedFocusIds.has(requestedFocus)) fail(400, "Unknown discussion item.");
@@ -1665,12 +1707,12 @@ function setGamePhase(store, gameId, teacherId, phase) {
   }
 
   if (phase === PHASES.SCORING) {
-    game.scoring.phase2 = scoreGraph(game.sharedEdges, game.goldEdges);
+    game.scoring.phase2 = scoreGameGraph(game, game.sharedEdges);
     initializeDiscussion(game, game.scoring.phase2, teacherId);
   }
 
   if (phase === PHASES.CORRECTIONS) {
-    if (!game.scoring.phase2) game.scoring.phase2 = scoreGraph(game.sharedEdges, game.goldEdges);
+    if (!game.scoring.phase2) game.scoring.phase2 = scoreGameGraph(game, game.sharedEdges);
     if (!game.correctionChoices.length) {
       game.correctionChoices = defaultCorrectionChoicesForScore(store, game, game.scoring.phase2);
     }
@@ -1679,7 +1721,7 @@ function setGamePhase(store, gameId, teacherId, phase) {
   }
 
   if (phase === PHASES.FINAL) {
-    game.scoring.final = scoreGraph(game.sharedEdges, game.goldEdges);
+    game.scoring.final = scoreGameGraph(game, game.sharedEdges);
     game.finalResults = buildFinalResults(store, game);
   }
 
@@ -1828,8 +1870,8 @@ function applyCorrectionAction(game, action) {
 }
 
 function buildFinalResults(store, game) {
-  const phase2 = game.scoring.phase2 || scoreGraph(game.startingEdges, game.goldEdges);
-  const final = game.scoring.final || scoreGraph(game.sharedEdges, game.goldEdges);
+  const phase2 = game.scoring.phase2 || scoreGameGraph(game, game.startingEdges);
+  const final = game.scoring.final || scoreGameGraph(game, game.sharedEdges);
   const hintPenalties = game.corrections.reduce((sum, correction) => sum + (correction.hintPenalty || 0), 0);
   const correctionPoints = game.corrections.reduce((sum, correction) => sum + (correction.scoreAwarded || 0), 0);
   const teamScore = Math.max(0, Math.round((phase2.f1 * 50) + (final.f1 * 100) + correctionPoints));

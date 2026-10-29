@@ -96,6 +96,7 @@ export function createSubmissionReference(game: GameView, user: PublicUser, comm
                 const label = String(slotState.relation || slotState.label || role || "relates to").trim();
                 edges.push({
                     id: `${proposal.id}-${progressSlot.slotId}`,
+                    ...(proposal.metadata?.argumentModelVersion === 2 ? { connectionId: JSON.stringify([progressSlot.slotId, pieceId]) } : {}),
                     source: event.trigger || event.id,
                     target: pieceNodeId,
                     eventId: event.id,
@@ -268,6 +269,7 @@ export function createSubmissionReference(game: GameView, user: PublicUser, comm
                 return edge ? {
                     ...edge,
                     id: `${proposal.id || alternative.id}:slot:${slot.slotId}:${slot.pieceId}:${index}`,
+                    ...(proposal.metadata?.argumentModelVersion === 2 ? { connectionId: JSON.stringify([slot.slotId, slot.pieceId]) } : {}),
                     slotId: slot.slotId,
                     mode: slot.mode || "",
                 } : null;

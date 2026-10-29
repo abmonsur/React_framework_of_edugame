@@ -235,7 +235,7 @@ export function createProposals({
     ) {
       const boardPointer =
         document.body.classList.contains("mp-has-puzzle")
-          ? " Build it on the proposal board above and click “Submit initial proposal”."
+          ? " Build it on the proposal board above and click “Submit proposal”."
           : "";
 
       els.proposalList.innerHTML =

@@ -1,3 +1,4 @@
+import { retainConnectionEvidence } from "./evidence";
 import { describePuzzleArguments } from "./arguments";
 import type { PuzzleProgress } from "../types/contracts";
 import type { Argument, PuzzleData, PuzzleModel, Snapshot } from "./types";
@@ -13,7 +14,8 @@ export function describePuzzle(input: PuzzleData): PuzzleModel {
 // Draft identity excludes story/image payloads: placement recovery must not
 // duplicate imported image data in the browser's small session-storage quota.
 export function draftIdentity(model: PuzzleModel) {
-  return JSON.stringify([model.data.events.map(({ id, order, trigger }) => ({ id, order, trigger })), model.arguments]);
+  const original = [model.data.events.map(({ id, order, trigger }) => ({ id, order, trigger })), model.arguments];
+  return JSON.stringify(model.data.argumentModelVersion === 2 ? [...original, 2, model.data.semanticArguments] : original);
 }
 export function emptySnapshot(): Snapshot { return { version: 2, placedEvents: [], slots: [], loosePieces: [] }; }
 export function normalizeSnapshot(model: PuzzleModel, raw?: PuzzleProgress | null): Snapshot {
@@ -24,20 +26,19 @@ export function normalizeSnapshot(model: PuzzleModel, raw?: PuzzleProgress | nul
     const pieceId = String(entry.pieceId);
     const mode = entry.mode === "connected" || loosePieces.some(piece => piece.pieceId === pieceId) || (!entry.mode && placed.has(pieceId)) ? "connected" as const : "placed" as const;
     if (mode === "placed") placed.add(pieceId);
-    return { slotId: String(entry.slotId), pieceId, mode };
+    return { slotId: String(entry.slotId), pieceId, mode, ...(model.data.argumentModelVersion === 2 ? { connectionId: JSON.stringify([String(entry.slotId), pieceId]) } : {}) };
   });
   let placedEvents = (raw?.placedEvents || []).filter(entry => knownEvents.has(entry.eventId)).map(entry => ({ ...entry, left: entry.left || "", top: entry.top || "" }));
   if (!placedEvents.length) placedEvents = [...new Set(slots.map(slot => model.arguments.find(arg => arg.id === slot.slotId)!.eventId))].map((eventId,index) => ({ eventId, left: `${32+index%2*480}px`, top: `${32+Math.floor(index/2)*360}px` }));
-  return { version: 2, placedEvents, slots, loosePieces };
+  return retainConnectionEvidence({ version: model.data.argumentModelVersion === 2 ? 3 : 2, placedEvents, slots, loosePieces, ...(model.data.argumentModelVersion === 2 && raw?.evidence ? { evidence: structuredClone(raw.evidence) } : {}) });
 }
-export const signature = (snapshot: PuzzleProgress | null | undefined) => JSON.stringify([snapshot?.placedEvents || [], snapshot?.slots || [], snapshot?.loosePieces || []]);
+export const signature = (snapshot: PuzzleProgress | null | undefined) => JSON.stringify([snapshot?.placedEvents || [], snapshot?.slots || [], snapshot?.loosePieces || [], ...(snapshot?.evidence ? [snapshot.evidence] : [])]);
 export function place(model: PuzzleModel, snapshot: Snapshot, slotId: string, pieceId: string, connected = false): Snapshot {
   const target = model.arguments.find(arg => arg.id === slotId);
   if (!target || !model.pieces.some(piece => piece.id === pieceId) || !snapshot.placedEvents.some(event => event.eventId === target.eventId)) return snapshot;
-  // Wrong semantic answers are legal proposals. A card placement uses the card
-  // once; connector mode retains the reference's many-connections behavior.
-  const slots = snapshot.slots.filter(slot => slot.slotId !== slotId && (connected || slot.pieceId !== pieceId));
-  return { ...snapshot, slots: [...slots, { slotId, pieceId, mode: connected ? "connected" : "placed" }], loosePieces: connected ? snapshot.loosePieces : snapshot.loosePieces.filter(piece => piece.pieceId !== pieceId) };
+  // Version 2 cards are reusable; historical placement semantics stay unchanged.
+  const slots = snapshot.slots.filter(slot => slot.slotId !== slotId && (model.data.argumentModelVersion === 2 || connected || slot.pieceId !== pieceId));
+  return retainConnectionEvidence({ ...snapshot, slots: [...slots, { slotId, pieceId, mode: connected ? "connected" : "placed", ...(model.data.argumentModelVersion === 2 ? { connectionId: JSON.stringify([slotId, pieceId]) } : {}) }], loosePieces: connected ? snapshot.loosePieces : snapshot.loosePieces.filter(piece => piece.pieceId !== pieceId) });
 }
 export function buildProposal(model: PuzzleModel, snapshot: Snapshot) {
   const real = new Map(model.arguments.map(arg => [arg.id, arg])); const pieces = new Map(model.pieces.map(arg => [arg.id, arg]));
@@ -48,7 +49,7 @@ export function buildProposal(model: PuzzleModel, snapshot: Snapshot) {
     const slot = snapshot.slots.find(entry => entry.slotId === target.id); const piece = slot ? pieces.get(slot.pieceId) : undefined;
     if (!piece) { skipped.push({ slot: target.id, reason: "empty" }); continue; }
     filledCount++;
-    if (!real.has(piece.id)) { skipped.push({ slot: target.id, placedArgumentId: piece.id, placedLabel: piece.value, reason: "not a graph node" }); continue; }
+    if (!real.has(piece.id) && !piece.semantic) { skipped.push({ slot: target.id, placedArgumentId: piece.id, placedLabel: piece.value, reason: "not a graph node" }); continue; }
     const edge = { source: `${target.eventId}:action`, target: piece.id, label: relation(target.role) };
     changes.push({ action: "add", edge });
     boardEdges.push({ expectedSlotId: target.id, expectedRole: target.role, expectedValue: target.value, placedArgumentId: piece.id, placedRole: piece.role, placedValue: piece.value, edge });
@@ -56,7 +57,7 @@ export function buildProposal(model: PuzzleModel, snapshot: Snapshot) {
   const events = model.data.events.map(event => ({ id: event.id, order: event.order, trigger: event.trigger, description: event.source_text || event.description || "", sceneLabel: `Scene ${Number(event.scene_index ?? event.order ?? 0)+1}`, slots: model.arguments.filter(arg => arg.eventId === event.id).map(arg => {
     const slot = snapshot.placedEvents.some(e => e.eventId === event.id) ? snapshot.slots.find(entry => entry.slotId === arg.id) : undefined;
     const piece: Argument | undefined = slot ? pieces.get(slot.pieceId) : undefined;
-    return { slotId: arg.id, role: arg.role, label: arg.label, relation: relation(arg.role), placedArgumentId: piece?.id || "", placedRole: piece?.role || "", placedValue: piece?.value || "", mode: slot?.mode || "placed", filled: Boolean(piece), graphNode: Boolean(piece && real.has(piece.id)) };
+    return { slotId: arg.id, role: arg.role, label: arg.label, relation: relation(arg.role), placedArgumentId: piece?.id || "", placedRole: piece?.role || "", placedValue: piece?.value || "", mode: slot?.mode || "placed", filled: Boolean(piece), graphNode: Boolean(piece && (real.has(piece.id) || piece.semantic)) };
   }) }));
   const loose = snapshot.loosePieces.map(entry => pieces.get(entry.pieceId)).filter((piece): piece is Argument => Boolean(piece));
   const unplacedPieces = [...loose, ...model.pieces.filter(piece => !snapshot.loosePieces.some(entry => entry.pieceId === piece.id))].filter(piece => !snapshot.slots.some(slot => slot.pieceId === piece.id)).map(piece => ({ argumentId: piece.id, role: piece.role, value: piece.value }));

@@ -154,3 +154,100 @@ body.mp-teacher #reactResetConstructionButton:disabled {
   opacity: .6;
   cursor: not-allowed;
 }
+
+/* Evidence management is scoped to the native private story. Stable toolbar
+   height keeps graph coordinates/page position unchanged when targets switch. */
+#root .story-evidence-source { cursor: text; user-select: text; -webkit-user-select: text; }
+#root .story-evidence-source:focus-visible,
+#root .story-evidence :is(button, select):focus-visible { outline: 2px solid var(--role-accent); outline-offset: 2px; }
+#root .story-evidence { height: 16rem; overflow: auto; overflow-anchor: none; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 14px; }
+#root .story-evidence-heading, #root .story-evidence-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+#root .story-evidence-heading { justify-content: space-between; }
+#root .story-evidence-target { display: grid; gap: 4px; margin: 8px 0; }
+#root .story-evidence-target select { min-width: 0; width: 100%; }
+#root .story-evidence button { flex: 0 0 auto; }
+#root .story-evidence :is(p, blockquote) { margin: 6px 0; }
+#root .story-evidence :is(q, blockquote) { white-space: pre-wrap; overflow-wrap: anywhere; }
+#root .story-evidence-passages { margin-top: 8px; }
+#root .story-evidence li { margin: 8px 0; }
+.story-evidence-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 600px) { #root .story-evidence { height: 19rem; } }
+
+#root .story-evidence-actions > button:first-child { color: #fff; background: var(--role-accent); border-color: var(--role-accent); }
+#root .story-evidence-actions > button:first-child:is(:hover, :focus-visible):not(:disabled) { background: var(--role-accent-dark); border-color: var(--role-accent-dark); }
+#root .story-evidence button.secondary:is(:hover, :focus-visible):not(:disabled) { color: var(--role-accent-dark); background: var(--role-soft); border-color: var(--role-accent-dark); }
+
+/* Initial Proposal evidence presentation; no story text wrappers or graph changes. */
+#root .has-story-evidence { background: #fff; border-color: #dce5ef; padding: 18px; }
+#root .has-story-evidence .initial-proposal-story-help { color: #526277; font-size: 14px; margin: 4px 0 14px; }
+#root .story-evidence-source::selection, #root .story-evidence-source ::selection { background: #fef08a; color: #17263c; }
+::highlight(mosaic-saved-evidence) { background-color: #fef3b3; color: #17263c; }
+#root .story-evidence { height: 16rem; margin-top: 14px; padding: 12px 0 0; border: 0; border-top: 1px solid #e4eaf1; border-radius: 0; background: transparent; scrollbar-gutter: stable; }
+#root .story-evidence-heading strong { font-size: 15px; color: #22364e; }
+#root .story-evidence-completion { border-radius: 20px; padding: 3px 9px; background: #edf7f0; color: #276442; font-size: 12px; }
+#root .story-evidence-target { font-size: 12px; font-weight: 600; color: #526277; margin: 8px 0 4px; }
+#root .story-evidence-target select { background: #f8fafc; color: #22364e; border: 1px solid #d5dfeb; border-radius: 7px; padding: 8px 10px; font-size: 14px; text-overflow: ellipsis; }
+#root .story-evidence-meta { display: flex; justify-content: space-between; gap: 12px; color: #526277; font-size: 12px; margin-bottom: 8px; }
+#root .story-evidence-actions { gap: 6px 8px; }
+#root .story-evidence-actions button { min-height: 34px; padding: 6px 12px; font-size: 13px; border-radius: 7px; }
+#root .story-evidence-actions > span { font-size: 12px; color: #526277; }
+#root .story-evidence button:disabled { opacity: .5; cursor: not-allowed; }
+#root .story-evidence-selection { background: #fffbea; padding: 6px 9px; border-radius: 6px; font-size: 13px; }
+#root .story-evidence details { font-size: 12px; margin: 8px 0; }
+#root .story-evidence summary { cursor: pointer; color: var(--role-accent-dark); }
+#root .story-evidence-passages > strong { font-size: 12px; color: #526277; }
+#root .story-evidence-passages ol { list-style: none; padding: 0; margin: 6px 0 0; }
+#root .story-evidence-passages li { display: flex; align-items: flex-start; gap: 10px; background: #f5f7fa; border-radius: 7px; padding: 8px 10px; margin: 6px 0; }
+#root .story-evidence-passages blockquote { flex: 1; min-width: 0; border: 0; padding: 0 0 0 9px; border-left: 2px solid #b9cde4; color: #334155; font-size: 13px; line-height: 1.5; margin: 0; }
+#root .story-evidence-passages button.secondary { display: inline-flex; align-items: center; justify-content: center; width: 30px; min-height: 30px; padding: 6px; border: 0; background: transparent; color: #526277; }
+#root .proposal-evidence-readiness { display: grid; gap: 3px; max-width: 260px; font-size: 12px; color: #526277; }
+#root .proposal-evidence-readiness strong { color: #334155; }
+#root .proposal-evidence-readiness.is-ready strong { color: #276442; }
+@media (max-width: 600px) {
+ #root .has-story-evidence { padding: 12px; }
+ #root .story-evidence { height: 19rem; }
+ #root .story-evidence-heading { align-items: flex-start; gap: 6px; }
+ #root .proposal-evidence-readiness { flex-basis: 100%; max-width: none; }
+ #root .puzzle-proposal-heading .puzzle-actions { flex-wrap: wrap; }
+}
+
+/* Source Lens: finalized connection evidence only. */
+#root .source-evidence-lens { padding: 0 20px 20px; color: #334155; }
+#root .source-evidence-intro { max-width: 70ch; font-size: 14px; line-height: 1.6; margin: 0 0 18px; }
+#root .source-evidence-picker { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 18px; }
+#root .source-evidence-picker label { display: grid; flex: 1 1 340px; min-width: 0; gap: 6px; font-size: 13px; font-weight: 600; }
+#root .source-evidence-picker select { width: 100%; min-width: 0; padding: 10px; border: 1px solid #d5dfeb; border-radius: 8px; color: #22364e; background: #f8fafc; text-overflow: ellipsis; }
+#root .source-evidence-picker select:focus-visible { outline: 2px solid var(--role-accent); outline-offset: 3px; }
+#root .source-evidence-picker > span { font-size: 13px; padding: 8px 10px; background: #edf7f0; color: #276442; border-radius: 20px; }
+#root .source-evidence-players { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+#root .source-evidence-player { min-width: 0; padding: 14px; border-radius: 10px; background: #f8fafc; }
+#root .source-evidence-player h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; font-size: 15px; color: #22364e; }
+#root .source-evidence-player h3 small { margin-left: auto; font-size: 12px; font-weight: 400; color: #526277; }
+#root .source-evidence-player-color { flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%; }
+#root .source-evidence-player blockquote { margin: 8px 0; padding: 10px 12px; background: white; border: 0; border-left: 2px solid #b9cde4; border-radius: 5px; }
+#root .source-evidence-player blockquote p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-size: 14px; line-height: 1.6; }
+#root .source-evidence-empty { font-size: 13px; color: #526277; }
+@media (max-width: 600px) { #root .source-evidence-lens { padding: 0 12px 12px; } }
+
+#root .source-evidence-active { font-size: 14px; line-height: 1.5; color: #22364e; overflow-wrap: anywhere; margin: 0 0 12px; }
+
+#root .source-evidence-connection + .source-evidence-connection { margin-top: 16px; padding-top: 12px; border-top: 1px solid #e4eaf1; }
+#root .source-evidence-connection h4 { margin: 0 0 6px; font-size: 14px; color: #22364e; overflow-wrap: anywhere; }
+
+/* Reuse Event Lens navigation and breakpoint behavior without changing its styles. */
+#root .source-evidence-layout .mp-event-lens-list button:focus-visible { outline: 2px solid var(--role-accent); outline-offset: 2px; }
+#root .source-evidence-layout .mp-event-lens-sidebar { align-self: start; min-width: 0; }
+
+/* Filled and empty individual proposal cards use the shared submitted slot dimensions.
+   Stretch the dashed container to its slot bounds instead of its intrinsic 78px minimum. */
+#root .mp-individual-proposal-cards .argument-branch > .argument-node {
+  align-content: safe center; text-align: center; overflow-wrap: anywhere;
+}
+#root .mp-individual-proposal-cards .argument-branch > .argument-target-node {
+  border: 0; padding: 0; align-content: stretch; grid-template-rows: minmax(0, 1fr);
+}
+#root .mp-individual-proposal-cards .argument-target-node > .dropzone {
+  width: 100%; height: 100%; box-sizing: border-box;
+}
+
+#root .mp-event-lens > .mp-event-lens-sidebar { min-width: 0; }

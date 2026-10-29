@@ -1,43 +1,42 @@
+import { useMemo, useState } from "react";
+import type { StoryEvidenceSource } from "@mosaic/shared";
 import { useSubmissionReference } from "./context";
-import { useState } from "react";
-import { type Alternative, type EdgeAnalysis } from "./types";
-export function EvidenceItem({ analysis }: {
-    analysis: EdgeAnalysis;
-}) {
- const reference = useSubmissionReference();
- const links = reference.evidence(analysis.edge).slice(0, 3); return <section className={`mp-evidence-item ${reference.visualClass(analysis.status)}`}><div className="mp-evidence-item-heading"><strong>{reference.edgeLabel(analysis.edge)}</strong><small>{reference.statusLabel(analysis.status)}</small></div>{links.length ? links.map(link => <blockquote key={link.id} className="mp-evidence-snippet"><span>{link.title}</span><p>{link.text}</p></blockquote>) : <div className="mp-lens-empty">No matching source material found.</div>}</section>; }
-export function SourceLens({ alternatives, identity }: {
-    alternatives: Alternative[];
-    identity: string;
-}) {
- const reference = useSubmissionReference();
+import { sourceEvents } from "./sourceEvidence";
+import type { Submission } from "./types";
 
-    const [selection, setSelection] = useState<{
-        left: string;
-        right: string;
-    }>(() => {
-        try {
-            return JSON.parse(sessionStorage.getItem(`mosaic:source-selection:${identity}`) || "null") || { left: "", right: "" };
-        }
-        catch {
-            return { left: "", right: "" };
-        }
-    });
-    const proposals = alternatives.filter(alt => alt.type === "proposal");
-    const left = alternatives.find(alt => alt.id === selection.left) || (proposals.length >= 2 ? proposals[0] : alternatives.find(alt => alt.type === "shared")) || alternatives[0];
-    const right = alternatives.find(alt => alt.id === selection.right && alt.id !== left?.id) || proposals.find(alt => alt.id !== left?.id) || alternatives.find(alt => alt.id !== left?.id);
-    if (!left || !right)
-        return <div className="mp-comparison-empty">At least two alternatives are required before comparison lenses are available.</div>;
-    const analysis = reference.analyze(left, right);
-    const choose = (next: {
-        left: string;
-        right: string;
-    }) => {
-        setSelection(next);
-        try {
-            sessionStorage.setItem(`mosaic:source-selection:${identity}`, JSON.stringify(next));
-        }
-        catch { /* Optional. */ }
-    };
-    return <><div className="mp-comparison-base-row"><label className="mp-comparison-base-select"><span>Compare from</span><select value={left.id} onChange={event => choose({ left: event.target.value, right: right.id === event.target.value ? left.id : right.id })}>{alternatives.map(alt => <option key={alt.id} value={alt.id}>{alt.label}</option>)}</select></label></div><div className="mp-comparison-body"><div className="mp-comparison-choice-list"><div className="mp-comparison-choice-heading"><span>Alternatives</span><strong>Hover or focus to preview</strong></div>{alternatives.filter(alt => alt.id !== left.id).map(alt => <button key={alt.id} className={`mp-comparison-choice ${alt.id === right.id ? "selected" : ""}`} data-comparison-alternative-id={alt.id} aria-pressed={alt.id === right.id} onMouseEnter={() => choose({ left: left.id, right: alt.id })} onFocus={() => choose({ left: left.id, right: alt.id })} onClick={() => choose({ left: left.id, right: alt.id })}><span>{alt.label}</span><small>{alt.meta}</small><em>{reference.analyze(left, alt).rightDifferentEdgeCount} differing edges</em></button>)}</div><div className="mp-comparison-preview"><div className="mp-comparison-summary">{[["Exact matches", analysis.sameEdgeCount], ["Base differs", analysis.leftDifferentEdgeCount], ["Alternative differs", analysis.rightDifferentEdgeCount], ["Changed nodes", analysis.differentNodeCount]].map(([label, value]) => <span className="mp-comparison-stat" key={label}><strong>{value}</strong>{label}</span>)}</div><div className="mp-evidence-lens">{(["left", "right"] as const).map(side => { const alternative = side === "left" ? left : right; const edges = analysis[side].edges; const different = edges.filter(item => item.status !== "same"); const show = different.length ? different : edges; return <article key={side} className={`mp-lens-side mp-evidence-side ${side}`}><div className="mp-comparison-side-heading"><div><strong>{alternative.label}</strong><span>{different.length ? "Disputed source links" : "Model-source links"}</span></div></div><div className="mp-evidence-list">{show.length ? show.slice(0, 8).map((item, index) => <EvidenceItem key={`${item.edge.id}:${index}`} analysis={item}/>) : <div className="mp-lens-empty">No graph edges to link to source materials.</div>}{show.length > 8 && <div className="mp-lens-empty">{show.length - 8} more edges not shown.</div>}</div></article>; })}</div></div></div></>;
+export function SourceLens({ submissions, identity, source }: { submissions: Submission[]; identity: string; source?: StoryEvidenceSource }) {
+  const reference = useSubmissionReference();
+  const events = useMemo(() => sourceEvents(submissions, reference.userName, source, reference.nodeLabel), [submissions, reference, source]);
+  const [selection, setSelection] = useState(() => {
+    try { return sessionStorage.getItem(`mosaic:source-event:${identity}`) || ""; } catch { return ""; }
+  });
+  const active = events.find(event => event.id === selection) || events[0];
+  return <section className="source-evidence-lens" aria-label="Submitted source evidence">
+    {!active ? <div className="mp-lens-empty">No submitted connections to compare yet.</div> : <>
+      <div className="mp-event-lens source-evidence-layout">
+        <aside className="mp-event-lens-sidebar" aria-label="Source evidence events">
+          <div className="mp-event-lens-sidebar-heading"><strong>Events</strong><span>Select an event</span></div>
+          <div className="mp-event-lens-list">{events.map(event => {
+            const count = event.players.reduce((total, player) => total + player.connections.length, 0);
+            const number = event.order === Number.MAX_SAFE_INTEGER ? "—" : event.order + 1;
+            return <button key={event.id} type="button" data-source-event-id={event.id} className={event.id === active.id ? "active" : ""} aria-pressed={event.id === active.id} aria-label={`${event.label}, ${count} submitted connection${count === 1 ? "" : "s"}`} onClick={() => {
+              setSelection(event.id);
+              try { sessionStorage.setItem(`mosaic:source-event:${identity}`, event.id); } catch { /* Optional view preference. */ }
+            }}><span className="mp-event-lens-number">{number}</span><span className="mp-event-lens-event-text"><strong>{event.action}</strong><small>Event {number}</small></span><span className="mp-event-lens-count" title={`${count} submitted connection${count === 1 ? "" : "s"}`}>{count}</span></button>;
+          })}</div>
+        </aside>
+        <div className="mp-event-lens-content">
+          <div className="mp-event-lens-selected-heading"><div><span>Selected event</span><strong>{active.action}</strong></div></div>
+      {!active.players.length && <div className="mp-lens-empty">No submitted connections for this event.</div>}
+      <div className="source-evidence-players">{active.players.map(player => <article key={player.id} className="source-evidence-player">
+        <h3><span className="source-evidence-player-color" style={{ backgroundColor: player.color }} aria-hidden="true" />{player.name}<small>{player.connections.length} connection{player.connections.length === 1 ? "" : "s"}</small></h3>
+        {player.connections.map(connection => <section key={connection.id} className="source-evidence-connection" aria-label={`Evidence for ${connection.argument} → ${active.action}`}>
+          <h4>{connection.argument} → {active.action}</h4>
+          {connection.passages.length ? connection.passages.map((passage, index) => <blockquote key={`${passage.sourceRevision}:${passage.start}:${passage.end}:${index}`}><p>{passage.text}</p></blockquote>) : <p className="source-evidence-empty">No evidence recorded</p>}
+        </section>)}
+      </article>)}</div>
+        </div>
+      </div>
+    </>}
+  </section>;
 }
