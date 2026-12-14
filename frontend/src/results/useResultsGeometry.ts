@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { relativeRect, type Rect, type Point } from "../puzzle/geometry";
-import { submissionCurve, contributorPath, curveLabel } from "../submissions/geometry";
+import { orthogonalReferenceRoute } from "../submissions/geometry";
 import type { ResultEdge } from "./types";
 // Shared imported graph uses directed rectangle anchors, not the private-grid agent reversal.
 export function useResultsGeometry(root: RefObject<HTMLElement | null>, scale: number, edges: ResultEdge[], revision: string) {
@@ -11,8 +11,8 @@ export function useResultsGeometry(root: RefObject<HTMLElement | null>, scale: n
     const content=root.current?.querySelector<HTMLElement>("[data-native-graph-content]");if(!content)return;
     const bounds=content.getBoundingClientRect();if(!bounds.width || !bounds.height)return;
     const cache=new Map<Element,Rect>();const read=(el:Element)=>{let rect=cache.get(el);if(!rect){rect=relativeRect(el.getBoundingClientRect(),bounds,live.current.scale);cache.set(el,rect);}return rect;};
-    const nodes=new Map([...content.querySelectorAll<HTMLElement>("[data-node-id]")].map(node=>[node.dataset.nodeId,node]));const next:typeof geometry={};
-    for(const edge of live.current.edges){const source=nodes.get(edge.source),target=nodes.get(edge.target);if(!source || !target)continue;const curve=submissionCurve(read(source),read(target),target.dataset.nodeRole || source.dataset.nodeRole || "");next[edge.id]={d:contributorPath(curve),label:curveLabel(curve)};}
+    const nodes=new Map([...content.querySelectorAll<HTMLElement>("[data-node-id]")].map(node=>[node.dataset.nodeId,node]));const next:typeof geometry={};const labels:Point[]=[];
+    for(const edge of live.current.edges){const source=nodes.get(edge.source),target=nodes.get(edge.target);if(!source || !target)continue;const routed=orthogonalReferenceRoute(read(source),read(target),[...nodes.values()].filter(node=>node!==source&&node!==target).map(read),labels);labels.push(routed.label);next[edge.id]=routed;}
     setGeometry(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);
   };
   useLayoutEffect(()=>{

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { connectionAnchorPoint, relativeRect, rectCenter, type Rect, type Point } from "../puzzle/geometry";
-import { submissionCurve, contributorPath, curveLabel } from "./geometry";
+import { contributorPath, routedSubmissionCurve } from "./geometry";
 import type { Contributor } from "./types";
 export interface EdgeSpec {
     id: string;
@@ -39,6 +39,8 @@ export function useSubmissionGeometry(root: RefObject<HTMLElement | null>, scale
         const targets = new Map([...content.querySelectorAll<HTMLElement>("[data-submission-slot-id]")].map(el => [el.dataset.submissionSlotId, el]));
         const loose = new Map([...content.querySelectorAll<HTMLElement>("[data-submission-piece-id]")].map(el => [el.dataset.submissionPieceId, el]));
         const paths: Record<string, string[]> = {}, labels: Record<string, Point> = {};
+        const placedCards = [...content.querySelectorAll<HTMLElement>(".argument-node")];
+        const labelPoints: Point[] = [];
         for (const spec of latest.current.specs) {
             const target = targets.get(spec.id), action = target?.closest(".event-graph-cluster")?.querySelector(".action-node");
             if (!target || !action)
@@ -53,14 +55,19 @@ export function useSubmissionGeometry(root: RefObject<HTMLElement | null>, scale
             }
             else
                 targetRect = read(target.querySelector(".argument-piece") || target);
-            const base = submissionCurve(source, targetRect, spec.role);
             const sc = rectCenter(source), tc = rectCenter(targetRect);
-            labels[spec.id] = content.classList.contains("mp-all-submissions-puzzle-graph") ? { x: (sc.x + tc.x) / 2, y: (sc.y + tc.y) / 2 } : curveLabel(base);
             const cards = [...target.querySelectorAll<HTMLElement>("[data-submission-placement-target]")];
             const piece = spec.placementTarget ? cards.find(card => card.dataset.submissionPlacementTarget === spec.placementTarget) : spec.targetPieceId ? cards.find(card => card.dataset.submissionPlacedPieceId === spec.targetPieceId) : undefined;
             if (spec.placementTarget && !piece)
                 continue;
-            const curve = piece ? submissionCurve(source, read(piece), spec.role, spec.placementTarget ? cards.map(read) : []) : base;
+            const targetCard = connected || piece || target;
+            const targetGeometry = piece ? read(piece) : targetRect;
+            const obstacles = placedCards.filter(card => card !== action && card !== targetCard && !targetCard.contains(card)).map(read);
+            const routed = routedSubmissionCurve(source, targetGeometry, spec.role, obstacles, labelPoints, spec.placementTarget ? cards.map(read) : []);
+            const label = content.classList.contains("mp-all-submissions-puzzle-graph") ? { x: (sc.x + tc.x) / 2, y: (sc.y + tc.y) / 2 } : routed.label;
+            labels[spec.id] = label;
+            labelPoints.push(label);
+            const curve = routed.curve;
             const count = spec.contributors?.length || 1;
             paths[spec.key] = Array.from({ length: count }, (_, index) => contributorPath(curve, index, count));
         }

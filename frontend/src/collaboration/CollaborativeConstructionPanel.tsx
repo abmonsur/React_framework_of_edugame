@@ -17,7 +17,7 @@ export function CollaborativeConstructionPanel() {
   const controller=useConstruction(game,model);const [selected,select]=useState("");const [guideOpen,setGuideOpen]=useState(false);
   const visible=game.phase === "collaborative_construction" && session.activeTab === "shared" && pathname === `/games/${encodeURIComponent(game.id)}`;
   const guide=<HighlightGuide open={guideOpen} close={() => setGuideOpen(false)}/>;
-  const controls=<><button className="secondary" aria-controls="reactHighlightGuidePanel" aria-expanded={guideOpen} onClick={() => setGuideOpen(!guideOpen)}>Highlights</button><TurnControls game={game} teacher={session.user!.role === "teacher"} controller={controller}/></>;
+  const controls=<><button className="secondary" aria-controls="reactHighlightGuidePanel" aria-expanded={guideOpen} onClick={() => setGuideOpen(!guideOpen)}>Highlights</button><TurnControls game={game} controller={controller}/></>;
   const identity=`${session.user!.id}:${game.id}:collaboration:${input}`;
   return <section hidden={game.phase !== "collaborative_construction"} data-native-construction="true">
     {model && <section className="story-reader"><div className="section-heading"><h2>Story Source</h2></div><div className="story-text">{(model.data.story || model.data.events.map(event => event.description).filter(Boolean).join("\n\n")).split(/\n\s*\n/).filter(Boolean).map((paragraph,index) => <p key={index}>{paragraph}</p>)}</div></section>}

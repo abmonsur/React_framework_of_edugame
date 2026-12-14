@@ -273,6 +273,13 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    if (method === "POST" && parts[3] === "evidence-requirements") {
+      const game = engine.configureEvidenceRequirements(store, gameId, user.id, body);
+      saveStore();
+      sendJson(res, 200, { game });
+      return;
+    }
+
     if (method === "POST" && parts[3] === "texts") {
       const text = engine.addSourceText(store, gameId, user.id, body);
       saveStore();

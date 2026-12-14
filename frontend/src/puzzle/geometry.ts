@@ -103,12 +103,20 @@ export function pointOnCubic(start: Point, controlOne: Point, controlTwo: Point,
 export function relativeRect(rect: Rect, parent: Rect, scale: number): Rect {
   return { left: (rect.left-parent.left)/scale, top: (rect.top-parent.top)/scale, width: rect.width/scale, height: rect.height/scale };
 }
-export function graphEdge(id: string, role: string, action: Rect, argument: Rect, initialGrid: boolean) {
+export function graphEdge(id: string, role: string, action: Rect, argument: Rect, initialGrid: boolean, lane = 0) {
   const source = initialGrid && role === "agent" ? argument : action;
   const target = initialGrid && role === "agent" ? action : argument;
   const start = rectAnchor(source, rectCenter(target), 8);
   const end = rectAnchor(target, rectCenter(source), 8);
-  const { controlOne, controlTwo } = edgeCurve(start,end,role);
+  const base = edgeCurve(start,end,role);
+  // Connections leaving the same event use separate curved lanes. This keeps
+  // arrowheads and the labels placed on those arrows from sitting on top of one
+  // another when several puzzle pieces are attached to one event.
+  const dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy) || 1;
+  const laneOffset = lane * 28;
+  const normal = { x: -dy / length, y: dx / length };
+  const controlOne = { x: base.controlOne.x + normal.x * laneOffset, y: base.controlOne.y + normal.y * laneOffset };
+  const controlTwo = { x: base.controlTwo.x + normal.x * laneOffset, y: base.controlTwo.y + normal.y * laneOffset };
   return { id, end, label: pointOnCubic(start,controlOne,controlTwo,end,0.5),
     d: `M ${start.x} ${start.y} C ${controlOne.x} ${controlOne.y}, ${controlTwo.x} ${controlTwo.y}, ${end.x} ${end.y}` };
 }

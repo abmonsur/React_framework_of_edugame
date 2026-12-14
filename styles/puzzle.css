@@ -390,6 +390,25 @@
   --puzzle-arguments-column: var(--puzzle-collapsed-column);
 }
 
+/* The solution view has no side panels, so its board owns the complete row. */
+.puzzle-layout.solution-board-layout {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+
+.solution-board-layout > .puzzle-board-area {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+
+.solution-board-layout .puzzle-board-viewport {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+
 .mp-shared-puzzle-layout:not(.mp-shared-puzzle-live) {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -417,6 +436,14 @@
   max-height: calc(min(760px, 72vh) + 32px);
   min-width: 0;
   overflow: hidden;
+}
+
+.puzzle-argument-column.piece-return-target,
+.puzzle-piece-column.piece-return-target {
+  outline: 3px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .puzzle-side-heading {
@@ -567,7 +594,30 @@
   line-height: 1.25;
 }
 
-.puzzle-argument-column .argument-piece {
+/* Compact event cards remain available to other graph views; the Event Edges
+   tray uses full cards so its scene artwork stays visible. */
+.puzzle-event-card.puzzle-event-piece {
+  min-height: 78px;
+  align-content: center;
+  padding: 8px 10px;
+  border-color: var(--line);
+  border-radius: 6px;
+  color: #263241;
+  background: #f8fafc;
+  box-shadow: none;
+  touch-action: none;
+  user-select: none;
+}
+
+.puzzle-event-card.puzzle-event-piece:hover,
+.puzzle-event-card.puzzle-event-piece:focus-visible {
+  border-color: #2f73b8;
+  color: #174f86;
+  background: #eef5ff;
+}
+
+.puzzle-argument-column .argument-piece,
+.puzzle-piece-column .argument-piece {
   width: 100%;
 }
 
@@ -932,6 +982,19 @@
   color: var(--accent);
 }
 
+.argument-edge-label.is-empty {
+  border-style: dashed;
+  color: #64748b;
+  background: #f8fafc;
+}
+
+.argument-edge-label.relation-drop-target {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #eef8f4;
+  box-shadow: 0 0 0 4px rgba(11, 107, 87, .16);
+}
+
 .solution-argument-graph .argument-edge-label {
   cursor: default;
 }
@@ -1154,7 +1217,11 @@
 body.mp-student .puzzle-argument-column .argument-piece:active,
 body.mp-student .puzzle-argument-column .argument-piece.moving,
 body.mp-student .puzzle-argument-column .argument-piece.connector-over,
-body.mp-student .puzzle-argument-column .argument-piece.connected-piece {
+body.mp-student .puzzle-argument-column .argument-piece.connected-piece,
+body.mp-student .puzzle-piece-column .argument-piece:active,
+body.mp-student .puzzle-piece-column .argument-piece.moving,
+body.mp-student .puzzle-piece-column .argument-piece.connector-over,
+body.mp-student .puzzle-piece-column .argument-piece.connected-piece {
   color: #174f86;
   background: #eef5ff;
   border-color: #2f73b8;
@@ -1168,7 +1235,9 @@ body.mp-student .puzzle-argument-column .argument-piece.connected-piece {
 
 /* Student: Arguments hover */
 body.mp-student .puzzle-argument-column .argument-piece:hover,
-body.mp-student .puzzle-argument-column .argument-piece:focus-visible {
+body.mp-student .puzzle-argument-column .argument-piece:focus-visible,
+body.mp-student .puzzle-piece-column .argument-piece:hover,
+body.mp-student .puzzle-piece-column .argument-piece:focus-visible {
   color: #174f86;
   background: #eef5ff;
   border-color: #2f73b8;
@@ -1191,6 +1260,20 @@ body.mp-student .puzzle-argument-column .argument-piece:focus-visible {
 .argument-piece.moving {
   width: auto;
   box-shadow: 0 18px 36px rgba(24, 32, 42, 0.24);
+}
+
+/* A board card follows the pointer in place; hit-testing must see the slot or board
+   beneath it, not the card itself. */
+.argument-piece.board-dragging {
+  position: relative;
+  z-index: 6;
+  pointer-events: none;
+  cursor: grabbing;
+  box-shadow: 0 18px 36px rgba(24, 32, 42, 0.24);
+}
+
+.argument-piece.board-piece.board-dragging {
+  position: absolute;
 }
 
 .piece-placeholder {
@@ -1658,6 +1741,133 @@ body.mp-solution-workspace-active .app-shell{
 /* The drag chip is viewport-sized; the original card retains its source geometry. */
 .story-argument-drag-chip { position: fixed; z-index: 100; pointer-events: none; max-width: 220px; max-height: 72px; overflow: hidden; padding: 8px 12px; border: 1px solid #64748b; border-radius: 16px; background: #fff; color: #243244; font-size: 14px; box-shadow: 0 4px 12px #0002; }
 .puzzle-layout.initial-proposal-grid .argument-piece.moving { width: 100%; box-shadow: none; }
+
+/* Free-form Initial Proposal graph. Image-backed events supply the graph edges,
+   while the common story entities remain independently movable node pieces. */
+.initial-proposal-grid .free-graph-event-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.initial-proposal-grid .free-graph-event {
+  position: absolute;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 108px;
+  width: 390px;
+  min-height: 190px;
+  border: 1px solid #a9b8ca;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(35, 51, 72, .13);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+.initial-proposal-grid .free-graph-event.is-moving {
+  z-index: 8;
+  opacity: .94;
+  box-shadow: 0 20px 44px rgba(35, 51, 72, .24);
+}
+.free-graph-event-drag {
+  display: grid;
+  grid-template-columns: 106px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 16px;
+  cursor: grab;
+}
+.free-graph-event.is-moving .free-graph-event-drag { cursor: grabbing; }
+.free-graph-event .event-action-art { width: 106px; margin: 0; }
+.free-graph-event-copy { display: grid; gap: 5px; min-width: 0; }
+.free-graph-event-copy > span {
+  color: #526176;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+.free-graph-event-copy strong { color: #203149; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.free-graph-event-copy small { color: #708096; font-size: 11px; }
+.free-graph-connectors {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 7px;
+  padding: 12px;
+  border-left: 1px solid #e2e8f0;
+  border-radius: 0 18px 18px 0;
+  background: #f7f9fc;
+}
+.graph-event-edge-anchor {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 2px;
+  height: 2px;
+  pointer-events: none;
+}
+.free-graph-connectors > small {
+  align-self: center;
+  color: #708096;
+  font-size: 9px;
+  line-height: 1.3;
+  text-align: center;
+}
+.free-graph-connectors-title {
+  color: #526176;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.graph-event-handle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid #b8c5d5;
+  border-radius: 999px;
+  color: #43536a;
+  background: #fff;
+  cursor: grab;
+  font-size: 11px;
+  font-weight: 850;
+  touch-action: none;
+}
+.graph-event-handle:active { cursor: grabbing; }
+.graph-event-handle b { color: #0b6b57; font-size: 15px; }
+.graph-event-handle:hover,
+.graph-event-handle:focus-visible,
+.graph-event-handle.is-active { border-color: #0b6b57; box-shadow: 0 0 0 3px rgba(11, 107, 87, .14); }
+.graph-event-handle.is-connected { color: #075a49; border-color: #70aa9d; background: #eef8f4; }
+.initial-proposal-grid .argument-piece.board-piece {
+  z-index: 4;
+  width: 210px;
+  min-height: 76px;
+  padding: 14px 16px;
+  border: 2px solid #8292a8;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 9px 22px rgba(35, 51, 72, .12);
+}
+.initial-proposal-grid .argument-piece.board-piece:hover,
+.initial-proposal-grid .argument-piece.board-piece:focus-visible { border-color: #0b6b57; background: #f5fbf8; }
+.initial-proposal-grid .argument-piece.board-piece.connected-piece { border-color: #0b6b57; background: #eef8f4; }
+.initial-proposal-grid .argument-edge-line { stroke-width: 3.5; }
+.initial-proposal-grid .argument-edge-label { z-index: 5; }
+.initial-proposal-grid .argument-edge-label.event-edge-label {
+  max-width: 180px;
+  overflow: hidden;
+  border-color: #7ea998;
+  color: #075a49;
+  background: #eef8f4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.initial-proposal-grid .disconnect-connection-button { z-index: 7; }
 
 /* Initial Proposal copy and compact instructions; graph geometry is unchanged. */
 .initial-proposal-story-help { display: none; }

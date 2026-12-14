@@ -1,6 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
 import { actualZoom, userZoom, userZoomForScale, focalPoint, focalScroll } from "../puzzle/viewport";
 import { relativeRect } from "../puzzle/geometry";
+/** Read-only boards should use the available canvas rather than leave a small graph at 100%. */
+// Presentation boards are read-only, so they can grow substantially beyond the
+// interactive-board zoom ceiling when a compact graph needs to fill a wide canvas.
+const PRESENTATION_MAX_SCALE = 1.5;
 interface View {
     fit: number;
     user: number;
@@ -16,7 +20,7 @@ interface Saved {
 function read(key: string): Saved | null {
     try {
         const value = JSON.parse(sessionStorage.getItem(key) || "null") as Saved | null;
-        if (value?.view.fitted && [value.view.fit, value.view.user, value.view.width, value.view.height, value.left, value.top].every(Number.isFinite) && value.view.fit >= .01 && value.view.fit <= 1 && value.view.user >= 0 && value.view.user <= 1 && value.view.width > 0 && value.view.height > 0)
+        if (value?.view.fitted && [value.view.fit, value.view.user, value.view.width, value.view.height, value.left, value.top].every(Number.isFinite) && value.view.fit >= .01 && value.view.fit <= PRESENTATION_MAX_SCALE && value.view.user >= 0 && value.view.user <= 1 && value.view.width > 0 && value.view.height > 0)
             return value;
     }
     catch { /* Optional storage. */ }
@@ -27,9 +31,11 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
     width: number;
     height: number;
 }) {
-    const key = `mosaic:submission-viewport:${identity}`;
+    // Version the cache so boards saved with the old 1× / 2800px canvas are
+    // measured again instead of restoring their unused right-side space.
+    const key = `mosaic:submission-viewport:width-fit-v3:${identity}`;
     const [initial] = useState(() => read(key));
-    const [view, setView] = useState<View>(() => initial?.view || { fit: 1, user: 0, width: natural?.width || (kind === "selected" ? 956 : 2800), height: natural?.height || (kind === "selected" ? 1 : 2800), fitted: false });
+    const [view, setView] = useState<View>(() => initial?.view || { fit: 1, user: 0, width: natural?.width || (kind === "selected" ? 956 : 1024), height: natural?.height || (kind === "selected" ? 1 : 720), fitted: false });
     // A native screen can accept input before its first measurement frame.
     // Retain that requested percentage until fit is known rather than dropping it.
     const pendingUser = useRef<number | null>(null);
@@ -81,16 +87,37 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
         const scale = actualZoom(old.fit, old.user);
         const bounds = content.getBoundingClientRect();
         const clusters = [...content.querySelectorAll<HTMLElement>(".mp-submission-board-cluster, .mp-submission-loose-piece")].map(el => relativeRect(el.getBoundingClientRect(), bounds, scale));
-        const width = natural?.width || Math.ceil(Math.max(kind === "selected" ? 956 : 2800, ...clusters.map(r => r.left + r.width + 48)));
-        const height = natural?.height || Math.ceil(Math.max(kind === "selected" ? 1 : 2800, ...clusters.map(r => r.top + r.height + 48)));
+        // Canvas dimensions follow the graph bounds. The previous 2800px floor made
+        // compact solution, aggregate, and lens boards appear in a tiny left column.
+        // The cards establish the initial layout, then the routed SVG geometry
+        // establishes the final frame. A detoured connector can legitimately
+        // extend beyond its source/target cards; include that final extent so a
+        // reference board never clips a clear route at the viewport edge.
+        let routedWidth = 0, routedHeight = 0;
+        const svg = content.querySelector<SVGGraphicsElement>("svg");
+        try {
+            const box = svg?.getBBox();
+            if (box) {
+                routedWidth = Math.max(0, Math.ceil(box.x + box.width + 48));
+                routedHeight = Math.max(0, Math.ceil(box.y + box.height + 48));
+            }
+        }
+        catch { /* Hidden SVGs can reject measurement until their next frame. */ }
+        const cardWidth = Math.ceil(Math.max(kind === "selected" ? 956 : 1, ...clusters.map(r => r.left + r.width + 48)));
+        const cardHeight = Math.ceil(Math.max(kind === "selected" ? 1 : 1, ...clusters.map(r => r.top + r.height + 48)));
+        const width = Math.max(natural?.width || 0, cardWidth, routedWidth);
+        const height = Math.max(natural?.height || 0, cardHeight, routedHeight);
         let fit = old.fit;
-        if (!old.fitted) {
+        if (!old.fitted || old.user === 0) {
             // Legacy aggregate fit runs after edge-label measurement. Unpositioned
             // labels still sit at CSS defaults and must not expand the first fit bounds.
             if (kind === "submission" && [...content.querySelectorAll<HTMLElement>(".argument-edge-label")].some(label => !label.style.left || !label.style.top))
                 return;
             if (kind === "lens")
-                fit = Math.max(.01, Math.min(1, viewport.clientWidth / width, viewport.clientHeight / height));
+                // Generated lenses often have many rows. Fit to the width and let
+                // the viewport scroll vertically, rather than shrinking every node
+                // to fit the full height and leaving a narrow graph at the left.
+                fit = Math.max(.01, Math.min(PRESENTATION_MAX_SCALE, (viewport.clientWidth - 48) / width));
             else {
                 const elements = kind === "selected" ? [content.querySelector(".event-graph-cluster")].filter((el): el is Element => !!el) : [...content.querySelectorAll(".event-action-node, .argument-branch > .argument-node, .argument-edge-label")];
                 const rects = elements.map(el => relativeRect(el.getBoundingClientRect(), bounds, scale)).filter(r => r.width && r.height);
@@ -98,7 +125,12 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
                     return;
                 const left = Math.min(...rects.map(r => r.left)), top = Math.min(...rects.map(r => r.top));
                 const right = Math.max(...rects.map(r => r.left + r.width)), bottom = Math.max(...rects.map(r => r.top + r.height));
-                fit = Math.max(.01, Math.min(1, (viewport.clientWidth - 64) / Math.max(1, right - left), kind === "selected" ? 1 : (viewport.clientHeight - 64) / Math.max(1, bottom - top)));
+                // `width` is the actual canvas extent, while `right` catches
+                // absolutely positioned labels. Fit whichever reaches farther.
+                const horizontalFit = (viewport.clientWidth - 64) / Math.max(1, width, right);
+                // Submission/aggregate boards are read-only presentations. Their
+                // height can grow and scroll; their width must stay full and legible.
+                fit = Math.max(.01, Math.min(PRESENTATION_MAX_SCALE, horizontalFit));
                 if (!initial)
                     scroll.current = { left: Math.max(0, (left + right) / 2 * fit - viewport.clientWidth / 2), top: kind === "selected" ? 0 : Math.max(0, (top + bottom) / 2 * fit - viewport.clientHeight / 2) };
             }
@@ -164,6 +196,11 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
         const observer = new ResizeObserver(schedule);
         observer.observe(viewport);
         content.querySelectorAll(".story-event-grid,.mp-submission-board-cluster,.mp-graph-combined-container").forEach(el => observer.observe(el));
+        // Routed paths change their `d` attribute without changing the SVG's CSS
+        // box. Watch those final geometry updates so the stage is resized after
+        // arrows and labels have been laid out.
+        const mutations = new MutationObserver(schedule);
+        mutations.observe(content, { subtree: true, childList: true, attributes: true, attributeFilter: ["d", "x", "y", "style"] });
         const wheel = (event: WheelEvent) => {
             event.preventDefault();
             if (pan.current)
@@ -194,7 +231,7 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
         window.addEventListener("blur", blur);
         document.addEventListener("keydown", escape);
         schedule();
-        return () => { save(); blur(); observer.disconnect(); viewport.removeEventListener("wheel", wheel); window.removeEventListener("blur", blur); document.removeEventListener("keydown", escape); cancelAnimationFrame(frame.current); cancelAnimationFrame(wheelFrame.current); frame.current = wheelFrame.current = 0; clearTimeout(clickTimer.current); };
+        return () => { save(); blur(); observer.disconnect(); mutations.disconnect(); viewport.removeEventListener("wheel", wheel); window.removeEventListener("blur", blur); document.removeEventListener("keydown", escape); cancelAnimationFrame(frame.current); cancelAnimationFrame(wheelFrame.current); frame.current = wheelFrame.current = 0; clearTimeout(clickTimer.current); };
     }, [identity]);
     useLayoutEffect(() => { schedule(); }, [revision, natural?.width, natural?.height]);
     useLayoutEffect(() => {

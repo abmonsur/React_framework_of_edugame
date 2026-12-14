@@ -19,10 +19,17 @@ const splitsSurrogate = (text, offset) => offset > 0 && offset < text.length
 
 function validateEvidence(game, progress, fail, required = false) {
   const source = storySource(game);
-  if (required && !source?.available) fail(409, "Evidence cannot be submitted: this game has no usable story text.");
+  const configured = game.puzzleData?.evidenceRequiredPieceIds;
+  const requiredPieces = Array.isArray(configured) ? new Set(configured) : null;
+  // Games created before selective requirements existed retain their original
+  // all-connections rule. An explicit empty list means evidence is optional.
+  const requiredConnections = required
+    ? progress.slots.filter(slot => requiredPieces === null || requiredPieces.has(slot.pieceId) || requiredPieces.has(slot.relationPieceId)).map(connectionId)
+    : [];
+  if (requiredConnections.length && !source?.available) fail(409, "Evidence cannot be submitted: this game has no usable story text.");
   const raw = progress.evidence;
   if (raw === undefined) {
-    if (required && progress.slots.length) fail(400, "Every completed connection requires at least one evidence passage.");
+    if (requiredConnections.length) fail(400, "The connections selected by your teacher require an evidence passage.");
     return progress;
   }
   if (!record(raw) || raw.version !== 1 || !record(raw.connections)) fail(400, "Malformed connection evidence.");
@@ -45,7 +52,7 @@ function validateEvidence(game, progress, fail, required = false) {
       return { sourceId: source.id, sourceRevision: source.revision, start, end, text };
     });
   }
-  if (required && [...connections].some(id => !normalized[id]?.length)) fail(400, "Every completed connection requires at least one evidence passage.");
+  if (requiredConnections.some(id => !normalized[id]?.length)) fail(400, "The connections selected by your teacher require an evidence passage.");
   return { ...progress, evidence: { version: 1, connections: normalized } };
 }
 module.exports = { storySource, validateEvidence };

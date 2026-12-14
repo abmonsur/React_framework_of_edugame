@@ -1,13 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject, type CSSProperties, type PointerEvent } from "react";
 import type { Connector, Geometry, Viewport } from "./types";
 import { measureGraph } from "./measureGraph";
-import { actualZoom, fittedScale, focalPoint, focalScroll, MAX_SCALE, userZoom, userZoomForScale } from "./viewport";
+import { actualZoom, focalPoint, focalScroll, MAX_SCALE, userZoom, userZoomForScale } from "./viewport";
 interface View {
     fit: number;
     user: number;
     width: number;
     height: number;
     fitted: boolean;
+    /** Solution board only: event clusters per row, and where the centred cluster grid sits on the board. */
+    columns?: number;
+    left?: number;
+    top?: number;
 }
 interface Saved {
     view: View;
@@ -26,17 +30,71 @@ function read(key: string): Saved | null {
     try {
         const saved = JSON.parse(sessionStorage.getItem(key) || "null") as Saved | null;
         if (saved?.view.fitted && [saved.view.fit, saved.view.user, saved.view.width, saved.view.height, saved.left, saved.top].every(Number.isFinite)
-            && saved.view.fit >= .01 && saved.view.fit <= 1 && saved.view.user >= 0 && saved.view.user <= 1 && saved.view.width > 0 && saved.view.height > 0)
+            && saved.view.fit >= .01 && saved.view.fit <= MAX_PRESENTATION_SCALE && saved.view.user >= 0 && saved.view.user <= 1 && saved.view.width > 0 && saved.view.height > 0)
             return saved;
     }
     catch { /* Storage can be unavailable. */ }
     return null;
 }
+const SOLUTION_GAP = 28, SOLUTION_PADDING = 28;
+// Solution boards are read-only: enlarging a compact solution is preferable to
+// reserving a large, empty right side of the canvas.
+const MAX_PRESENTATION_SCALE = 1.5;
+const solutionFit = (viewport: { width: number; height: number }, content: { width: number; height: number }) => Math.max(.01, Math.min(MAX_PRESENTATION_SCALE, (viewport.width - 48) / content.width));
+/** Number of columns that keeps any reference-board collection as square as possible. */
+export function referenceGridColumns(count: number) {
+    return Math.max(1, Math.ceil(Math.sqrt(Math.max(1, count))));
+}
+/** Size of the solution grid with `columns` clusters per row. */
+export function solutionGrid(count: number, columns: number, cluster: { width: number; height: number }) {
+    const rows = Math.ceil(count / columns);
+    return { width: columns * cluster.width + (columns - 1) * SOLUTION_GAP + 2 * SOLUTION_PADDING, height: rows * cluster.height + (rows - 1) * SOLUTION_GAP + 2 * SOLUTION_PADDING };
+}
+/**
+ * Fill the available width with as many readable columns as possible. Height is based
+ * on one row here so additional rows grow the canvas instead of shrinking the whole board.
+ */
+export function bestSolutionColumns(count: number, cluster: { width: number; height: number }, viewport: { width: number; height: number }) {
+    const columns = referenceGridColumns(count);
+    return { columns, fit: solutionFit(viewport, solutionGrid(count, columns, cluster)) };
+}
+// Lay solution clusters out at a readable size and let the canvas grow downward. This
+// preserves a real scroll range as more solution pieces are imported.
+function solutionLayout(board: HTMLElement, viewport: HTMLElement, current: View): View | null {
+    const clusters = [...board.querySelectorAll<HTMLElement>(".event-graph-cluster")];
+    const gridElement = board.querySelector<HTMLElement>(".story-event-grid");
+    if (!clusters.length || !gridElement) return null;
+    const cluster = { width: Math.max(...clusters.map(element => element.offsetWidth)), height: Math.max(...clusters.map(element => element.offsetHeight)) };
+    if (!cluster.width || !cluster.height) return null;
+    const best = bestSolutionColumns(clusters.length, cluster, { width: viewport.clientWidth, height: viewport.clientHeight });
+    const { fit, columns } = best;
+    const estimate = solutionGrid(clusters.length, columns, cluster);
+    const rendered = Math.abs(gridElement.offsetWidth - estimate.width) < 2;
+    const content = rendered ? { width: Math.max(estimate.width, gridElement.offsetWidth), height: Math.max(estimate.height, gridElement.offsetHeight) } : estimate;
+    // Measure after connectors are routed. Their detours and edge-label pills are
+    // part of the reference presentation, so the solution frame must grow with
+    // them instead of clipping at the original card-grid dimensions.
+    try {
+        const routed = board.querySelector<SVGGraphicsElement>("svg")?.getBBox();
+        if (routed) {
+            content.width = Math.max(content.width, Math.ceil(routed.x + routed.width + SOLUTION_PADDING));
+            content.height = Math.max(content.height, Math.ceil(routed.y + routed.height + SOLUTION_PADDING));
+        }
+    }
+    catch { /* A hidden SVG is measured on the next visible layout frame. */ }
+    const scale = actualZoom(fit, current.user);
+    const width = Math.ceil(Math.max(Math.floor(viewport.clientWidth / scale), content.width));
+    const height = Math.ceil(Math.max(Math.floor(viewport.clientHeight / scale), content.height));
+    return { ...current, fit, columns, width, height, fitted: true, left: Math.round((width - content.width) / 2), top: Math.round((height - content.height) / 2) };
+}
 export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity: string, solution: boolean, changed: unknown, connector: Connector | null, visible: boolean, interaction: (active: boolean) => void, namespace = "private") {
     const interactionRef = useRef(interaction);
     interactionRef.current = interaction;
-    const key = useMemo(() => cacheKey(identity, namespace), [identity, namespace]);
-    const [initial] = useState(() => read(key));
+    // The solution layout cache is versioned because older entries fitted the entire
+    // solution into one non-scrollable viewport.
+    const key = useMemo(() => cacheKey(identity, solution ? `${namespace}-solution-scroll-v5` : `${namespace}-width-fit-v3`), [identity, namespace, solution]);
+    // Solution views cached before the centred column layout existed are re-fitted.
+    const [initial] = useState(() => { const saved = read(key); return solution && !saved?.view.columns ? null : saved; });
     const [view, setView] = useState<View>(() => initial?.view || INITIAL);
     const [geometry, setGeometry] = useState<Geometry>({ viewBox: "", edges: [] });
     const live = useRef(view);
@@ -91,20 +149,46 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
         }
         const grid = !solution && board.querySelector<HTMLElement>(".story-event-grid");
         const current = live.current;
-        const scale = actualZoom(current.fit, current.user);
-        const width = grid ? grid.offsetWidth : Math.ceil(Math.max(2800, viewport.clientWidth / scale, board.scrollWidth, board.offsetWidth));
-        const height = grid ? grid.offsetHeight : Math.ceil(Math.max(2800, viewport.clientHeight / scale, board.scrollHeight, board.offsetHeight));
-        if (!width || !height)
-            return;
-        let fit = current.fit;
-        if (!current.fitted) {
-            if (grid)
-                fit = fittedScale(viewport.clientWidth, viewport.clientHeight, width, 706);
-            else {
-                const rects = [...board.querySelectorAll(".event-action-node, .argument-branch > .argument-node, .argument-edge-label")].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
-                fit = rects.length ? fittedScale(viewport.clientWidth, viewport.clientHeight, (Math.max(...rects.map(r => r.right)) - Math.min(...rects.map(r => r.left))) / scale, (Math.max(...rects.map(r => r.bottom)) - Math.min(...rects.map(r => r.top))) / scale) : Math.max(.1, Math.min(1, viewport.clientWidth / 2800, viewport.clientHeight / 2800));
+        if (solution) {
+            const solved = solutionLayout(board, viewport, current);
+            if (solved) {
+                if (JSON.stringify(solved) !== JSON.stringify(current)) {
+                    live.current = solved;
+                    setView(solved);
+                }
+                else
+                    measure();
+                return;
             }
         }
+        const scale = actualZoom(current.fit, current.user);
+        let fit = current.fit;
+        let contentWidth = 0;
+        let contentHeight = 0;
+        if (grid) {
+            contentWidth = grid.offsetWidth;
+            contentHeight = grid.offsetHeight;
+        }
+        else {
+            const boardBounds = board.getBoundingClientRect();
+            const rects = [...board.querySelectorAll(".free-graph-event, .argument-piece.board-piece, .event-action-node, .argument-branch > .argument-node, .argument-edge-label")].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+            if (rects.length) {
+                // Include each positioned element's offset from the actual board
+                // origin. Measuring only the span can make a board look wide but
+                // still put its rightmost card outside the viewport.
+                contentWidth = Math.max(...rects.map(r => (r.right - boardBounds.left) / scale)) + 24;
+                contentHeight = Math.max(...rects.map(r => (r.bottom - boardBounds.top) / scale)) + 24;
+            }
+        }
+        if (!contentWidth || !contentHeight)
+            return;
+        // All board modes use their available width first. Taller graphs extend
+        // downward and scroll instead of shrinking into a narrow left column.
+        if (!current.fitted || current.user === 0)
+            fit = Math.max(.01, Math.min(MAX_PRESENTATION_SCALE, (viewport.clientWidth - 48) / contentWidth));
+        const fittedZoom = actualZoom(fit, current.user);
+        const width = Math.ceil(Math.max(contentWidth, viewport.clientWidth / fittedZoom));
+        const height = Math.ceil(Math.max(contentHeight, viewport.clientHeight / fittedZoom));
         const next = { ...current, fit, width, height, fitted: true };
         if (JSON.stringify(next) !== JSON.stringify(current)) {
             live.current = next;
@@ -140,8 +224,8 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
         api.current = { layout: schedule, dispose: () => { }, zoom: () => actualZoom(live.current.fit, live.current.user), setZoom: (scale, options) => zoomRef.current(userZoomForScale(live.current.fit, Math.max(.01, Math.min(MAX_SCALE, Number(scale) || .01))), options), interaction: value => { if (value && pan.current)
                 return false; active.current = value; if (!value)
                 schedule(); return true; } };
-        const { viewport } = nodes();
-        if (!viewport)
+        const { board, viewport } = nodes();
+        if (!board || !viewport)
             return;
         const wheel = (event: WheelEvent) => {
             event.preventDefault();
@@ -170,6 +254,8 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
         const grid = root.current?.querySelector(".story-event-grid");
         if (grid)
             resize.observe(grid);
+        const mutations = new MutationObserver(schedule);
+        mutations.observe(board, { subtree: true, childList: true, attributes: true, attributeFilter: ["d", "x", "y", "style"] });
         const cancel = () => cancelRef.current();
         const escape = (event: KeyboardEvent) => { if (event.key === "Escape")
             cancel(); };
@@ -178,7 +264,7 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
         window.addEventListener("blur", cancel);
         document.addEventListener("keydown", escape);
         schedule();
-        const dispose = () => { save(); cancel(); resize.disconnect(); viewport.removeEventListener("wheel", wheel); window.removeEventListener("resize", schedule); window.removeEventListener("blur", cancel); document.removeEventListener("keydown", escape); cancelAnimationFrame(frame.current); cancelAnimationFrame(wheelFrame.current); frame.current = 0; wheelFrame.current = 0; pendingWheel.current = null; api.current = null; };
+        const dispose = () => { save(); cancel(); resize.disconnect(); mutations.disconnect(); viewport.removeEventListener("wheel", wheel); window.removeEventListener("resize", schedule); window.removeEventListener("blur", cancel); document.removeEventListener("keydown", escape); cancelAnimationFrame(frame.current); cancelAnimationFrame(wheelFrame.current); frame.current = 0; wheelFrame.current = 0; pendingWheel.current = null; api.current = null; };
         api.current.dispose = dispose;
         return dispose;
     }, [identity, solution]);
@@ -227,7 +313,7 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
     const finish = (event: PointerEvent) => { if (pan.current?.id === event.pointerId)
         cancelPan(); };
     const scale = actualZoom(view.fit, view.user);
-    const boardStyle = { "--board-zoom": scale, "--argument-bank-height": "0px", "--board-width": `${view.width}px`, "--board-height": `${view.height}px`, "--board-size": `${Math.max(view.width, view.height)}px`, width: view.width, minWidth: view.width, height: view.height, minHeight: view.height } as CSSProperties;
+    const boardStyle = { ...(view.columns ? { "--solution-columns": view.columns, "--solution-left": `${view.left || 0}px`, "--solution-top": `${view.top || 0}px` } : {}), "--board-zoom": scale, "--argument-bank-height": "0px", "--board-width": `${view.width}px`, "--board-height": `${view.height}px`, "--board-size": `${Math.max(view.width, view.height)}px`, width: view.width, minWidth: view.width, height: view.height, minHeight: view.height } as CSSProperties;
     return { api, geometry, boardStyle, stageStyle: { width: view.width * scale, height: view.height * scale }, fit: view.fit, user: view.user,
         zoomUser: (value: number) => zoomRef.current(value),
         scrolled: (element: HTMLElement) => { if (element.clientHeight && live.current.fitted) {
@@ -239,7 +325,7 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
                 const target = event.target as Element;
                 if (event.button !== 0 || active.current || pan.current || !(target instanceof Element))
                     return;
-                if (target.closest("a,button,input,select,textarea,.disconnect-connection-button") || !solution && target.closest(".grid-event-cluster,.puzzle-event-card,.argument-piece,.argument-node,.dropzone,.argument-edge-label,.argument-edge-line"))
+                if (target.closest("a,button,input,select,textarea,.disconnect-connection-button") || !solution && target.closest(".free-graph-event,.grid-event-cluster,.puzzle-event-card,.argument-piece,.argument-node,.dropzone,.argument-edge-label,.argument-edge-line"))
                     return;
                 event.preventDefault();
                 interactionRef.current(true);

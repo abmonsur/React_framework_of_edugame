@@ -6,6 +6,8 @@ const connectionEvidence = require("./backend/domain/connection-evidence");
 const constructionHistory = require("./backend/domain/construction-history");
 const { createGraphScoring } = require("./backend/domain/scoring");
 const { scoreGraph } = createGraphScoring({ deepClone });
+const { createBadgeAwards } = require("./backend/domain/badges");
+const { computeBadges } = createBadgeAwards();
 
 const PHASES = Object.freeze({
   SETUP: "setup",
@@ -248,7 +250,15 @@ function emptyParticipation() {
     correctionsApplied: 0,
     approvalsGiven: 0,
     hintsUsed: 0,
+    discussionsLed: 0,
   };
+}
+
+// Count each time a student is handed the discussion lead (badges reward leading).
+function noteDiscussionLeader(game, previousLeader, nextLeader) {
+  if (!nextLeader || nextLeader === previousLeader || !game.players.includes(nextLeader)) return;
+  const participation = ensureParticipation(game, nextLeader);
+  participation.discussionsLed = (participation.discussionsLed || 0) + 1;
 }
 
 function emptyDiscussion() {
@@ -678,6 +688,9 @@ function importGameData(store, gameId, teacherId, input = {}) {
     game.puzzleData.argumentModelVersion = 2;
     if (game.evidenceModelVersion === 1) game.puzzleData.evidenceModelVersion = 1;
     game.puzzleData.semanticArguments = semanticArguments.catalogue(events);
+    // Teachers opt individual word pieces into evidence after import. Requiring
+    // none by default avoids turning every connection into an evidence task.
+    game.puzzleData.evidenceRequiredPieceIds = [];
   }
 
   const seenNodeIds = new Set();
@@ -741,6 +754,22 @@ function importGameData(store, gameId, teacherId, input = {}) {
 function ensureParticipation(game, userId) {
   if (!game.participation[userId]) game.participation[userId] = emptyParticipation();
   return game.participation[userId];
+}
+
+function configureEvidenceRequirements(store, gameId, teacherId, input = {}) {
+  const game = requireGame(store, gameId);
+  ensureTeacherForGame(store, game, teacherId);
+  if (game.phase !== PHASES.SETUP) fail(409, "Evidence requirements can only be changed during setup.");
+  if (game.puzzleData?.argumentModelVersion !== 2) fail(409, "Import a puzzle before choosing evidence requirements.");
+  const supplied = input.pieceIds;
+  if (!Array.isArray(supplied) || supplied.some(id => typeof id !== "string")) fail(400, "pieceIds must be an array of puzzle piece IDs.");
+  const selected = new Set(supplied);
+  if (selected.size !== supplied.length) fail(400, "Evidence requirements cannot contain duplicate puzzle pieces.");
+  const pieces = game.puzzleData.semanticArguments || [];
+  const known = new Set(pieces.map(piece => piece.id));
+  if ([...selected].some(id => !known.has(id))) fail(400, "Evidence requirements contain an unknown puzzle piece.");
+  game.puzzleData.evidenceRequiredPieceIds = pieces.filter(piece => selected.has(piece.id)).map(piece => piece.id);
+  return getGameView(store, gameId, teacherId);
 }
 
 function ownerNames(store, node) {
@@ -1581,12 +1610,14 @@ function discussionLeaderForEvent(game, eventId, preferredUserId = "") {
 
 function initializeDiscussion(game, score, updatedBy = "") {
   const focusEventId = defaultDiscussionEventId(score);
+  const previousLeader = game.discussion?.leaderUserId || "";
   game.discussion = {
     focusEventId,
     leaderUserId: discussionLeaderForEvent(game, focusEventId),
     updatedBy,
     updatedAt: nowIso(),
   };
+  noteDiscussionLeader(game, previousLeader, game.discussion.leaderUserId);
 }
 
 function updateDiscussionFocus(store, gameId, userId, input = {}) {
@@ -1618,6 +1649,7 @@ function updateDiscussionFocus(store, gameId, userId, input = {}) {
     updatedBy: userId,
     updatedAt: nowIso(),
   };
+  noteDiscussionLeader(game, discussion.leaderUserId, game.discussion.leaderUserId);
   return getGameView(store, gameId, userId);
 }
 
@@ -1840,6 +1872,7 @@ function applyCorrection(game, choice, option, correction) {
   const baseScore = option.correct ? 10 : 0;
   correction.hintPenalty = correction.hintUsed ? Number(option.hintPenalty ?? 3) : 0;
   correction.scoreAwarded = Math.max(0, baseScore - correction.hintPenalty);
+  correction.correct = Boolean(option.correct);
   correction.status = "applied";
   correction.appliedAt = nowIso();
   choice.status = "resolved";
@@ -1869,15 +1902,48 @@ function applyCorrectionAction(game, action) {
   }
 }
 
+function badgeHelpers(game) {
+  const hasAnswerKey = Array.isArray(game.goldEdges) && game.goldEdges.length > 0;
+  const configuredEvidence = game.puzzleData?.evidenceRequiredPieceIds;
+  return {
+    hasAnswerKey,
+    evidenceEnabled: Array.isArray(game.puzzleData?.evidenceRequiredPieceIds)
+      ? game.puzzleData.evidenceRequiredPieceIds.length > 0
+      : game.puzzleData?.evidenceModelVersion === 1 || game.evidenceModelVersion === 1,
+    requiresEvidence: slot => !Array.isArray(configuredEvidence) || configuredEvidence.includes(slot.pieceId) || configuredEvidence.includes(slot.relationPieceId),
+    scoreEdges: (edges) => scoreGameGraph(game, edges),
+    isCorrectEdge: (edge) => Boolean(edge && hasAnswerKey) && scoreGameGraph(game, [edge]).correctEdgeCount > 0,
+    proposalEdges: (proposal) => graphEdgesFromChange(game, proposal.change),
+    slotEdge: (slot) => edgeFromPuzzleProgressSlot(slot),
+  };
+}
+
 function buildFinalResults(store, game) {
   const phase2 = game.scoring.phase2 || scoreGameGraph(game, game.startingEdges);
   const final = game.scoring.final || scoreGameGraph(game, game.sharedEdges);
   const hintPenalties = game.corrections.reduce((sum, correction) => sum + (correction.hintPenalty || 0), 0);
   const correctionPoints = game.corrections.reduce((sum, correction) => sum + (correction.scoreAwarded || 0), 0);
   const teamScore = Math.max(0, Math.round((phase2.f1 * 50) + (final.f1 * 100) + correctionPoints));
+  const { awards, perPlayer } = computeBadges(game, badgeHelpers(game));
+  const badges = Object.fromEntries(
+    Object.entries(awards).map(([key, award]) => [
+      key,
+      {
+        key: award.key,
+        label: award.label,
+        icon: award.icon,
+        description: award.description,
+        criteria: award.criteria,
+        metric: award.metric,
+        winners: award.winnerIds.map((userId) => publicUser(requireUser(store, userId))),
+      },
+    ]),
+  );
   const individualParticipation = game.players.map((userId) => ({
     user: publicUser(requireUser(store, userId)),
     ...ensureParticipation(game, userId),
+    badges: perPlayer[userId].badges,
+    profile: perPlayer[userId].profile,
   }));
 
   return {
@@ -1887,6 +1953,7 @@ function buildFinalResults(store, game) {
     correctionPoints,
     teamScore,
     individualParticipation,
+    badges,
   };
 }
 
@@ -2071,6 +2138,7 @@ module.exports = {
   addStartingEdge,
   approveCorrection,
   buildFinalResults,
+  configureEvidenceRequirements,
   createAuthSession,
   createEmptyStore,
   createGame,

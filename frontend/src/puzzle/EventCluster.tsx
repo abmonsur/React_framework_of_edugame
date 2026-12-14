@@ -10,7 +10,7 @@ export function ArgumentTarget({ argument, solution, selected, over, connected, 
 }
 export function EventCluster({ event, number, scene, solution, children, nodeMeta }: { nodeMeta?: ReactNode; event: PuzzleEvent; number: number; scene?: Scene; solution: boolean; children: ReactNode }) {
   return <div className={`event-graph-cluster ${solution ? "" : "board-event-cluster grid-event-cluster"}`} data-event-id={event.id} role="group" aria-label={`Event ${number} — ${event.trigger}`}>
-    {!solution && <div className="story-event-header" title={`Event ${number} — ${event.trigger}`}>Event {number} — {event.trigger}</div>}
+    {!solution && <div className="story-event-header" title={event.trigger}>{event.trigger}</div>}
     <GraphNode className="argument-node action-node event-action-node"><div className="event-action-art"><SceneImage scene={scene} /></div><span className="argument-node-role">Action</span><strong>{event.trigger}</strong>{nodeMeta}</GraphNode>{children}
   </div>;
 }

@@ -23,9 +23,10 @@ export function setConnectionEvidence<T extends PuzzleProgress>(snapshot: T, slo
   return retainConnectionEvidence({ ...snapshot, evidence: { version: 1, connections: { ...snapshot.evidence?.connections, [connectionId(slotId, pieceId)]: excerpts } } });
 }
 
-export function evidenceReadiness(snapshot: PuzzleProgress, source?: StoryEvidenceSource) {
+export function evidenceReadiness(snapshot: PuzzleProgress, source?: StoryEvidenceSource, requiredPieceIds?: string[]) {
   const missing: string[] = [];
-  for (const slot of snapshot.slots) {
+  const required = requiredPieceIds === undefined ? snapshot.slots : snapshot.slots.filter(slot => requiredPieceIds.includes(String(slot.pieceId)) || requiredPieceIds.includes(String(slot.relationPieceId || "")));
+  for (const slot of required) {
     const id = connectionId(String(slot.slotId), String(slot.pieceId));
     const passages = snapshot.evidence?.connections[id];
     try {
@@ -33,5 +34,5 @@ export function evidenceReadiness(snapshot: PuzzleProgress, source?: StoryEviden
       setConnectionEvidence(snapshot, String(slot.slotId), String(slot.pieceId), passages, source);
     } catch { missing.push(id); }
   }
-  return { missing, covered: snapshot.slots.length - missing.length, ready: Boolean(source?.available && snapshot.slots.length && !missing.length) };
+  return { missing, covered: required.length - missing.length, required: required.length, ready: !missing.length && (!required.length || Boolean(source?.available)) };
 }

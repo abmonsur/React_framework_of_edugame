@@ -32,7 +32,7 @@ function validateProgress(game, progress, fail) {
   const seen = new Set();
   for (const slot of progress.slots) {
     const event = slot.slotId.slice(0, slot.slotId.lastIndexOf(":"));
-    if (!slots.has(slot.slotId) || !pieces.has(slot.pieceId) || seen.has(slot.slotId) || !placed.has(event)) fail(400, "Invalid semantic argument connection.");
+    if (!slots.has(slot.slotId) || !pieces.has(slot.pieceId) || slot.relationPieceId && (!pieces.has(slot.relationPieceId) || slot.relationPieceId === slot.pieceId) || seen.has(slot.slotId) || !placed.has(event)) fail(400, "Invalid semantic argument connection.");
     seen.add(slot.slotId);
     slot.connectionId = JSON.stringify([slot.slotId, slot.pieceId]);
   }
@@ -43,14 +43,15 @@ function submissionMetadata(game, progress) {
   const roles = { agent: ["Agent", "does"], patient: ["Patient", "acts on"], location: ["Where", "happens at"], time: ["When", "happens when"] };
   const pieces = new Map(game.puzzleData.semanticArguments.map(piece => [piece.id, piece]));
   const slots = new Map(progress.slots.map(slot => [slot.slotId, slot]));
-  const boardEdges = progress.slots.map(slot => ({ expectedSlotId: slot.slotId, placedArgumentId: slot.pieceId, placedValue: pieces.get(slot.pieceId).value, connectionId: slot.connectionId, edge: { source: `${slot.slotId.slice(0, slot.slotId.lastIndexOf(":"))}:action`, target: slot.pieceId, label: roles[slot.slotId.slice(slot.slotId.lastIndexOf(":") + 1)][1] } }));
+  const relationFor = slot => pieces.get(slot?.relationPieceId)?.value || roles[slot.slotId.slice(slot.slotId.lastIndexOf(":") + 1)][1];
+  const boardEdges = progress.slots.map(slot => ({ expectedSlotId: slot.slotId, placedArgumentId: slot.pieceId, placedValue: pieces.get(slot.pieceId).value, relationPieceId: slot.relationPieceId || "", connectionId: slot.connectionId, edge: { source: `${slot.slotId.slice(0, slot.slotId.lastIndexOf(":"))}:action`, target: slot.pieceId, label: relationFor(slot) } }));
   const totalSlots = progress.placedEvents.length * 4;
   return { boardEdges, filledCount: slots.size, placedCount: slots.size, totalSlots, skipped: [], offGraphPlacements: [], puzzle: {
     version: 1, filledCount: slots.size, totalSlots,
     events: game.puzzleData.events.map(event => ({ id: event.id, order: event.order, trigger: event.trigger, description: event.source_text || event.description || "", sceneLabel: `Scene ${Number(event.scene_index ?? event.order ?? 0)+1}`,
-      slots: Object.entries(roles).map(([role, [label, relation]]) => { const slotId = `${event.id}:${role}`, slot = slots.get(slotId), piece = pieces.get(slot?.pieceId); return { slotId, role, label, relation, placedArgumentId: piece?.id || "", placedRole: piece ? "argument" : "", placedValue: piece?.value || "", mode: slot?.mode || "placed", filled: Boolean(piece), graphNode: Boolean(piece), connectionId: slot?.connectionId }; }),
+      slots: Object.entries(roles).map(([role, [label, relation]]) => { const slotId = `${event.id}:${role}`, slot = slots.get(slotId), piece = pieces.get(slot?.pieceId); return { slotId, role, label, relation: slot ? relationFor(slot) : relation, relationPieceId: slot?.relationPieceId || "", placedArgumentId: piece?.id || "", placedRole: piece ? "argument" : "", placedValue: piece?.value || "", mode: slot?.mode || "placed", filled: Boolean(piece), graphNode: Boolean(piece), connectionId: slot?.connectionId }; }),
     })),
-    unplacedPieces: [...pieces.values()].filter(piece => !progress.slots.some(slot => slot.pieceId === piece.id)).map(piece => ({ argumentId: piece.id, role: "argument", value: piece.value })),
+    unplacedPieces: [...pieces.values()].filter(piece => !progress.slots.some(slot => slot.pieceId === piece.id || slot.relationPieceId === piece.id)).map(piece => ({ argumentId: piece.id, role: "argument", value: piece.value })),
   } };
 }
 module.exports = { catalogue, semanticTarget, validateProgress, submissionMetadata };

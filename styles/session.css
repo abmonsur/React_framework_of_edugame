@@ -38,6 +38,19 @@
   font-weight: 900;
 }
 
+.mp-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+
+.mp-earned-badge {
+  border-color: #b98900;
+  color: #6b4d00;
+  background: #fff3cf;
+}
+
 .mp-code {
   margin-left: 8px;
   color: #111827;

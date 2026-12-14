@@ -8,6 +8,8 @@ function ensureHistory(game) {
   if (!("constructionLastUndo" in game)) game.constructionLastUndo = null;
   if (!Number.isSafeInteger(game.constructionRevision)) game.constructionRevision = 0;
   if (!Number.isSafeInteger(game.constructionSequence)) game.constructionSequence = 0;
+  // Full (capped) move log for end-of-game badges; collaborativeRecentMoves keeps only the last 10.
+  if (!Array.isArray(game.constructionMoveLog)) game.constructionMoveLog = [];
 }
 
 function canonical(value) {
@@ -68,6 +70,8 @@ function recordTurn(game, user, before, identity = {}, kind = "construction") {
     requestId: identity.requestId || null, kind, changes: acceptedChanges(before, game) };
   game.collaborativeRecentMoves.push(record);
   game.collaborativeRecentMoves = game.collaborativeRecentMoves.slice(-10);
+  game.constructionMoveLog.push({ sequence, actorId: user.id, kind, changes: record.changes });
+  game.constructionMoveLog = game.constructionMoveLog.slice(-1000);
   before.historySequence = sequence;
   if (identity.requestId) {
     game.constructionReceipts.push({ actorId: user.id, requestId: identity.requestId, fingerprint: identity.fingerprint, sequence });
@@ -78,6 +82,7 @@ function recordTurn(game, user, before, identity = {}, kind = "construction") {
 function resetHistory(game) {
   ensureHistory(game);
   game.collaborativeRecentMoves = [];
+  game.constructionMoveLog = [];
   game.constructionReceipts = [];
   game.constructionLastUndo = null;
   game.constructionRevision += 1;
@@ -91,6 +96,8 @@ function recordUndo(game, user, snapshot) {
   game.constructionLastUndo = { ...undo, historySequence: snapshot.historySequence ?? null };
   const move = game.collaborativeRecentMoves.find(item => item.sequence === snapshot.historySequence);
   if (move) move.undone = undo;
+  const logged = game.constructionMoveLog.find(item => item.sequence === snapshot.historySequence);
+  if (logged) logged.undone = true;
 }
 
 module.exports = { ensureHistory, submissionIdentity, recordTurn, resetHistory, recordUndo };

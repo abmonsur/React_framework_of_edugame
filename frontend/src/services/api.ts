@@ -79,6 +79,7 @@ export function createApiServices(client: ApiClient) {
       removePlayer: (id: string, playerId: string) => data<GameResult>(`/api/games/${encodeURIComponent(id)}/players/${encodeURIComponent(playerId)}`, { method: "DELETE" }),
       end: (id: string) => data<GameResult>(`/api/games/${encodeURIComponent(id)}/end`, { method: "POST" }),
       importZip: (id: string, file: ArrayBuffer, title: string) => data<unknown>(`/api/games/${encodeURIComponent(id)}/import-zip?title=${encodeURIComponent(title)}`, { method: "POST", rawBody: file, contentType: "application/zip" }),
+      evidenceRequirements: (id: string, pieceIds: string[]) => data<GameResult>(`/api/games/${encodeURIComponent(id)}/evidence-requirements`, { method: "POST", body: { pieceIds } }),
     },
   };
 }

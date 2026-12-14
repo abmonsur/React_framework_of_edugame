@@ -455,6 +455,24 @@ test("stage 9 ZIP import: teacher ZIP builds multiplayer data visible to student
   assert.equal(proposal.playerId, student.id);
 });
 
+test("teacher selects which imported puzzle pieces require evidence", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, { username: "evidenceteacher", password: "teacher123", role: "teacher" });
+  const created = engine.createGame(store, teacher.id, { title: "Selective evidence", argumentModelVersion: 2 });
+  const { game } = engine.importGameData(store, created.id, teacher.id, {
+    title: "Selective evidence",
+    story: "A gardener plants seeds.",
+    events: [{ id: "planting", order: 0, trigger: "plants", agent: ["gardener"], patient: ["seeds"] }],
+  });
+  assert.deepEqual(game.puzzleData.evidenceRequiredPieceIds, []);
+  const pieceId = game.puzzleData.semanticArguments.find(piece => piece.value === "gardener").id;
+  const configured = engine.configureEvidenceRequirements(store, created.id, teacher.id, { pieceIds: [pieceId] });
+  assert.deepEqual(configured.puzzleData.evidenceRequiredPieceIds, [pieceId]);
+  assert.throws(() => engine.configureEvidenceRequirements(store, created.id, teacher.id, { pieceIds: ["unknown"] }), /unknown puzzle piece/);
+  engine.setGamePhase(store, created.id, teacher.id, engine.PHASES.INITIAL);
+  assert.throws(() => engine.configureEvidenceRequirements(store, created.id, teacher.id, { pieceIds: [] }), /only be changed during setup/);
+});
+
 test("stage 9 puzzle graph proposal: one student board submission can contain multiple edges", () => {
   const store = engine.createEmptyStore();
   const teacher = engine.registerUser(store, { username: "boardteacher", password: "teacher123", role: "teacher" });
@@ -960,4 +978,81 @@ test("stage 10 collaborative construction undo: either player can undo the lates
   assert.deepEqual(undone.sharedEdges, afterFirst.sharedEdges);
   assert.equal(undone.currentTurnUserId, secondId);
   assert.equal(undone.collaborativeConstructionUndoAvailable, true);
+});
+
+test("stage 8 badges: every student gets a strength profile and threshold badges judge quality", () => {
+  const store = seededStore();
+  const game = sampleGame(store);
+  const teacher = userByName(store, "teacher");
+  const maya = userByName(store, "maya");
+  const liam = userByName(store, "liam");
+  const noah = userByName(store, "noah");
+
+  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.SCORING);
+  ["The spill edge is backwards.", "The story says the spill pollutes the river.", "So we should change the label."]
+    .forEach((message) => engine.addChatMessage(store, game.id, noah.id, { message }));
+  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.CORRECTIONS);
+  const view = engine.submitCorrection(store, game.id, maya.id, { choiceId: "cc-spill-label", optionId: "pollutes", hintUsed: true });
+  const correction = view.corrections.find((item) => item.choiceId === "cc-spill-label");
+  engine.approveCorrection(store, game.id, liam.id, correction.id);
+  engine.approveCorrection(store, game.id, noah.id, correction.id);
+
+  const { finalResults } = engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.FINAL);
+  const entry = (user) => finalResults.individualParticipation.find((item) => item.user.id === user.id);
+  const keys = (user) => entry(user).badges.map((badge) => badge.key);
+
+  assert.deepEqual(Object.keys(finalResults.badges), ["sharpReader", "evidenceDetective", "masterBuilder", "fixer", "independentThinker", "teamPlayer", "discussionLeader"]);
+  // A correct correction earns Fixer, but using a hint rules out Independent Thinker.
+  assert.ok(keys(maya).includes("fixer"));
+  assert.ok(!keys(maya).includes("independentThinker"));
+  assert.match(entry(maya).badges.find((badge) => badge.key === "fixer").detail, /1 of your 1 corrections/);
+  // Three discussion messages earn Discussion Leader; message count alone earns nothing else.
+  assert.ok(keys(noah).includes("discussionLeader"));
+  assert.deepEqual(finalResults.badges.discussionLeader.winners.map((user) => user.id), [noah.id]);
+  // Everyone gets a profile with a strength or a tip, even without badges.
+  for (const user of [maya, liam, noah]) {
+    const { profile } = entry(user);
+    assert.ok(profile.strength || profile.tip, `${user.username} has a profile`);
+    assert.ok(Object.values(profile.areas).every((value) => value >= 0 && value <= 1));
+  }
+  assert.equal(entry(maya).profile.areas.fixing, 1);
+  assert.equal(entry(maya).profile.areas.independence, 0);
+});
+
+test("stage 8 badges: construction moves and proposals are scored against the answer key", () => {
+  const { createBadgeAwards } = require("../backend/domain/badges");
+  const { computeBadges } = createBadgeAwards();
+  const gold = new Set(["a>b", "b>c"]);
+  const key = (edge) => `${edge.source}>${edge.target}`;
+  const helpers = {
+    hasAnswerKey: true, evidenceEnabled: true,
+    requiresEvidence: () => true,
+    isCorrectEdge: (edge) => gold.has(key(edge)),
+    proposalEdges: (proposal) => proposal.edges,
+    scoreEdges: (edges) => { const correct = edges.filter((edge) => gold.has(key(edge))).length; const p = correct / (edges.length || 1), r = correct / gold.size; return { f1: p + r ? (2 * p * r) / (p + r) : 0 }; },
+    slotEdge: (slot) => slot.edge,
+  };
+  const evidence = (ids) => ({ version: 1, connections: Object.fromEntries(ids.map((id) => [id, [{ start: 0, end: 4 }]])) });
+  const game = {
+    players: ["good", "sloppy"],
+    participation: { good: { proposalsSubmitted: 1 }, sloppy: { proposalsSubmitted: 1 } },
+    proposals: [
+      { playerId: "good", createdAt: "1", edges: [{ source: "a", target: "b" }, { source: "b", target: "c" }],
+        metadata: { puzzleProgress: { slots: [{ connectionId: "s1", edge: { source: "a", target: "b" } }, { connectionId: "s2", edge: { source: "b", target: "c" } }], evidence: evidence(["s1", "s2"]) } } },
+      { playerId: "sloppy", createdAt: "1", edges: [{ source: "c", target: "a" }],
+        metadata: { puzzleProgress: { slots: [{ connectionId: "s1", edge: { source: "c", target: "a" } }] } } },
+    ],
+    constructionMoveLog: [
+      { actorId: "good", changes: [{ type: "edge_added", source: "a", target: "b" }] },
+      { actorId: "sloppy", changes: [{ type: "edge_added", source: "c", target: "a" }] },
+      { actorId: "sloppy", undone: true, changes: [{ type: "edge_added", source: "b", target: "c" }] },
+    ],
+    corrections: [], chat: [],
+  };
+  const { perPlayer } = computeBadges(game, helpers);
+  assert.deepEqual(perPlayer.good.badges.map((badge) => badge.key), ["sharpReader", "evidenceDetective", "masterBuilder"]);
+  assert.deepEqual(perPlayer.sloppy.badges, []);
+  assert.equal(perPlayer.good.profile.areas.building, 1);
+  assert.equal(perPlayer.sloppy.profile.areas.building, 0); // the undone correct move does not count
+  assert.ok(perPlayer.sloppy.profile.tip);
 });

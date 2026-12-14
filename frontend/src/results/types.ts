@@ -4,14 +4,20 @@ export interface GraphScore {
   precision?: number; recall?: number; f1?: number; correctEdgeCount?: number; goldEdgeCount?: number;
   edgeAnalyses?: Issue[]; missingEdges?: Issue[];
 }
+export interface EarnedBadge { key: string; label: string; icon?: string; detail?: string; }
+export interface StrengthNote { key: string; label: string; text: string; }
+export interface StrengthProfile { strength?: StrengthNote | null; tip?: StrengthNote | null; areas?: Record<string, number>; }
 export interface Participation {
   user: PublicUser; proposalsSubmitted?: number; proposalsExecuted?: number;
-  correctionsSubmitted?: number; correctionsApplied?: number; approvalsGiven?: number; chatsSent?: number; hintsUsed?: number;
+  correctionsSubmitted?: number; correctionsApplied?: number; approvalsGiven?: number; chatsSent?: number; hintsUsed?: number; discussionsLed?: number;
+  badges?: EarnedBadge[]; profile?: StrengthProfile;
 }
+export interface BadgeAward { key: string; label: string; icon?: string; description: string; criteria?: string; metric: number; winners: PublicUser[]; }
 export interface FinalResults {
   phase2Accuracy?: GraphScore; finalGraphAccuracy?: GraphScore;
   hintPenalties?: number; correctionPoints?: number; teamScore?: number;
   individualParticipation?: Participation[];
+  badges?: Record<string, BadgeAward>;
 }
 export interface ResultsGame extends GameView {
   nodes: (GameView["nodes"][number] & { ownerNames?: string[] })[];
