@@ -1,3 +1,4 @@
+import { lensGraph, relationshipsByEvent } from "./lensGraph";
 import type { EvidenceExcerpt, StoryEvidenceSource } from "@mosaic/shared";
 import type { Submission } from "./types";
 
@@ -7,6 +8,7 @@ export interface SourceConnection {
   eventId: string;
   eventLabel: string;
   eventOrder: number;
+  pieceId: string;
   argument: string;
   players: { id: string; name: string; color: string; passages: EvidenceExcerpt[] }[];
 }
@@ -28,14 +30,15 @@ export function sourceConnections(submissions: Submission[], name: (id: string) 
         const placement = submission.placements.find(item => item.slotId === slotId && item.pieceId === argumentId);
         const argument = placement?.piece.value || slot.placedValue || "Argument";
         const label = `${argument} → Event ${event.order + 1}: ${event.trigger}`;
-        const group = groups.get(id) || { id, label, eventId: event.id, eventLabel: `Event ${event.order + 1} · ${event.trigger}`, eventOrder: event.order, argument, players: [] };
-        if (group.players.some(player => player.id === submission.playerId)) continue;
+        const group = groups.get(id) || { id, label, eventId: event.id, eventLabel: `Event ${event.order + 1} · ${event.trigger}`, eventOrder: event.order, pieceId: argumentId, argument, players: [] };
         const evidence = metadata.argumentModelVersion === 2 ? progress.evidence : undefined;
         const saved = evidence?.version === 1 ? evidence.connections?.[JSON.stringify([slotId, argumentId])] : undefined;
         const passages = Array.isArray(saved) ? saved : [];
         // Rendering never invents quotes, searches keywords, or reads private progress.
         const valid = passages.filter(passage => source?.available && passage.sourceId === source.id && passage.sourceRevision === source.revision && Number.isSafeInteger(passage.start) && Number.isSafeInteger(passage.end) && passage.start >= 0 && passage.end > passage.start && passage.end <= source.text.length && passage.text === source.text.slice(passage.start, passage.end));
-        group.players.push({ id: submission.playerId, name: name(submission.playerId), color: submission.color, passages: valid });
+        const player = group.players.find(player => player.id === submission.playerId);
+        if (player) player.passages.push(...valid);
+        else group.players.push({ id: submission.playerId, name: name(submission.playerId), color: submission.color, passages: valid });
         groups.set(id, group);
       }
     } else {
@@ -43,7 +46,7 @@ export function sourceConnections(submissions: Submission[], name: (id: string) 
       for (const edge of submission.edges) {
         const id = JSON.stringify([edge.eventId || edge.source, edge.role || edge.label, edge.target]);
         const eventId = edge.eventId || edge.sourceEventId || edge.source.replace(/:action$/, "");
-        const group = groups.get(id) || { id, label: `${nodeLabel(edge.target)} → ${nodeLabel(edge.source)}`, eventId, eventLabel: nodeLabel(edge.source), eventOrder: Number.MAX_SAFE_INTEGER, argument: nodeLabel(edge.target), players: [] };
+        const group = groups.get(id) || { id, label: `${nodeLabel(edge.target)} → ${nodeLabel(edge.source)}`, eventId, eventLabel: nodeLabel(edge.source), eventOrder: Number.MAX_SAFE_INTEGER, pieceId: edge.target, argument: nodeLabel(edge.target), players: [] };
         if (!group.players.some(player => player.id === submission.playerId)) group.players.push({ id: submission.playerId, name: name(submission.playerId), color: submission.color, passages: [] });
         groups.set(id, group);
       }
@@ -65,7 +68,7 @@ export interface SourceEvent {
   action: string;
   label: string;
   order: number;
-  players: { id: string; name: string; color: string; connections: { id: string; argument: string; passages: EvidenceExcerpt[] }[] }[];
+  players: { id: string; name: string; color: string; connections: { id: string; pieceId: string; argument: string; passages: EvidenceExcerpt[] }[] }[];
 }
 // Reorganize the same finalized connections; never merge connections by their labels.
 export function sourceEvents(submissions: Submission[], name: (id: string) => string, source?: StoryEvidenceSource, nodeLabel?: (id: string) => string): SourceEvent[] {
@@ -80,9 +83,38 @@ export function sourceEvents(submissions: Submission[], name: (id: string) => st
     for (const contributor of connection.players) {
       let player = event.players.find(player => player.id === contributor.id);
       if (!player) { player = { id: contributor.id, name: contributor.name, color: contributor.color, connections: [] }; event.players.push(player); }
-      player.connections.push({ id: connection.id, argument: connection.argument, passages: contributor.passages });
+      player.connections.push({ id: connection.id, pieceId: connection.pieceId, argument: connection.argument, passages: contributor.passages });
     }
     events.set(event.id, event);
   }
   return [...events.values()].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
+}
+
+// Saved passages belong to individual assignments. Join them to complete
+// edges only after validating the source and matching the event and student.
+export function sourceRelationships(submissions: Submission[], name: (id: string) => string,
+  source: StoryEvidenceSource | undefined, nodeLabel: (id: string) => string) {
+  const graph = lensGraph(submissions, name, undefined, true);
+  const groups = relationshipsByEvent(graph);
+  const label = (id: string) => {
+    const value = graph.nodes.get(id);
+    return value && value !== id ? value : nodeLabel(id);
+  };
+  return sourceEvents(submissions, name, source, nodeLabel).map(event => {
+    const edges = groups.get(event.id) || [];
+    const players = event.players.flatMap(player => {
+      const connections = edges.filter(edge => edge.students.some(s => s.id === player.id)).map(edge => {
+        const passages = new Map<string, EvidenceExcerpt>();
+        for (const item of player.connections) {
+          if (item.pieceId !== edge.a && item.pieceId !== edge.b) continue;
+          // Both endpoints may cite the same passage in this story revision.
+          for (const quote of item.passages) passages.set(quote.start + ":" + quote.end, quote);
+        }
+        return {id: edge.id, label: [label(edge.a), event.action, label(edge.b)].join(" — "),
+          passages: [...passages.values()]};
+      });
+      return connections.length ? [{...player, connections}] : [];
+    });
+    return {...event, count: edges.length, players};
+  });
 }

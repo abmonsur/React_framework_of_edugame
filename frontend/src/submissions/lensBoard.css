@@ -1,0 +1,10 @@
+.lens-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+#mpLensesPanel .source-evidence-layout .lens-board .mp-graph-zoom-viewport {
+  min-height: 240px;
+  height: clamp(240px, 38vh, 430px);
+}

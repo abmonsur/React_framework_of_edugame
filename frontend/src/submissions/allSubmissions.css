@@ -1,0 +1,43 @@
+.all-board { min-width: 0; }
+.all-controls, .all-credit, .all-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.all-controls button.secondary { padding: 7px 12px; font-size: 13px; }
+.all-controls button[aria-pressed="true"] { background: #e4f5ef; border-color: #15806a; color: #125344; }
+.all-players { max-height: 132px; overflow: auto; padding: 3px; }
+.all-players [aria-pressed="false"] { text-decoration: line-through; color: #657387; }
+.all-name { display: inline-flex; gap: 5px; flex-wrap: nowrap; }
+.all-name i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.all-toolbar > span { margin-right: auto; color: #475569; font-size: 14px; }
+.all-details { background: #f2f7fb; padding: 12px; border-radius: 10px; max-height: 165px; overflow: auto; }
+.all-details strong { width: 100%; overflow-wrap: anywhere; }
+.all-surface { position: relative; min-width: 0; }
+.all-empty { position: absolute; inset: 35% 0 auto; z-index: 4; text-align: center; pointer-events: none; }
+.all-surface .mp-graph-zoom-stage { position: relative; margin: auto; overflow: hidden; }
+.all-canvas { position: relative; }
+.all-canvas .story-line g { cursor: pointer; }
+.all-canvas[data-story-pairs] .argument-piece.board-piece {
+  position: absolute; display: grid; place-items: center; max-height: none;
+  text-align: center; color: #173b49; cursor: inherit; overflow-wrap: anywhere;
+}
+.all-canvas .argument-piece strong { font-size: 18px; }
+.all-canvas button.all-event {
+  transform: none; position: absolute; flex-direction: column; justify-content: center;
+  background: white; color: #173b49; border: 1px solid #94a3b8; border-radius: 12px;
+  padding: 4px 8px; gap: 3px; font-size: 14px; box-sizing: border-box;
+}
+.all-canvas button.all-event:hover, .all-canvas button.all-event[aria-pressed="true"] { outline: 3px solid #22816d; }
+.all-event .story-action { padding: 0; }
+.all-event .story-action strong {
+  max-width: 146px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.all-credit { flex-wrap: nowrap; font-size: 12px; width: 100%; justify-content: center; white-space: nowrap; }
+.all-credit .all-name { display: block; overflow: hidden; text-overflow: ellipsis; }
+.all-credit i { display: inline-block; margin-right: 4px; }
+.all-event small { font-size: 11px; color: #526476; }
+#root #mpLensesPanel .all-toolbar .mp-graph-zoom-toolbar { width: auto; padding: 0; }
+.all-board .all-surface .mp-graph-zoom-viewport { touch-action: none; cursor: grab; }
+.all-board .all-surface .mp-graph-zoom-viewport.panning { cursor: grabbing; }

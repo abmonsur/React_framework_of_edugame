@@ -900,6 +900,37 @@ test("stage 10 collaborative puzzle board: shared progress follows turn-based bo
   )));
 });
 
+test("story pairs persist pending links and synchronize both endpoints and deletion in one turn", () => {
+  const store = engine.createEmptyStore();
+  const teacher = engine.registerUser(store, {username:"pairteacher",password:"teacher123",role:"teacher"});
+  const [a,b] = ["pairfirst","pairsecond"].map(username => engine.registerUser(store,{username,password:"student123",role:"student"}));
+  const game = engine.createGame(store,teacher.id,{title:"Pair test"});
+  for (const player of [a,b]) engine.joinGame(store,player.id,game.joinCode);
+  const zip = makeStoredZip({"story.txt":"A gardener plants seeds.", "events.json":JSON.stringify({events:[
+    {id:"planting",trigger:"plants",agent:["gardener"],patient:["seeds"]},
+  ]})});
+  engine.importGameData(store,game.id,teacher.id,gameDataFromZip(zip,{title:"Pair test"}));
+  engine.setGamePhase(store,game.id,teacher.id,engine.PHASES.INITIAL);
+  const x = "planting:agent", y = "planting:patient";
+  const loosePieces = [x,y].map((pieceId,i) => ({pieceId,left:i*500+"px",top:"50px"}));
+  const pending = {loosePieces,pendingLinks:[{a:x,b:y},{a:y,b:x},{a:x,b:x},{a:x,b:"unknown"}]};
+  engine.savePuzzleProgress(store,game.id,a.id,pending);
+  assert.deepEqual(engine.getPuzzleProgress(store,game.id,a.id).pendingLinks,[{a:x,b:y}]);
+  engine.setGamePhase(store,game.id,teacher.id,engine.PHASES.COLLABORATIVE);
+  const puzzleProgress = {loosePieces,pendingLinks:[],placedEvents:[{eventId:"planting"}],
+    slots:[x,y].map(pieceId => ({slotId:pieceId,pieceId,mode:"connected"}))};
+  const extra = ["planting:location","planting:time"].map((pieceId,i) => ({pieceId,slotId:"other:"+i,mode:"connected"}));
+  assert.throws(() => engine.submitConstructionTurn(store,game.id,a.id,{
+    puzzleProgress:{...puzzleProgress,slots:[...puzzleProgress.slots,...extra]},
+  }), /one connection per turn/);
+  engine.submitConstructionTurn(store,game.id,a.id,{puzzleProgress});
+  const other = engine.getGameView(store,game.id,b.id);
+  assert.equal(other.collaborativePuzzleProgress.slots.length,2);
+  assert.deepEqual(other.sharedEdges.map(edge => edge.target).sort(),[x,y]);
+  engine.submitConstructionTurn(store,game.id,b.id,{puzzleProgress:{loosePieces,pendingLinks:[],slots:[],placedEvents:[]}});
+  assert.equal(engine.getGameView(store,game.id,a.id).sharedEdges.length,0);
+});
+
 test("stage 10 construction reset: teacher restores collaborative graph to initial state", () => {
   const store = seededStore();
   const game = sampleGame(store);

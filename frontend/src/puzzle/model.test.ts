@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProposal, describePuzzle, moveEvent, normalizeSnapshot, parkPiece, place, relabelConnection, removePiece, usePieceAsRelation } from "./model";
+import { buildProposal, describePuzzle, normalizeSnapshot, parkPiece, place, relabelConnection, removePiece, usePieceAsRelation } from "./model";
 import type { Snapshot } from "./types";
 
 const model = describePuzzle({ events: [
@@ -47,15 +47,6 @@ describe("single-use node pieces", () => {
       const eventX = Number.parseFloat(event.left), eventY = Number.parseFloat(event.top);
       expect(x + 210 + 32 <= eventX || eventX + 390 + 32 <= x || y + 96 + 32 <= eventY || eventY + 190 + 32 <= y).toBe(true);
     }
-  });
-});
-
-describe("movable event pieces", () => {
-  it("saves a new canvas position without changing its connections", () => {
-    const connected = place(model, board(), a1, piece, true);
-    const moved = moveEvent(connected, "e1", "420px", "260px");
-    expect(moved.placedEvents[0]).toMatchObject({ eventId: "e1", left: "420px", top: "260px" });
-    expect(moved.slots).toEqual(connected.slots);
   });
 });
 

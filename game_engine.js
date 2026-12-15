@@ -887,6 +887,26 @@ function getGameView(store, gameId, userId) {
   });
 }
 
+function normalizePendingLinks(input, nodes, slots) {
+  const groups = new Map();
+  for (const slot of slots) {
+    const id = String(slot.slotId).split(":").slice(0,-1).join(":");
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(slot.pieceId);
+  }
+  const seen = new Set([...groups.values()].filter(ids => ids.length === 2).map(ids => JSON.stringify(ids.sort())));
+  const result = [];
+  for (const pair of input) {
+    const { a, b } = pair || {};
+    if (!nodes.has(a) || !nodes.has(b) || a === b) continue;
+    const key = JSON.stringify([a,b].sort());
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({a,b});
+  }
+  return result;
+}
+
 function normalizePuzzleProgress(input = {}, { privateEvidence = false } = {}) {
   const progress = input.progress && typeof input.progress === "object" ? input.progress : input;
   const slots = Array.isArray(progress.slots) ? progress.slots : [];
@@ -900,6 +920,7 @@ function normalizePuzzleProgress(input = {}, { privateEvidence = false } = {}) {
   const placedPieceIds = new Set();
   return {
     version: Number(progress.version) || 1,
+    ...(Array.isArray(progress.pendingLinks) ? { pendingLinks: normalizePendingLinks(progress.pendingLinks, loosePieceIds, slots) } : {}),
     ...(privateEvidence && Object.prototype.hasOwnProperty.call(progress, "evidence") ? { evidence: deepClone(progress.evidence) } : {}),
     placedEvents: placedEvents
       .map((event) => ({
@@ -1016,8 +1037,9 @@ function collaborativePuzzleProgressFromSharedEdges(game, seedProgress = null) {
     version: 2,
     placedEvents: [...placedById.values()],
     slots: [...slotById.values()],
+    ...(normalizedSeed.pendingLinks ? {pendingLinks: normalizedSeed.pendingLinks} : {}),
     loosePieces: (normalizedSeed.loosePieces || [])
-      .filter((piece) => [...slotById.values()].some((slot) => slot.pieceId === piece.pieceId)),
+      .filter((piece) => normalizedSeed.pendingLinks || [...slotById.values()].some((slot) => slot.pieceId === piece.pieceId)),
     savedAt: nowIso(),
   };
 }
@@ -1432,6 +1454,31 @@ function executeNodeMove(store, gameId, userId, input = {}) {
   return getGameView(store, gameId, userId);
 }
 
+// The classroom takes one connection per turn. Compare unordered node pairs,
+// so replacing the event on a line counts once, and moving a card costs nothing.
+function validateStoryTurn(previous, progress) {
+  function pairs(slots) {
+    const groups = new Map();
+    for (const slot of slots) {
+      const id = slot.slotId.slice(0, slot.slotId.lastIndexOf(":"));
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(slot.pieceId);
+    }
+    const result = new Map();
+    for (const [eventId, ids] of groups) {
+      // Older saves can include incomplete or multi-argument events.
+      if (ids.length !== 2 || ids[0] === ids[1]) continue;
+      result.set(JSON.stringify(ids.sort()), eventId);
+    }
+    return result;
+  }
+  const before = pairs(previous);
+  const after = pairs(progress.slots);
+  const changed = new Set([...before.keys(), ...after.keys()]);
+  for (const key of changed) if (before.get(key) === after.get(key)) changed.delete(key);
+  if (changed.size > 1) fail(400, "Change one connection per turn. Restore the other connections before submitting.");
+}
+
 function submitConstructionTurn(store, gameId, userId, input = {}) {
   const game = requireGame(store, gameId);
   const user = ensureGameAccess(store, game, userId);
@@ -1444,10 +1491,21 @@ function submitConstructionTurn(store, gameId, userId, input = {}) {
   const incomingProgress = game.puzzleData?.events?.length && input.puzzleProgress
     ? normalizePuzzleProgress(input.puzzleProgress) : null;
   if (incomingProgress && game.puzzleData.argumentModelVersion === 2) semanticArguments.validateProgress(game, incomingProgress, fail);
+  // A pair is one story connection, represented by two existing scoring edges.
+  // Only retire edges previously represented on this board, preserving other moves.
+  const paired = Array.isArray(incomingProgress?.pendingLinks);
+  const previous = game.collaborativePuzzleProgress?.slots || [];
+  if (paired) validateStoryTurn(previous, incomingProgress);
+  const nextEdges = paired ? incomingProgress.slots.map(edgeFromPuzzleProgressSlot).filter(Boolean) : [];
   recordCollaborativeConstructionSnapshot(game);
+  if (paired) {
+    const old = new Set(previous.map(edgeFromPuzzleProgressSlot).filter(Boolean).map(edgeIdentity));
+    const keep = new Set(nextEdges.map(edgeIdentity));
+    game.sharedEdges = game.sharedEdges.filter(edge => !old.has(edgeIdentity(edge)) || keep.has(edgeIdentity(edge)));
+  }
   if (incomingProgress) game.collaborativePuzzleProgress = incomingProgress;
   const knownNodeIds = new Set(game.nodes.map((node) => node.id));
-  for (const boardEdge of Array.isArray(input.boardEdges) ? input.boardEdges : []) {
+  for (const boardEdge of paired ? nextEdges : Array.isArray(input.boardEdges) ? input.boardEdges : []) {
     const edge = boardEdge?.edge || boardEdge;
     const source = String(edge?.source || "");
     const target = String(edge?.target || "");
@@ -1464,7 +1522,7 @@ function submitConstructionTurn(store, gameId, userId, input = {}) {
     } else {
       game.sharedEdges.push({ id: createId(store, "edge", "e"), source, target, label });
     }
-    break;
+    if (!paired) break;
   }
   ensureParticipation(game, userId).proposalsExecuted += 1;
   advanceTurn(game);

@@ -1,3 +1,4 @@
+import { links, disconnect } from "./links";
 import { retainConnectionEvidence } from "./evidence";
 import { describePuzzleArguments } from "./arguments";
 import type { PuzzleProgress } from "../types/contracts";
@@ -40,13 +41,20 @@ export function normalizeSnapshot(model: PuzzleModel, raw?: PuzzleProgress | nul
   const loosePieces: Snapshot["loosePieces"] = [];
   for (const entry of (raw?.loosePieces || []).filter(entry => knownPieces.has(String(entry.pieceId)))) {
     const pieceId = String(entry.pieceId);
+    if (loosePieces.some(piece => piece.pieceId === pieceId)) continue;
     const fallback = safeLoosePosition(pieceId, placedEvents, loosePieces);
     loosePieces.push({ pieceId, left: String(entry.left || fallback.left), top: String(entry.top || fallback.top) });
   }
   for (const slot of slots) if (!loosePieces.some(piece => piece.pieceId === slot.pieceId)) loosePieces.push(safeLoosePosition(slot.pieceId, placedEvents, loosePieces, model.arguments.find(argument => argument.id === slot.slotId)?.eventId));
-  return retainConnectionEvidence({ version: model.data.argumentModelVersion === 2 ? 3 : 2, placedEvents, slots, loosePieces, ...(model.data.argumentModelVersion === 2 && raw?.evidence ? { evidence: structuredClone(raw.evidence) } : {}) });
+  const pendingLinks = (raw as Snapshot | null)?.pendingLinks;
+  const normalized: Snapshot = retainConnectionEvidence({ version: model.data.argumentModelVersion === 2 ? 3 : 2, placedEvents, slots, loosePieces, ...(model.data.argumentModelVersion === 2 && raw?.evidence ? { evidence: structuredClone(raw.evidence) } : {}) });
+  if (Array.isArray(pendingLinks) || links(normalized).size > 0) {
+    normalized.pendingLinks = [...links({...normalized,pendingLinks}).values()].filter(link => !link.eventId);
+    normalized.placedEvents = normalized.placedEvents.map(({eventId}) => ({eventId,left:"",top:""}));
+  }
+  return normalized;
 }
-export const signature = (snapshot: PuzzleProgress | null | undefined) => JSON.stringify([snapshot?.placedEvents || [], snapshot?.slots || [], snapshot?.loosePieces || [], ...(snapshot?.evidence ? [snapshot.evidence] : [])]);
+export const signature = (snapshot: PuzzleProgress | null | undefined) => JSON.stringify([(snapshot as Snapshot)?.pendingLinks || [], snapshot?.placedEvents || [], snapshot?.slots || [], snapshot?.loosePieces || [], ...(snapshot?.evidence ? [snapshot.evidence] : [])]);
 // A piece not yet on the board (neither floating nor embedded in a slot) needs a position
 // as soon as it gets an arrow (connected mode), so the arrow has somewhere real to land.
 function safeLoosePosition(pieceId: string, events: Snapshot["placedEvents"], pieces: Snapshot["loosePieces"], preferredEventId?: string) {
@@ -54,7 +62,10 @@ function safeLoosePosition(pieceId: string, events: Snapshot["placedEvents"], pi
     ...events.map(event => ({ left: Number.parseFloat(event.left) || 0, top: Number.parseFloat(event.top) || 0, width: 390, height: 190 })),
     ...pieces.map(piece => ({ left: Number.parseFloat(piece.left) || 0, top: Number.parseFloat(piece.top) || 0, width: 210, height: 96 })),
   ];
-  const clear = (left: number, top: number) => occupied.every(rect => left + 210 + 32 <= rect.left || rect.left + rect.width + 32 <= left || top + 96 + 32 <= rect.top || rect.top + rect.height + 32 <= top);
+  const clear = (left: number, top: number) => occupied.every(rect => {
+    const gap = rect.width === 210 ? 172 : 32;
+    return left + 210 + gap <= rect.left || rect.left + rect.width + gap <= left || top + 96 + gap <= rect.top || rect.top + rect.height + gap <= top;
+  });
   const preferred = events.find(event => event.eventId === preferredEventId);
   if (preferred) {
     const origin = { left: Number.parseFloat(preferred.left) || 0, top: Number.parseFloat(preferred.top) || 0 };
@@ -104,14 +115,11 @@ export function parkPiece(model: PuzzleModel, snapshot: Snapshot, pieceId: strin
   const slots = snapshot.slots.map(slot => (slot.pieceId === pieceId && slot.mode === "placed" ? { ...slot, mode: "connected" as const } : slot));
   return retainConnectionEvidence({ ...snapshot, slots, loosePieces });
 }
-export function moveEvent(snapshot: Snapshot, eventId: string, left: string, top: string): Snapshot {
-  if (!snapshot.placedEvents.some(event => event.eventId === eventId)) return snapshot;
-  return { ...snapshot, placedEvents: snapshot.placedEvents.map(event => event.eventId === eventId ? { ...event, left, top } : event) };
-}
-// Drag a piece back to the Node Pieces tray. Out of a slot it leaves just that slot;
-// off the open board it leaves the board along with every arrow drawn to it.
-// Arrows never outlive the last copy of their piece on the board.
+// Returning a node also releases the events on its incident connections.
 export function removePiece(snapshot: Snapshot, pieceId: string, fromSlot: string | null): Snapshot {
+  for (const [key, link] of links(snapshot)) {
+    if (link.a === pieceId || link.b === pieceId) snapshot = disconnect(snapshot,key);
+  }
   return retainConnectionEvidence({ ...snapshot, slots: snapshot.slots.filter(slot => slot.pieceId !== pieceId), loosePieces: snapshot.loosePieces.filter(piece => piece.pieceId !== pieceId) });
 }
 export function buildProposal(model: PuzzleModel, snapshot: Snapshot) {

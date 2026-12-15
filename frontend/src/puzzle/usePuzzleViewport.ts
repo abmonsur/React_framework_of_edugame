@@ -134,6 +134,7 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
         const { board } = nodes();
         if (!board)
             return;
+        if (board.hasAttribute("data-story-pairs")) return;
         const next = measureGraph(board, actualZoom(live.current.fit, live.current.user), connectorRef.current);
         if (next)
             setGeometry(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
@@ -171,7 +172,7 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
         }
         else {
             const boardBounds = board.getBoundingClientRect();
-            const rects = [...board.querySelectorAll(".free-graph-event, .argument-piece.board-piece, .event-action-node, .argument-branch > .argument-node, .argument-edge-label")].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+            const rects = [...board.querySelectorAll(".argument-piece.board-piece, .event-action-node, .argument-branch > .argument-node, .argument-edge-label")].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
             if (rects.length) {
                 // Include each positioned element's offset from the actual board
                 // origin. Measuring only the span can make a board look wide but
@@ -186,9 +187,10 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
         // downward and scroll instead of shrinking into a narrow left column.
         if (!current.fitted || current.user === 0)
             fit = Math.max(.01, Math.min(MAX_PRESENTATION_SCALE, (viewport.clientWidth - 48) / contentWidth));
+        if (board.hasAttribute("data-story-pairs")) fit = Math.max(.7, Math.min(1,fit));
         const fittedZoom = actualZoom(fit, current.user);
-        const width = Math.ceil(Math.max(contentWidth, viewport.clientWidth / fittedZoom));
-        const height = Math.ceil(Math.max(contentHeight, viewport.clientHeight / fittedZoom));
+        const width = Math.ceil(Math.max(board.hasAttribute("data-story-pairs") ? 2800 : 0, contentWidth, viewport.clientWidth / fittedZoom));
+        const height = Math.ceil(Math.max(board.hasAttribute("data-story-pairs") ? 2800 : 0, contentHeight, viewport.clientHeight / fittedZoom));
         const next = { ...current, fit, width, height, fitted: true };
         if (JSON.stringify(next) !== JSON.stringify(current)) {
             live.current = next;
@@ -325,7 +327,7 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
                 const target = event.target as Element;
                 if (event.button !== 0 || active.current || pan.current || !(target instanceof Element))
                     return;
-                if (target.closest("a,button,input,select,textarea,.disconnect-connection-button") || !solution && target.closest(".free-graph-event,.grid-event-cluster,.puzzle-event-card,.argument-piece,.argument-node,.dropzone,.argument-edge-label,.argument-edge-line"))
+                if (target.closest("a,button,input,select,textarea,.disconnect-connection-button") || !solution && target.closest(".story-midpoint,.grid-event-cluster,.puzzle-event-card,.argument-piece,.argument-node,.dropzone,.argument-edge-label,.argument-edge-line"))
                     return;
                 event.preventDefault();
                 interactionRef.current(true);

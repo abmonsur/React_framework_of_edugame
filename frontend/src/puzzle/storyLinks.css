@@ -1,0 +1,61 @@
+[data-story-pairs] .argument-piece.board-piece {
+  box-sizing: border-box;
+  width: 210px;
+  height: 96px;
+  max-height: 96px;
+  overflow: auto;
+}
+.story-line { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.story-midpoint {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  background: white;
+  border: 1px solid #8292a8;
+  border-radius: 12px;
+  z-index: 2;
+  box-shadow: 0 2px 6px #1232;
+}
+[data-story-link].story-midpoint.over {
+  border-color: #086047;
+  outline: 2px solid #086047;
+  background: #e4f6ef;
+  z-index: 5;
+}
+.story-midpoint[data-story-link]:not([data-event-id]) strong {
+  max-width: none;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.story-midpoint button, .story-midpoint .story-action {
+  display: flex; align-items: center; gap: 5px; padding: 5px;
+  color: #173b49; background: transparent; border: none; box-shadow: none;
+  font-size: 15px; min-width: 0; min-height: 28px;
+}
+.story-midpoint button:last-child:not(:first-child) { font-size: 20px; }
+.story-midpoint img { width: 40px; height: 40px; object-fit: cover; border-radius: 7px; }
+.story-midpoint strong { max-width: 80px; overflow-wrap: anywhere; line-height: 1.12; }
+
+.story-review { min-width: 0; width: 100%; }
+.story-review .mp-submission-board-viewport {
+  height: clamp(340px, 65vh, 840px);
+  min-height: 0;
+  overflow: auto;
+}
+.story-review .mp-submission-board-stage { margin-inline: auto; overflow: hidden; background: none; }
+.story-review-rows { display: grid; gap: 28px; padding: 24px; }
+.story-review-group { display: grid; gap: 16px; }
+.story-review-group p { margin: 0; overflow-wrap: anywhere; }
+.story-review-row { display: grid; grid-template-columns: 210px 1fr 210px; align-items: center; }
+.story-review-connection { position: relative; display: grid; place-items: center; }
+.story-review-connection svg { position: absolute; inset: 0; }
+.story-review-connection .story-midpoint { position: relative; transform: none; }
+.story-review .story-action strong { max-width: 148px; }
+.story-review [data-story-pairs] .argument-piece.board-piece {
+  position: static; display: grid; place-items: center; text-align: center;
+  height: auto; min-height: 96px; max-height: none; cursor: inherit; pointer-events: none;
+  overflow-wrap: anywhere; color: #173b49;
+}
+.story-review .argument-piece.missing-piece { border-style: dashed; color: #526476; }
+.story-review-loose { display: flex; gap: 16px; flex-wrap: wrap; }
