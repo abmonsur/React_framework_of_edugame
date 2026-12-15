@@ -28,7 +28,7 @@ export const PHASE_GUIDES: Record<GamePhase, Record<GuideRole, GuideStep[]>> = {
     ],
     student: [
       { title: "Read the source", body: "Open Reading and look for the important events, people, objects, places, and times.", target: "Reading", motion: "tap", selectors: ["[data-workspace-tab=\"source\"]"] },
-      { title: "Plan your graph", body: "Think about which story elements belong with each event and what the arrows mean.", target: "Story Source", motion: "point", selectors: ["#mpAssignedTexts", "[data-workspace-tab=\"source\"]"] },
+      { title: "Plan your graph", body: "Think about which two story elements each event connects.", target: "Story Source", motion: "point", selectors: ["#mpAssignedTexts", "[data-workspace-tab=\"source\"]"] },
       { title: "Wait for the class", body: "The teacher will open Initial Proposals when everyone is ready.", target: "Initial Proposals", motion: "point", selectors: ["#mpPhaseDropdownButton"] },
     ],
   },
@@ -39,8 +39,8 @@ export const PHASE_GUIDES: Record<GamePhase, Record<GuideRole, GuideStep[]>> = {
       { title: "Check submissions", body: "Wait for every student to submit before moving the class forward.", target: "Next Phase", motion: "point", selectors: ["#mpNextPhaseButton"] },
     ],
     student: [
-      { title: "Add an event edge", body: "Choose an event card with its story image and place it on your private graph. The event supplies the arrows for its connections.", target: "Event Edge → Story Graph", motion: "drag", selectors: ["#reactPuzzleEventColumn .puzzle-event-card", ".puzzle-event-column", "[data-workspace-tab=\"proposals\"]"], dragTo: ["#reactPuzzleBoardViewport", "#reactPuzzleBoard", "#reactPuzzleLayout .puzzle-board-area"], dropAnchor: "left" },
-      { title: "Connect node pieces", body: "Place a Who, Which, Where, or When node on the graph, then draw an event arrow to the node.", target: "Node Piece → Connection", motion: "drag", selectors: ["#reactPuzzleNodeColumn .argument-piece", ".puzzle-node-column", "[data-workspace-tab=\"proposals\"]"], dragTo: ["#reactPuzzleBoardViewport", "#reactPuzzleBoard", "#reactPuzzleLayout .puzzle-board-area"], dropAnchor: "right" },
+      { title: "Connect node pieces", body: "Drag two node pieces onto the graph. Select both nodes to connect them.", target: "Node Piece → Connection", motion: "drag", selectors: ["#reactPuzzleNodeColumn .argument-piece", ".puzzle-node-column", "[data-workspace-tab=\"proposals\"]"], dragTo: ["#reactPuzzleBoardViewport", "#reactPuzzleBoard", "#reactPuzzleLayout .puzzle-board-area"], dropAnchor: "right" },
+      { title: "Add an event edge", body: "Drag an event onto the line between two nodes. Drop a different event there to replace it.", target: "Event → Connection", motion: "drag", selectors: ["#reactPuzzleEventColumn .puzzle-event-card", ".puzzle-event-column", "[data-workspace-tab=\"proposals\"]"], dragTo: ["#reactPuzzleBoardViewport", "#reactPuzzleBoard", "#reactPuzzleLayout .puzzle-board-area"], dropAnchor: "left" },
       { title: "Support and submit", body: "Add story evidence when requested, then select Submit proposal. You may resubmit during this phase.", target: "Submit proposal", motion: "tap", selectors: ["#reactSubmitPuzzleButton", "[data-workspace-tab=\"proposals\"]"] },
     ],
   },
@@ -52,7 +52,7 @@ export const PHASE_GUIDES: Record<GamePhase, Record<GuideRole, GuideStep[]>> = {
     ],
     student: [
       { title: "Compare first", body: "Review Lenses, then discuss which connections have the strongest evidence.", target: "Lenses", motion: "tap", selectors: ["[data-workspace-tab=\"lenses\"]"] },
-      { title: "Make one move", body: "When it is your turn, add or change one connection on the shared board.", target: "Argument → Connection", motion: "drag", selectors: ["#reactSharedArgumentColumn .argument-piece", "#reactSharedArgumentColumn", "[data-workspace-tab=\"shared\"]"], dragTo: ["#reactSharedPuzzleBoard .argument-edge-label", "#reactSharedPuzzleBoard"] },
+      { title: "Make one move", body: "When it is your turn, add or change one connection on the shared board.", target: "Argument → Connection", motion: "drag", selectors: ["#reactSharedArgumentColumn .argument-piece", "#reactSharedArgumentColumn", "[data-workspace-tab=\"shared\"]"], dragTo: ["#reactSharedPuzzleBoard .story-midpoint", "#reactSharedPuzzleBoard"] },
       { title: "Pass the turn", body: "Select Submit move. Your accepted connection is shared and the next student's turn begins.", target: "Submit move", motion: "tap", selectors: ["#reactSubmitCollaborativeMoveButton", "#reactTurnSummary", "[data-workspace-tab=\"shared\"]"] },
     ],
   },

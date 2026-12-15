@@ -27,14 +27,14 @@ function read(key: string): Saved | null {
     return null;
 }
 // Geometry is derived, and viewport metadata never writes into proposal data.
-export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: string, kind: "selected" | "submission" | "lens", revision: unknown, natural?: {
+export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: string, kind: "selected" | "submission" | "lens" | "story" | "aggregate", revision: unknown, natural?: {
     width: number;
     height: number;
 }) {
     // Version the cache so boards saved with the old 1× / 2800px canvas are
     // measured again instead of restoring their unused right-side space.
     const key = `mosaic:submission-viewport:width-fit-v3:${identity}`;
-    const [initial] = useState(() => read(key));
+    const [initial] = useState(() => kind === "aggregate" ? null : read(key));
     const [view, setView] = useState<View>(() => initial?.view || { fit: 1, user: 0, width: natural?.width || (kind === "selected" ? 956 : 1024), height: natural?.height || (kind === "selected" ? 1 : 720), fitted: false });
     // A native screen can accept input before its first measurement frame.
     // Retain that requested percentage until fit is known rather than dropping it.
@@ -94,7 +94,7 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
         // extend beyond its source/target cards; include that final extent so a
         // reference board never clips a clear route at the viewport edge.
         let routedWidth = 0, routedHeight = 0;
-        const svg = content.querySelector<SVGGraphicsElement>("svg");
+        const svg = kind === "aggregate" ? null : content.querySelector<SVGGraphicsElement>("svg");
         try {
             const box = svg?.getBBox();
             if (box) {
@@ -106,14 +106,20 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
         const cardWidth = Math.ceil(Math.max(kind === "selected" ? 956 : 1, ...clusters.map(r => r.left + r.width + 48)));
         const cardHeight = Math.ceil(Math.max(kind === "selected" ? 1 : 1, ...clusters.map(r => r.top + r.height + 48)));
         const width = Math.max(natural?.width || 0, cardWidth, routedWidth);
-        const height = Math.max(natural?.height || 0, cardHeight, routedHeight);
+        const height = kind === "story"
+            ? content.querySelector<HTMLElement>(".story-review-rows")?.offsetHeight || 1
+            : Math.max(natural?.height || 0, cardHeight, routedHeight);
         let fit = old.fit;
         if (!old.fitted || old.user === 0) {
             // Legacy aggregate fit runs after edge-label measurement. Unpositioned
             // labels still sit at CSS defaults and must not expand the first fit bounds.
             if (kind === "submission" && [...content.querySelectorAll<HTMLElement>(".argument-edge-label")].some(label => !label.style.left || !label.style.top))
                 return;
-            if (kind === "lens")
+            if (kind === "aggregate")
+                fit = Math.max(.01, Math.min(1.25, (viewport.clientWidth-16)/width, (viewport.clientHeight-16)/height));
+            else if (kind === "story")
+                fit = Math.max(.8, Math.min(1.2, (viewport.clientWidth - 12) / width));
+            else if (kind === "lens")
                 // Generated lenses often have many rows. Fit to the width and let
                 // the viewport scroll vertically, rather than shrinking every node
                 // to fit the full height and leaving a narrow graph at the left.
@@ -195,7 +201,7 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
             return;
         const observer = new ResizeObserver(schedule);
         observer.observe(viewport);
-        content.querySelectorAll(".story-event-grid,.mp-submission-board-cluster,.mp-graph-combined-container").forEach(el => observer.observe(el));
+        content.querySelectorAll(".story-review-rows,.story-event-grid,.mp-submission-board-cluster,.mp-graph-combined-container").forEach(el => observer.observe(el));
         // Routed paths change their `d` attribute without changing the SVG's CSS
         // box. Watch those final geometry updates so the stage is resized after
         // arrows and labels have been laid out.
@@ -261,7 +267,17 @@ export function useGraphViewport(root: RefObject<HTMLElement | null>, identity: 
             stop();
     };
     const scale = actualZoom(view.fit, view.user);
-    return { view, scale, panning, change: (value: number) => changeRef.current(value), stageStyle: { width: Math.ceil(view.width * scale), height: Math.ceil(view.height * scale) }, contentStyle: { width: view.width, minWidth: view.width, height: view.height, minHeight: view.height, ...(kind === "lens" ? { transform: `scale(${scale})`, transformOrigin: "top left" } : { "--submission-board-zoom": scale }) } as CSSProperties,
+    const fitToView = () => {
+        const { viewport } = nodes();
+        if (!viewport) return;
+        focus.current = null;
+        scroll.current = {left:0,top:0};
+        viewport.scrollTop = viewport.scrollLeft = 0;
+        pendingUser.current = 0;
+        live.current = {...live.current, user:0, fitted:false};
+        layoutRef.current();
+    };
+    return { view, scale, panning, fitToView, change: (value: number) => changeRef.current(value), stageStyle: { width: Math.ceil(view.width * scale), height: Math.ceil(view.height * scale) }, contentStyle: { width: view.width, minWidth: view.width, height: view.height, minHeight: view.height, ...(kind === "lens" || kind === "story" || kind === "aggregate" ? { transform: `scale(${scale})`, transformOrigin: "top left" } : { "--submission-board-zoom": scale }) } as CSSProperties,
         handlers: { onClickCapture: (event: React.MouseEvent<HTMLDivElement>) => {
                 if (suppressClick.current) {
                     event.preventDefault();

@@ -64,6 +64,48 @@ describe("Socket.IO collaboration", () => {
     if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
   });
 
+  it("notifies a second player and recovers both endpoints after one story turn", async () => {
+    const { data, store } = fixture();
+    const game = data.games.find(g => g.id === data.metadata.sampleGameId);
+    game.argumentModelVersion = 2;
+    engine.importGameData(data, game.id, game.teacherId, {
+      story: "Ana picks apples.",
+      events: [{ id: "pick", trigger: "picks", agent: ["Ana"], patient: ["apples"], order: 0, scene_index: 0 }],
+    });
+    engine.setGamePhase(data, game.id, game.teacherId, engine.PHASES.INITIAL);
+    engine.setGamePhase(data, game.id, game.teacherId, engine.PHASES.COLLABORATIVE);
+    const [actor, observer] = game.turn.order.map((id: string) => engine.createAuthSession(data, id).token);
+    server = http.createServer();
+    const io = new Server(server);
+    server.on("request", createApplication({ engine, gameDataFromZip, store, frontendOrigin: "*", projectRoot, io }));
+    installGameSockets(io, engine, store);
+    await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Missing test address");
+      const client = createClient(`http://127.0.0.1:${address.port}`, { auth: { token: observer }, transports: ["websocket"] });
+      clients.push(client);
+      const joined = await client.timeout(2000).emitWithAck("game:join", { gameId: game.id });
+      expect(joined.ok).toBe(true);
+      const notified = new Promise(resolve => client.once("game:changed", resolve));
+      const slots = game.puzzleData.semanticArguments.map((piece: any) => ({
+        slotId: piece.occurrences[0].id, pieceId: piece.id, mode: "connected",
+      }));
+      const loosePieces = slots.map(({pieceId}: any, i: number) => ({ pieceId, left: i*500+"px", top: "80px" }));
+      const puzzleProgress = { pendingLinks: [], slots, loosePieces, placedEvents: [{eventId:"pick"}] };
+      const revision = game.constructionRevision;
+      await request(server).post(`/api/games/${game.id}/construction/submit`)
+        .set("Authorization", `Bearer ${actor}`).send({ constructionRevision: revision, puzzleProgress }).expect(200);
+      expect(await notified).toMatchObject({ gameId: game.id, reason: "submitConstructionTurn" });
+      const recovered = await client.timeout(2000).emitWithAck("graph:recover", { gameId: game.id });
+      expect(recovered.revision).toBe(revision + 1);
+      expect(recovered.data.collaborativePuzzleProgress).toMatchObject({ slots, loosePieces, pendingLinks: [] });
+      expect(recovered.data.sharedEdges).toHaveLength(2);
+    } finally {
+      await new Promise<void>(resolve => io.close(() => resolve()));
+    }
+  });
+
   it("authenticates three players, applies one authoritative move, rejects a stale revision, and recovers", async () => {
     const { data, store } = fixture();
     server = http.createServer();

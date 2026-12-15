@@ -21,7 +21,8 @@ describe("phase walkthrough content", () => {
   });
 
   it("drags the right-side node piece toward the visible board viewport", () => {
-    const step = PHASE_GUIDES.initial_proposals.student[1];
+    const [step,event] = PHASE_GUIDES.initial_proposals.student;
+    expect(event.selectors[0]).toBe("#reactPuzzleEventColumn .puzzle-event-card");
     expect(step.selectors[0]).toBe("#reactPuzzleNodeColumn .argument-piece");
     expect(step.dragTo?.[0]).toBe("#reactPuzzleBoardViewport");
     expect(step.dropAnchor).toBe("right");
