@@ -4,6 +4,7 @@ import { ArgumentValue } from "../puzzle/ArgumentCard";
 import { GraphViewport, ZoomControls } from "../puzzle/GraphViewport";
 import { StoryAction } from "../puzzle/StoryLinks";
 import { usePuzzleImages } from "../puzzle/usePuzzleImages";
+import type { Rect } from "../puzzle/geometry";
 import type { PuzzleData } from "../puzzle/types";
 import { useSubmissionReference } from "./context";
 import { type aggregate, type Connection, type Student } from "./allConnections";
@@ -18,18 +19,34 @@ export function Name({student}: {student:Student}) {
 
 type Route = {line: {x1:number; y1:number; x2:number; y2:number}; label: {width:number; height:number}};
 
-export function ConnectionStroke({route, students, selected}: {
-  route: Route; students: Student[]; selected: boolean;
+export function ConnectionStroke({route, students, selected, parallelNodes}: {
+  route: Route; students: Student[]; selected: boolean; parallelNodes?: [Rect, Rect];
 }) {
   const {line, label} = route;
   if (students.length === 1) return <line {...line} stroke={students[0].color} strokeWidth={selected ? 6 : 3}/>;
 
-  // Project the centered event rectangle onto this line. Center the dots on
-  // each exposed segment and continue the color cycle across the card.
   const dx = line.x2-line.x1, dy = line.y2-line.y1;
   const length = Math.hypot(dx,dy);
   if (!length || !students.length) return null;
   const ux = dx/length, uy = dy/length;
+  if (parallelNodes) {
+    // Cap the bundle at 32 board pixels and keep a gap even when selected.
+    const spacing = Math.min(6, 32 / (students.length - 1));
+    const width = Math.min(selected ? 5 : 3, spacing * (selected ? 0.9 : 0.7));
+    // A shifted diagonal may miss the original corner. Extend under the opaque
+    // nodes equally on both ends, retaining the original route midpoint.
+    const depths = parallelNodes.map(r =>
+      (r.left + r.width/2 - line.x1)*ux + (r.top + r.height/2 - line.y1)*uy);
+    const inset = dx && dy ? Math.min(-Math.min(...depths), Math.max(...depths)-length) : 0;
+    return students.map((student, i) => {
+      const offset = (i - (students.length - 1)/2) * spacing;
+      const x = line.x1 - uy*offset, y = line.y1 + ux*offset;
+      return <line key={student.id} x1={x - inset*ux} y1={y - inset*uy}
+        x2={x + (length+inset)*ux} y2={y + (length+inset)*uy} stroke={student.color} strokeWidth={width}/>;
+    });
+  }
+
+  // Event and Source lenses retain the color cycle across both exposed segments.
   const covered = Math.min(label.width/Math.abs(ux), label.height/Math.abs(uy));
   const exposed = (length-covered)/2;
   const spacing = 11;
@@ -43,7 +60,7 @@ export function ConnectionStroke({route, students, selected}: {
   });
 }
 
-export function ConnectionBoard({graph, visible, events, identity, count, className, zoomLabel, controls}: {
+export function ConnectionBoard({graph, visible, events, identity, count, className, zoomLabel, controls, parallel = true}: {
   graph: ReturnType<typeof aggregate>;
   visible: Connection[];
   events: SubmittedEvent[];
@@ -51,6 +68,7 @@ export function ConnectionBoard({graph, visible, events, identity, count, classN
   count: number;
   className: string;
   zoomLabel: string;
+  parallel?: boolean;
   controls?: (clearSelection: () => void, fit: () => void) => ReactNode;
 }) {
   const {game} = useSession();
@@ -105,8 +123,9 @@ export function ConnectionBoard({graph, visible, events, identity, count, classN
             {visible.map(edge => {
               const route = layout.paths.get(edge.id)!;
               return <g key={edge.id} onPointerDown={e=>e.stopPropagation()} onClick={()=>setDetail(edge.id)} data-connection-id={edge.id}>
-                <ConnectionStroke route={route} students={edge.students} selected={detail===edge.id}/>
-                <line {...route.line} stroke="transparent" strokeWidth={18/viewport.scale} pointerEvents="stroke">
+                <ConnectionStroke route={route} students={edge.students} selected={detail===edge.id}
+                  parallelNodes={parallel ? [layout.nodes.get(edge.a)!, layout.nodes.get(edge.b)!] : undefined}/>
+                <line {...route.line} stroke="transparent" strokeWidth={parallel ? Math.max(18/viewport.scale, Math.min(32, (edge.count-1)*6)+6) : 18/viewport.scale} pointerEvents="stroke">
                   <title>{edge.students.map(s=>s.name).join(", ")}</title>
                 </line>
               </g>;

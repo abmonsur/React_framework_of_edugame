@@ -31,7 +31,7 @@ export function LensGraph({ submissions, identity, eventId, source = false }: Pr
         </span>;
       })}</div>
     </div>}
-    {graph.edges.length ? <ConnectionBoard key={identity} graph={graph} visible={graph.edges}
+    {graph.edges.length ? <ConnectionBoard parallel={!source && !eventId} key={identity} graph={graph} visible={graph.edges}
       events={events} identity={identity} count={graph.students.length}
       className="mp-graph-zoom-wrapper lens-board" zoomLabel="Lens graph zoom"/>
       : <div className="mp-lens-empty">No complete connections to display.</div>}
