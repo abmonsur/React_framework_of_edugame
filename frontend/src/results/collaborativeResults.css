@@ -1,0 +1,109 @@
+.collaborative-results {
+  --review-height: clamp(360px, 58vh, 740px);
+  --review-border: color-mix(in srgb, var(--role-accent) 26%, white);
+  min-width: 0;
+}
+.review-summary, .review-key, .review-grid aside, .review-grid .all-board {
+  background: white;
+  border: 1px solid var(--review-border, var(--role-soft-strong));
+  border-radius: 14px;
+  padding: 16px;
+  min-width: 0;
+}
+.review-summary, .review-grid {
+  display: grid;
+  gap: 16px;
+  margin-top: 14px;
+}
+.review-summary { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; }
+.review-summary h3, .review-summary p { margin: 0; }
+.review-summary p, .review-inspection span { line-height: 1.45; overflow-wrap: anywhere; }
+.review-summary p { font-size: 14px; }
+.review-counts, .review-leader { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.review-counts { margin: 8px 0; }
+.review-discussion { border-left: 1px solid var(--review-border); padding-left: 18px; display: grid; gap: 10px; }
+.review-current {
+  padding: 10px 12px;
+  border: 1px solid var(--role-accent);
+  border-radius: 10px;
+  background: var(--role-soft);
+  color: var(--role-accent-dark);
+}
+.review-current p { margin-top: 4px; color: inherit; }
+.review-leader select { width: auto; max-width: 100%; border-color: var(--role-accent); padding: 6px 10px; }
+.review-key { margin-top: 16px; }
+.review-key summary { cursor: pointer; font-weight: 700; color: var(--role-accent-dark); }
+.review-current .secondary { margin-top: 8px; font-size: 13px; padding: 5px 10px; }
+.review-key summary span { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 12px; background: var(--role-soft); font-size: 12px; }
+.answer-comparisons { margin-top: 12px; font-size: 14px; }
+.answer-scroll { overflow: auto; max-height: 50vh; border: 1px solid var(--role-soft-strong); border-radius: 10px; }
+.answer-scroll table { width: 100%; min-width: 520px; table-layout: fixed; border-collapse: collapse; }
+.answer-scroll :is(th,td) { text-align: left; padding: 9px 12px; overflow-wrap: anywhere; vertical-align: top; line-height: 1.45; }
+.answer-scroll th { position: sticky; top: 0; background: var(--role-soft); color: var(--role-accent-dark); }
+.answer-scroll td { border-top: 1px solid var(--role-soft-strong); }
+.answer-scroll :is(th,td):last-child { width: 112px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.answer-scroll [data-credit="true"] { color: #147342; font-weight: 700; }
+.answer-scroll [data-credit="false"] { color: #b42318; font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
+.answer-comparisons details { margin-top: 12px; max-height: 35vh; overflow: auto; overflow-wrap: anywhere; }
+.review-grid { grid-template-columns: minmax(0,7fr) minmax(300px,3fr); }
+.review-grid :is(aside,.all-board) { padding: 12px; }
+.review-grid .all-controls { min-height: 48px; padding-bottom: 8px; }
+.review-grid .mp-graph-zoom-toolbar {
+  display: flex; align-items: center; gap: 6px;
+  width: auto; min-width: 0; margin-left: auto; padding: 0;
+}
+.review-grid .mp-graph-zoom-slider { min-width: 0; }
+.review-grid .mp-graph-zoom-label {
+  flex: 0 0 5ch; text-align: right; font-variant-numeric: tabular-nums;
+}
+#reactScoringPanel .review-grid .mp-graph-zoom-viewport {
+  contain: size; height: var(--review-height); min-height: 0; overflow: auto; position: relative;
+  background: #f6f9fc; border: 1px solid var(--review-border); border-radius: 12px;
+}
+.review-grid aside { display: flex; flex-direction: column; max-height: calc(var(--review-height) + 84px); }
+.review-grid .review-list { overflow: auto; min-height: 0; padding: 4px; }
+.review-inspection { display: grid; gap: 5px; padding: 10px; margin-bottom: 6px; border-radius: 10px; background: var(--role-soft); }
+.review-inspection strong { color: var(--role-accent-dark); }
+.review-list button { display: grid; gap: 5px; width: 100%; margin-bottom: 8px; padding: 12px; text-align: left;
+  border-radius: 10px; white-space: normal; overflow-wrap: anywhere; }
+#reactScoringPanel :is([data-status="Correct"] b,strong[data-status="Correct"]) { color: #147342; }
+#reactScoringPanel :is([data-status="Incorrect"] b,strong[data-status="Incorrect"]) { color: #b42318; }
+#reactScoringPanel :is([data-status="Partial"] b,strong[data-status="Partial"]) { color: #995700; }
+#reactScoringPanel .review-filters { gap: 4px; }
+#reactScoringPanel .review-filters button.secondary { flex: 1; padding: 7px 4px; }
+.review-grid [data-dim="true"] { opacity: .32; }
+.collaborative-results .review-grid .all-canvas .argument-piece.board-piece {
+  z-index: 2; background: white; border: 1px solid #94a3b8; border-radius: 12px;
+}
+#reactScoringPanel .review-grid :is(.mp-graph-zoom-button,.review-inspection button) {
+  color: white; background: var(--role-accent); border-color: var(--role-accent);
+}
+#reactScoringPanel .review-grid :is(.mp-graph-zoom-button,.review-inspection button):enabled:hover {
+  background: var(--role-accent-dark); border-color: var(--role-accent-dark);
+}
+#reactScoringPanel .review-grid input[type="range"] { accent-color: var(--role-accent); }
+#reactScoringPanel .review-grid .all-toolbar button.secondary {
+  background: white; color: var(--role-accent-dark); border-color: var(--role-accent);
+}
+#reactScoringPanel .review-grid :is(.review-filters,.review-list) button {
+  color: #334155; background: white; border: 2px solid #d9e1e9; font-weight: 500;
+}
+#reactScoringPanel .review-grid :is(.review-filters,.review-list,.all-toolbar) button.secondary:hover,
+#reactScoringPanel .review-grid .review-list button:hover {
+  border-color: var(--role-accent); background: var(--role-soft);
+}
+#reactScoringPanel .review-grid :is(.review-filters,.review-list) button[aria-pressed="true"] {
+  color: var(--role-accent-dark); border-color: var(--role-accent); background: var(--role-soft-strong); font-weight: 750;
+}
+#reactScoringPanel .review-grid :is(.argument-piece[data-focused="true"],.all-event[aria-pressed="true"],.all-event:hover) {
+  outline: 3px solid var(--role-accent); outline-offset: -1px;
+}
+#reactScoringPanel .collaborative-results :is(button,select,input):focus-visible, .review-key summary:focus-visible {
+  outline: 3px solid var(--role-accent-dark); outline-offset: 1px;
+}
+@media (max-width: 900px) {
+  .review-grid, .review-summary { grid-template-columns: minmax(0,1fr); }
+  .review-discussion { border-left: 0; border-top: 1px solid var(--review-border); padding: 12px 0 0; }
+  .review-grid .review-list { max-height: 320px; }
+  .review-grid .mp-graph-zoom-toolbar { margin: auto; max-width: 100%; }
+}
