@@ -370,7 +370,15 @@ test("stage 7 corrections and approvals: affected node owners must approve and h
   assert.equal(applied.status, "applied");
   assert.equal(applied.hintPenalty, 3);
   assert.equal(applied.scoreAwarded, 7);
-  assert.equal(view.sharedEdges.find((edge) => edge.id === "e-start-2").label, "pollutes");
+  assert.equal(game.sharedEdges.find((edge) => edge.id === "e-start-2").label, "pollutes");
+  const teacherView = engine.getGameView(store, game.id, teacher.id);
+  assert.equal(teacherView.sharedEdges.find(edge => edge.id === "e-start-2").label,"pollutes");
+  assert.equal(view.scoring.phase2.connections.find(c=>c.eventId==="e-start-2").action,"protects");
+  assert.deepEqual(teacherView.collaborativeReview.connections,view.scoring.phase2.connections);
+  assert.equal(view.currentTurnUserId,liam.id);
+  assert.deepEqual(view.goldEdges,[]);
+  assert.equal(view.corrections[0].correct,undefined);
+  assert.equal(view.correctionChoices[0].options[0].action,undefined);
 });
 
 test("stage 8 final results: final accuracy, hint penalties, team score, and participation are reported", () => {
@@ -1124,7 +1132,12 @@ test("student discussion pairs only scored collaborative endpoints and protects 
   engine.updateDiscussionFocus(store,game.id,observer,{focusEventId:"run"});
   assert.equal(engine.getGameView(store,game.id,student).discussion.focusEventId,"run");
   engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.CORRECTIONS);
-  assert.deepEqual(engine.getGameView(store,game.id,student).scoring.phase2,teacher.scoring.phase2);
+  const correctionView = engine.getGameView(store,game.id,student);
+  assert.deepEqual(correctionView.scoring.phase2,score);
+  assert.doesNotMatch(JSON.stringify(correctionView),/SECRET|unsubmitted|missingEdge|goldEdgeId|expected|edgeAnalyses|analysisIndexes/);
+  const teacherReview = engine.getGameView(store,game.id,game.teacherId);
+  assert.deepEqual(teacherReview.scoring.phase2,teacher.scoring.phase2);
+  assert.deepEqual(teacherReview.collaborativeReview,teacher.collaborativeReview);
 });
 
 test("empty collaborative discussion reveals no solution nodes or default missing focus", () => {

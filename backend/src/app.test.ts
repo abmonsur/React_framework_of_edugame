@@ -181,6 +181,20 @@ describe("Socket.IO collaboration", () => {
     expect(cleared.discussion).not.toHaveProperty("connectionIndex");
     expect(result.data.correctionChoices).toEqual([]);
     expect(result.data.scoring.phase2).not.toHaveProperty("edgeAnalyses");
+    const teacherReview = engine.setGamePhase(data,gameId,teacherId,engine.PHASES.CORRECTIONS);
+    expect(teacherReview.scoring.phase2.missingEdges.length).toBeGreaterThan(0);
+    const httpView = await request(server).get(`/api/games/${gameId}`).set("Authorization", `Bearer ${tokens[2]}`).expect(200);
+    for (const view of [httpView.body.game,await recover()]) {
+      expect(view.phase).toBe("corrections");
+      expect(view.scoring.phase2).toEqual(initial.scoring.phase2);
+      expect(view.goldEdges).toEqual([]);
+      expect(view.currentTurnUserId).toBe(teacherReview.currentTurnUserId);
+      expect(view.correctionChoices.length).toBeGreaterThan(0);
+      expect(view.correctionChoices[0].options[0]).toHaveProperty("label");
+      expect(view.correctionChoices[0].options[0]).not.toHaveProperty("correct");
+      expect(view.correctionChoices[0].options[0]).not.toHaveProperty("action");
+      expect(JSON.stringify(view)).not.toMatch(/analysisIndexes|collaborativeReview|edgeAnalyses|expected|goldEdgeId|missingEdge/);
+    }
     await new Promise<void>((resolve) => socketServer.close(() => resolve()));
   });
 });

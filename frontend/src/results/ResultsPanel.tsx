@@ -3,7 +3,6 @@ import { CollaborativeResults } from "./CollaborativeResults";
 import type { ReviewScore } from "./reviewLayout";
 import { useLocation } from "react-router-dom";
 import { useSession } from "../state/session";
-import { DiscussionPanel } from "../discussion/DiscussionPanel";
 import { ResultsGraph } from "./ResultsGraph";
 import { laterPhase, scoreForPhase, number, percent, type BadgeAward, type GraphScore, type FinalResults, type Participation, type ResultsGame } from "./types";
 export function ScorePanel({ score, review }: { score: GraphScore | null; review?: ReviewScore }) {
@@ -66,12 +65,6 @@ export function TeacherResults({ results, userId, teacher = true }: { results: F
   const mine = entries.find(entry => entry.user.id === userId);
   return <><ScoreBreakdown results={results}/>{!teacher && mine && <MyStrengths entry={mine} />}{teacher && entries.length > 0 && <ClassStrengths entries={entries} badges={results.badges || {}} />}{teacher && <BadgeResults badges={results.badges || {}}/>}{teacher && <details className="mp-participation-details"><summary>Participation details</summary>{entries.map(entry => <PlayerResults key={entry.user.id} entry={entry}/>)}</details>}{!entries.length && <p>Participation results unavailable.</p>}</>;
 }
-export function FeedbackPanel({ game, score }: { game: ResultsGame; score: GraphScore | null }) {
-  const label=(edge: {source:string;target:string;label:string}) => `${game.nodes.find(node=>node.id===edge.source)?.label || edge.source} ${edge.label} ${game.nodes.find(node=>node.id===edge.target)?.label || edge.target}`;
-  const issues=(score?.edgeAnalyses || []).filter(issue=>issue.status!=="correct");
-  const missing=score?.missingEdges || [];
-  return <div id="mpIssueList" className="mp-stack">{issues.map((issue,index)=><article className="mp-issue-card" key={`edge:${issue.edge.id || index}`}><strong>{issue.status?.replace(/_/g," ") || "incorrect"}</strong><p>{label(issue.edge)}</p>{issue.expected && <p>Expected: {label(issue.expected)}</p>}</article>)}{missing.map((issue,index)=><article className="mp-issue-card" key={`missing:${issue.edge.id || index}`}><strong>missing</strong><p>{label(issue.edge)}</p></article>)}{!issues.length && !missing.length && <p>{score ? "No scoring issues." : "Scoring feedback unavailable."}</p>}</div>;
-}
 export function ResultsPanel() {
   const {game: raw,user,activeTab}=useSession();const {pathname}=useLocation();
   if(!raw || !user)return null;const game=raw as ResultsGame;
@@ -81,7 +74,7 @@ export function ResultsPanel() {
   const review = teacher ? game.collaborativeReview : score as ReviewScore | null;
   const final = game.phase === "final_results";
   return <section id="reactScoringPanel" className={`mp-panel ${final ? "mp-final-results-panel" : ""}`} data-workspace-panel="results" data-native-results hidden={!visible}>
-    {game.phase === "scoring_discussion" ? <>
+    {game.phase === "scoring_discussion" || game.phase === "corrections" ? <>
       <ScorePanel score={score} review={review || undefined}/>
       {review?.connections && <CollaborativeResults game={game} userId={user.id} teacher={teacher} score={review}/>}
       {teacher && game.collaborativeReview && <details className="review-key">
@@ -91,6 +84,6 @@ export function ResultsPanel() {
     </> : final ? <>
       <header className="mp-final-results-heading"><span>ACTIVITY COMPLETE</span><h3>Final Results</h3><p>See how the team improved its story graph and celebrate everyone’s contributions.</p></header>
       <div id="mpFinalResults" className="mp-stack">{game.finalResults ? <TeacherResults results={game.finalResults} userId={user.id} teacher={user.role==="teacher"}/> : <p role="status">Final results unavailable.</p>}<ResultsGraph visibleOn="results" /></div>
-    </> : <><h3>Scoring and Results</h3><ScorePanel score={scoreForPhase(game)}/><DiscussionPanel/><FeedbackPanel game={game} score={scoreForPhase(game)}/><ResultsGraph visibleOn="results" /><div id="mpFinalResults" className="mp-stack" /></>}
+    </> : null}
   </section>;
 }

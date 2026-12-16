@@ -816,13 +816,20 @@ function visibleEdgesForNodes(edges, visibleNodeIds) {
   return edges.filter((edge) => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target));
 }
 
-// Build a discussion-only projection from the scored collaborative snapshot.
+// Review the scored snapshot in both phases. Corrections can replace a live
+// edge while keeping its ID, so never resolve a scored edge via sharedEdges.
 // The grader scores role assignments. A displayed pair passes only if both did.
 function collaborativeReview(game, score) {
   const groups = new Map(), connections = [], nodes = new Map(), scenes = [];
   const analysisIndexes = []; // Teacher-only links to the original scoring records.
   const positions = new Map((game.collaborativePuzzleProgress?.loosePieces || []).map(p => [p.pieceId, p]));
-  const submitted = new Map(game.sharedEdges.map(edge => [edge.id, edge]));
+  if (game.puzzleData?.argumentModelVersion === 2) {
+    // Historical boards may store positions under a pre-canonical piece ID.
+    for (const p of game.collaborativePuzzleProgress?.loosePieces || []) {
+      const id = semanticArguments.semanticTarget(game,p.pieceId);
+      if (!positions.has(id)) positions.set(id,p);
+    }
+  }
   const events = new Map((game.puzzleData?.events || []).map(event => [event.id, event]));
   const sceneIndexes = new Map();
   function node(id) {
@@ -847,8 +854,7 @@ function collaborativeReview(game, score) {
     }
     return sceneIndexes.get(index);
   }
-  for (const [index, {edge, status}] of (score?.edgeAnalyses || []).entries()) {
-    const original = submitted.get(edge.id) || edge;
+  for (const [index, {edge:original, status}] of (score?.edgeAnalyses || []).entries()) {
     const eventId = puzzleEventIdForActionNode(original.source);
     const correct = status === "correct";
     if (!eventId) {
@@ -883,18 +889,26 @@ function studentScoringView(store, game) {
   const score = game.scoring.phase2;
   const review = collaborativeReview(game, score);
   const focus = game.discussion?.focusEventId;
-  const visibleFocus = review.connections.some(c => c.focusIds.includes(focus));
+  const correcting = game.phase === PHASES.CORRECTIONS;
+  const visibleFocus = !correcting && review.connections.some(c => c.focusIds.includes(focus));
   // Allowlist the score and media. Raw analyses, puzzle roles, proposal metadata
   // and correction options all contain parts of the answer key.
   return deepClone({
     id:game.id, title:game.title, joinCode:game.joinCode, phase:game.phase, teacherId:game.teacherId,
     players:playerSummaries(store,game), sourceTexts:game.sourceTexts, chat:game.chat,
-    constructionRevision:game.constructionRevision, currentTurnUserId:null, turn:game.turn,
+    constructionRevision:game.constructionRevision, currentTurnUserId:correcting ? currentTurnUserId(game) : null, turn:game.turn,
     nodes:review.nodes, sharedEdges:[], startingEdges:[], goldEdges:[], proposals:[],
     collaborativeRecentMoves:[], collaborativeLastUndo:null, collaborativeConstructionUndoAvailable:false,
-    collaborativePuzzleProgress:null, puzzleProgress:null, correctionChoices:[], corrections:[], finalResults:null,
+    collaborativePuzzleProgress:null, puzzleProgress:null, finalResults:null,
+    // The Corrections tab needs the public choices and approval state only.
+    // Option actions, grading flags and affected solution IDs stay server-side.
+    correctionChoices:correcting ? game.correctionChoices.map(({id,prompt,status,options}) => ({
+      id,prompt,status,options:options.map(({id,label,hint}) => ({id,label,hint})),
+    })) : [],
+    corrections:correcting ? game.corrections.map(({id,choiceId,requestedBy,status,requiredApprovals,approvals,hintPenalty,scoreAwarded}) =>
+      ({id,choiceId,requestedBy,status,requiredApprovals,approvals,hintPenalty,scoreAwarded})) : [],
     puzzleData:game.puzzleData ? {events:[], scenes:review.scenes} : null,
-    discussion:{...game.discussion, focusEventId:visibleFocus ? focus : ""},
+    discussion:correcting ? emptyDiscussion() : {...game.discussion, focusEventId:visibleFocus ? focus : ""},
     scoring:{phase2:score && {precision:score.precision, recall:score.recall, f1:score.f1,
       correctEdgeCount:score.correctEdgeCount, assignments:review.assignments, connections:review.connections}},
   });
@@ -904,7 +918,8 @@ function getGameView(store, gameId, userId) {
   const game = requireGame(store, gameId);
   const user = ensureGameAccess(store, game, userId);
   const isTeacher = game.teacherId === user.id;
-  if (!isTeacher && game.phase === PHASES.SCORING) return studentScoringView(store, game);
+  const reviewing = game.phase === PHASES.SCORING || game.phase === PHASES.CORRECTIONS;
+  if (!isTeacher && reviewing) return studentScoringView(store, game);
   const privateStudentView = !isTeacher && (game.phase === PHASES.SETUP || game.phase === PHASES.INITIAL);
 
   let sourceTexts = game.sourceTexts;
@@ -930,7 +945,7 @@ function getGameView(store, gameId, userId) {
     ? game.proposals
     : game.proposals.filter((proposal) => proposal.playerId === user.id);
 
-  const revealGold = isTeacher || [PHASES.SCORING, PHASES.CORRECTIONS, PHASES.FINAL].includes(game.phase);
+  const revealGold = isTeacher || game.phase === PHASES.FINAL;
 
   return deepClone({
     id: game.id,
@@ -956,7 +971,7 @@ function getGameView(store, gameId, userId) {
     chat: game.phase === PHASES.INITIAL ? [] : game.chat,
     correctionChoices: game.correctionChoices,
     corrections: game.corrections,
-    ...(isTeacher && game.phase === PHASES.SCORING
+    ...(isTeacher && reviewing
       ? {collaborativeReview: collaborativeReview(game, game.scoring.phase2)} : {}),
     scoring: game.scoring,
     discussion: game.discussion,

@@ -44,7 +44,8 @@ export function CollaborativeResults({game,userId,teacher,score}: {game:ResultsG
     }
   },[selected?.id]);
   const toggle = (id:string) => select(selection===id ? "" : id);
-  const canDiscuss = teacher || leader?.id === userId;
+  const discussionPhase = game.phase === "scoring_discussion";
+  const canDiscuss = discussionPhase && (teacher || leader?.id === userId);
   return <div className="collaborative-results">
     <section className="review-summary">
       <div>
@@ -56,7 +57,7 @@ export function CollaborativeResults({game,userId,teacher,score}: {game:ResultsG
         </div>
         {score.assignments && <p>Each node assignment earns credit separately. Both must be correct for the connection to pass.</p>}
       </div>
-      <div className="review-discussion" id="reactDiscussionPanel">
+      {discussionPhase && <div className="review-discussion" id="reactDiscussionPanel">
         <div className="review-leader">
           <strong>Discussion leader</strong>
           {teacher ? <select id="mpDiscussionLeaderSelect" aria-label="Discussion leader"
@@ -73,7 +74,7 @@ export function CollaborativeResults({game,userId,teacher,score}: {game:ResultsG
             onClick={()=>void mutation.run("discussion",{focusEventId:""})}>End discussion</button>}
         </div>}
         {mutation.error && <span role="alert">{mutation.error}</span>}
-      </div>
+      </div>}
     </section>
     {!edges.length ? <p role="status">No complete connections were submitted.</p> :
     <div className="review-grid">
