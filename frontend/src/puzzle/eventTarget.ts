@@ -17,9 +17,11 @@ export function nearestTarget(p:Point, targets: {key:string; holder?:Holder; lin
   let nearest:string|null=null, best=Infinity;
   for (const {key,holder,line} of targets) {
     let score=Infinity;
-    if (holder && p.x>=holder.left-2 && p.x<=holder.right+2 && p.y>=holder.top-2 && p.y<=holder.bottom+2) {
+    if (holder) {
       score=Math.hypot(p.x-(holder.left+holder.right)/2,p.y-(holder.top+holder.bottom)/2);
-    } else if (line) {
+      if (score > (holder.right-holder.left)/2 + 1) score=Infinity;
+    }
+    if (score===Infinity && line) {
       const d=distance(p,line);
       if (d<=lineRadius) score=10000+d;
     }

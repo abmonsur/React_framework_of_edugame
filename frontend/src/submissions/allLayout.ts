@@ -1,3 +1,4 @@
+import { eventSize } from "../puzzle/eventSize";
 import type { Connection } from "./allConnections";
 import { segment } from "../puzzle/links";
 import type { Rect } from "../puzzle/geometry";
@@ -7,7 +8,7 @@ type Route = {line:Line; label:Rect};
 type Pair = {a:string; b:string; edges:Connection[]};
 // The same dimensions are applied to the DOM through the returned rectangles.
 const nodeSize = {width:210,height:96};
-const card = {width:216,height:98}; // includes both lines of attribution
+const card = eventSize;
 const clearance = 20;
 const lane = card.height + clearance;
 const center = (r:Rect) => ({x:r.left+r.width/2,y:r.top+r.height/2});

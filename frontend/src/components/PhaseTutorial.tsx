@@ -58,13 +58,13 @@ export const PHASE_GUIDES: Record<GamePhase, Record<GuideRole, GuideStep[]>> = {
   },
   scoring_discussion: {
     teacher: [
-      { title: "Review the score", body: "Open Results to see precision, recall, F1, and the prioritized graph issues.", target: "Results", motion: "tap", selectors: ["[data-workspace-tab=\"results\"]"] },
-      { title: "Focus the discussion", body: "Choose Focus graph and assign a discussion leader when useful.", target: "Focus graph", motion: "tap", selectors: ["[data-discussion-focus]", "#reactDiscussionPanel", "[data-workspace-tab=\"results\"]"] },
+      { title: "Review the score", body: "Open Results to see precision, recall, F1, and connection counts.", target: "Results", motion: "tap", selectors: ["[data-workspace-tab=\"results\"]"] },
+      { title: "Review a connection", body: "Select a connection to highlight its event and both nodes on your graph.", target: "Connection review", motion: "tap", selectors: [".review-list button", "#reactResultsGraphViewport"] },
       { title: "Ask for evidence", body: "Guide students to explain why a connection is correct, reversed, mislabeled, or missing.", target: "Discussion", motion: "point", selectors: ["#mpChatPanel"] },
     ],
     student: [
-      { title: "Read the results", body: "Open Results and inspect the score and prioritized graph issues.", target: "Results", motion: "tap", selectors: ["[data-workspace-tab=\"results\"]"] },
-      { title: "Follow the focus", body: "Use the focused graph item to examine the connection under discussion.", target: "Focused in graph", motion: "point", selectors: [".mp-discussion-item.focused", "#reactResultsGraphViewport", "[data-workspace-tab=\"results\"]"] },
+      { title: "Read the results", body: "Open Results and inspect the score and connection counts.", target: "Results", motion: "tap", selectors: ["[data-workspace-tab=\"results\"]"] },
+      { title: "Review a connection", body: "Select a connection to highlight its event and both nodes on your graph.", target: "Connection review", motion: "tap", selectors: [".review-list button", "#reactResultsGraphViewport"] },
       { title: "Explain your reasoning", body: "Use the story evidence and Discussion chat to explain what should change.", target: "Discussion", motion: "tap", selectors: ["#mpChatPanel"] },
     ],
   },

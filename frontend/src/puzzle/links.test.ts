@@ -57,3 +57,13 @@ it("restores two-ended legacy saves without inventing links for incomplete event
   expect(restored.slots).toHaveLength(3);
   expect(restored.loosePieces).toHaveLength(3);
 });
+
+it("keeps a dropped node clear of an unrelated midpoint at half zoom", () => {
+  const el = document.createElement("div");
+  el.getBoundingClientRect = () => new DOMRect(0,0,1400,1400);
+  const before = connect(board,a,c);
+  const after = dropPiece(model,before,{kind:"piece",id:b,over:"",x:238,y:28,
+    fromBoard:false,fromSlot:null},el,.5);
+  const placed = after.loosePieces.find(p => p.pieceId===b)!;
+  expect(Math.hypot(parseFloat(placed.left)-500,parseFloat(placed.top)-80)).toBeGreaterThan(90);
+});

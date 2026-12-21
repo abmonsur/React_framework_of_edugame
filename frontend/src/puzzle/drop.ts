@@ -1,9 +1,11 @@
+import { links, segment } from "./links";
+import { eventDiameter } from "./eventSize";
 import { relativePoint, relativeRect, type Point, type Rect } from "./geometry";
 import { parkPiece, removePiece } from "./model";
 import { TRAY, type Commit, type Gesture } from "./usePuzzlePointer";
 import type { PuzzleModel, Snapshot } from "./types";
 
-export const MIN_PIECE_GAP = 172;
+export const MIN_PIECE_GAP = eventDiameter + 40;
 const SEARCH_STEP = MIN_PIECE_GAP / 4;
 type Size = { width: number; height: number };
 
@@ -20,10 +22,11 @@ export function hasPieceSpacing(point: Point, size: Size, occupied: Rect[], gap 
 }
 
 /** Find the nearest in-bounds position that preserves room for the event image and text. */
-export function spacedPiecePosition(desired: Point, size: Size, occupied: Rect[], bounds: Size, gap = MIN_PIECE_GAP): Point {
+export function spacedPiecePosition(desired: Point, size: Size, occupied: Rect[], bounds: Size, gap = MIN_PIECE_GAP,
+  fitsEvents: (point: Point) => boolean = () => true): Point {
   const position = (x: number, y: number) => ({ x: clamp(Math.round(x), bounds.width - size.width), y: clamp(Math.round(y), bounds.height - size.height) });
   const start = position(desired.x, desired.y);
-  if (hasPieceSpacing(start, size, occupied, gap)) return start;
+  if (hasPieceSpacing(start, size, occupied, gap) && fitsEvents(start)) return start;
   const seen = new Set<string>();
   const rings = Math.ceil(Math.max(bounds.width, bounds.height) / SEARCH_STEP);
   for (let ring = 1; ring <= rings; ring++) {
@@ -33,7 +36,7 @@ export function spacedPiecePosition(desired: Point, size: Size, occupied: Rect[]
       const key = `${candidate.x}:${candidate.y}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      if (hasPieceSpacing(candidate, size, occupied, gap)) return candidate;
+      if (hasPieceSpacing(candidate, size, occupied, gap) && fitsEvents(candidate)) return candidate;
     }
   }
   return start;
@@ -54,7 +57,29 @@ export function dropPiece(model: PuzzleModel, snapshot: Snapshot, gesture: Commi
   const size = moving ? { width: moving.getBoundingClientRect().width / zoom, height: moving.getBoundingClientRect().height / zoom } : { width: 210, height: 96 };
   const occupied = [...cards.filter(card => card.dataset.argumentId !== gesture.id)].map(element => relativeRect(element.getBoundingClientRect(), boardRect, zoom));
   const bounds = { width: board.offsetWidth || boardRect.width / zoom, height: board.offsetHeight || boardRect.height / zoom };
-  const point = spacedPiecePosition(desired, size, occupied, bounds);
+  // Recompute incident midpoints for each candidate, leaving other holders fixed.
+  const pairs = [...links(snapshot).values()];
+  const nodes = new Map(snapshot.loosePieces.map(p => [p.pieceId,
+    {left:parseFloat(p.left), top:parseFloat(p.top), width:210, height:96}]));
+  const radius = eventDiameter / 2;
+  const fitsEvents = ({x,y}: Point) => {
+    const candidate = {left:x, top:y, ...size};
+    nodes.set(gesture.id, candidate);
+    const centers: (Point & {moving:boolean})[] = [];
+    for (const {a,b} of pairs) {
+      const mid = segment(nodes.get(a)!, nodes.get(b)!)?.mid;
+      if (!mid) continue;
+      const moving = a === gesture.id || b === gesture.id;
+      const cards = moving ? occupied : [candidate];
+      if (cards.some(r => Math.hypot(
+        Math.max(r.left-mid.left, mid.left-r.left-r.width, 0),
+        Math.max(r.top-mid.top, mid.top-r.top-r.height, 0)) < radius+6)) return false;
+      if (centers.some(c => (moving || c.moving) && Math.hypot(c.x-mid.left,c.y-mid.top) < eventDiameter+6)) return false;
+      centers.push({x:mid.left,y:mid.top,moving});
+    }
+    return true;
+  };
+  const point = spacedPiecePosition(desired, size, occupied, bounds, MIN_PIECE_GAP, fitsEvents);
   return parkPiece(model, snapshot, gesture.id, `${Math.max(0, Math.round(point.x))}px`, `${Math.max(0, Math.round(point.y))}px`);
 }
 // Board-local translation for the one board card being dragged (a loose card, or the copy

@@ -1,18 +1,19 @@
 import { expect, it } from "vitest";
 import { nearestTarget, lineRadius } from "./eventTarget";
 
-const holder={left:80,top:60,right:220,bottom:140};
+const holder={left:60,top:10,right:240,bottom:190};
 const line={start:{x:0,y:100},end:{x:300,y:100}};
 const target={key:"a",holder,line};
 
-it("accepts the entire holder, including corners, edges and child areas",()=>{
-  for (const x of [80,81,120,150,219,220]) for (const y of [60,61,100,139,140]) {
+it("accepts the entire holder, including the rim but excluding square corners",()=>{
+  for (let angle=0;angle<360;angle+=15) {
+    const x=150+90*Math.cos(angle*Math.PI/180), y=100+90*Math.sin(angle*Math.PI/180);
     expect(nearestTarget({x,y},[target])).toBe("a");
   }
-  expect(nearestTarget({x:150,y:55},[target])).toBeNull();
+  expect(nearestTarget({x:65,y:15},[target])).toBeNull();
 });
 it("uses a bounded screen-space corridor along horizontal, vertical and diagonal lines",()=>{
-  for (const x of [0,10,55,235,290,300]) {
+  for (const x of [0,10,55,245,290,300]) {
     expect(nearestTarget({x,y:100+lineRadius},[target])).toBe("a");
     expect(nearestTarget({x,y:100+lineRadius+1},[target])).toBeNull();
   }

@@ -101,6 +101,13 @@ describe("Socket.IO collaboration", () => {
       expect(recovered.revision).toBe(revision + 1);
       expect(recovered.data.collaborativePuzzleProgress).toMatchObject({ slots, loosePieces, pendingLinks: [] });
       expect(recovered.data.sharedEdges).toHaveLength(2);
+      engine.setGamePhase(data, game.id, game.teacherId, engine.PHASES.SCORING);
+      const result = await client.timeout(2000).emitWithAck("graph:recover", { gameId: game.id });
+      expect(result.data.scoring.phase2.connections).toMatchObject([{eventId:"pick", correct:true, endpoints:[true,true]}]);
+      expect(result.data.goldEdges).toEqual([]);
+      expect(JSON.stringify(result.data)).not.toMatch(/analysisIndexes|edgeAnalyses|expected|goldEdgeId|collaborativeReview/);
+      expect(result.data.scoring.phase2).not.toHaveProperty("missingEdges");
+      expect(result.data.puzzleData).not.toHaveProperty("semanticArguments");
     } finally {
       await new Promise<void>(resolve => io.close(() => resolve()));
     }
@@ -147,6 +154,47 @@ describe("Socket.IO collaboration", () => {
     expect(recovered.data.players.length).toBeGreaterThanOrEqual(3);
     expect(recovered.revision).toBe(updated.revision);
     expect(recovered.data.sharedEdges.some((edge: any) => edge.label === "test relation")).toBe(true);
+    engine.setGamePhase(data, gameId, teacherId, engine.PHASES.SCORING);
+    const teacherToken = engine.createAuthSession(data, teacherId).token;
+    const recover = async () => (await clients[2].timeout(2000).emitWithAck("graph:recover",{gameId})).data;
+    const initial = await recover();
+    expect(initial.discussion.focusEventId).toBe("");
+    const connectionIndex = initial.scoring.phase2.connections.findIndex((c:any)=>c.focusIds.includes("n-fish"));
+    expect(connectionIndex).toBeGreaterThanOrEqual(0);
+    const observerUpdate = new Promise(resolve => clients[2].once("game:changed",resolve));
+    const leaderUserId = data.users.find((u:any) => u.username === "liam").id;
+    await request(server).post(`/api/games/${gameId}/discussion`).set("Authorization", `Bearer ${teacherToken}`)
+      .send({leaderUserId, focusEventId:"n-fish", connectionIndex}).expect(200);
+    expect(await observerUpdate).toMatchObject({gameId,reason:"updateDiscussionFocus"});
+    const result = await clients[2].timeout(2000).emitWithAck("graph:recover",{gameId});
+    expect(result.data.discussion).toMatchObject({leaderUserId,focusEventId:"n-fish",connectionIndex});
+    const refreshed = await request(server).get(`/api/games/${gameId}`).set("Authorization", `Bearer ${tokens[2]}`).expect(200);
+    expect(refreshed.body.game.discussion).toEqual(result.data.discussion);
+    await request(server).post(`/api/games/${gameId}/discussion`).set("Authorization", `Bearer ${tokens[2]}`)
+      .send({focusEventId:""}).expect(403);
+    const ended = new Promise(resolve => clients[2].once("game:changed",resolve));
+    await request(server).post(`/api/games/${gameId}/discussion`).set("Authorization", `Bearer ${tokens[1]}`)
+      .send({focusEventId:""}).expect(200);
+    expect(await ended).toMatchObject({gameId,reason:"updateDiscussionFocus"});
+    const cleared = await recover();
+    expect(cleared.discussion).toMatchObject({leaderUserId,focusEventId:""});
+    expect(cleared.discussion).not.toHaveProperty("connectionIndex");
+    expect(result.data.correctionChoices).toEqual([]);
+    expect(result.data.scoring.phase2).not.toHaveProperty("edgeAnalyses");
+    const teacherReview = engine.setGamePhase(data,gameId,teacherId,engine.PHASES.CORRECTIONS);
+    expect(teacherReview.scoring.phase2.missingEdges.length).toBeGreaterThan(0);
+    const httpView = await request(server).get(`/api/games/${gameId}`).set("Authorization", `Bearer ${tokens[2]}`).expect(200);
+    for (const view of [httpView.body.game,await recover()]) {
+      expect(view.phase).toBe("corrections");
+      expect(view.scoring.phase2).toEqual(initial.scoring.phase2);
+      expect(view.goldEdges).toEqual([]);
+      expect(view.currentTurnUserId).toBe(teacherReview.currentTurnUserId);
+      expect(view.correctionChoices.length).toBeGreaterThan(0);
+      expect(view.correctionChoices[0].options[0]).toHaveProperty("label");
+      expect(view.correctionChoices[0].options[0]).not.toHaveProperty("correct");
+      expect(view.correctionChoices[0].options[0]).not.toHaveProperty("action");
+      expect(JSON.stringify(view)).not.toMatch(/analysisIndexes|collaborativeReview|edgeAnalyses|expected|goldEdgeId|missingEdge/);
+    }
     await new Promise<void>((resolve) => socketServer.close(() => resolve()));
   });
 });

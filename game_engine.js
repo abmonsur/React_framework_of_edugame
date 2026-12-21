@@ -816,10 +816,110 @@ function visibleEdgesForNodes(edges, visibleNodeIds) {
   return edges.filter((edge) => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target));
 }
 
+// Review the scored snapshot in both phases. Corrections can replace a live
+// edge while keeping its ID, so never resolve a scored edge via sharedEdges.
+// The grader scores role assignments. A displayed pair passes only if both did.
+function collaborativeReview(game, score) {
+  const groups = new Map(), connections = [], nodes = new Map(), scenes = [];
+  const analysisIndexes = []; // Teacher-only links to the original scoring records.
+  const positions = new Map((game.collaborativePuzzleProgress?.loosePieces || []).map(p => [p.pieceId, p]));
+  if (game.puzzleData?.argumentModelVersion === 2) {
+    // Historical boards may store positions under a pre-canonical piece ID.
+    for (const p of game.collaborativePuzzleProgress?.loosePieces || []) {
+      const id = semanticArguments.semanticTarget(game,p.pieceId);
+      if (!positions.has(id)) positions.set(id,p);
+    }
+  }
+  const events = new Map((game.puzzleData?.events || []).map(event => [event.id, event]));
+  const sceneIndexes = new Map();
+  function node(id) {
+    // Older piece IDs encode the solution event and role.
+    if (!nodes.has(id)) {
+      const position = positions.get(id);
+      nodes.set(id, { id: "piece-"+nodes.size, label: nodeLabel(game,id),
+        left: position?.left, top: position?.top, ownerIds: [], type: "concept" });
+    }
+    return nodes.get(id).id;
+  }
+  function sceneFor(event) {
+    const index = event?.scene_index;
+    if (index == null) return;
+    if (!sceneIndexes.has(index)) {
+      const source = game.puzzleData.scenes || [];
+      const scene = source.find(s => s.order === index) || source[index];
+      if (!scene) return;
+      sceneIndexes.set(index, scenes.length);
+      scenes.push({ order: scenes.length, title: event.trigger, image_data_url: scene.image_data_url,
+        image_url: scene.image_url, image_path: scene.image_path });
+    }
+    return sceneIndexes.get(index);
+  }
+  for (const [index, {edge:original, status}] of (score?.edgeAnalyses || []).entries()) {
+    const eventId = puzzleEventIdForActionNode(original.source);
+    const correct = status === "correct";
+    if (!eventId) {
+      analysisIndexes.push([index]);
+      connections.push({a:node(original.source), b:node(original.target), action:original.label,
+        eventId: original.id, correct, focusIds: correct ? [] : discussionEventIdsForIssue({edge:original})});
+      continue;
+    }
+    const group = groups.get(eventId) || [];
+    group.push({index, piece:original.target, role:importedRoleForRelationLabel(original.label), correct});
+    groups.set(eventId,group);
+  }
+  const roles = ["agent","patient","location","time"];
+  for (const [eventId, group] of groups) {
+    // Historical multi-argument submissions use the same first endpoint as StoryReview.
+    const [first,...rest] = group.sort((a,b) => roles.indexOf(a.role)-roles.indexOf(b.role));
+    const event = events.get(eventId);
+    for (const other of rest) {
+      if (first.piece === other.piece) continue;
+      const correct = first.correct && other.correct;
+      analysisIndexes.push([first.index, other.index]);
+      connections.push({a:node(first.piece), b:node(other.piece), eventId, correct,
+        endpoints:[first.correct, other.correct],
+        action:event?.trigger || nodeLabel(game,eventId+":action"), scene:sceneFor(event),
+        focusIds:correct ? [] : [eventId]});
+    }
+  }
+  return {connections, analysisIndexes, nodes:[...nodes.values()], scenes, assignments:groups.size > 0};
+}
+
+function studentScoringView(store, game) {
+  const score = game.scoring.phase2;
+  const review = collaborativeReview(game, score);
+  const focus = game.discussion?.focusEventId;
+  const correcting = game.phase === PHASES.CORRECTIONS;
+  const visibleFocus = !correcting && review.connections.some(c => c.focusIds.includes(focus));
+  // Allowlist the score and media. Raw analyses, puzzle roles, proposal metadata
+  // and correction options all contain parts of the answer key.
+  return deepClone({
+    id:game.id, title:game.title, joinCode:game.joinCode, phase:game.phase, teacherId:game.teacherId,
+    players:playerSummaries(store,game), sourceTexts:game.sourceTexts, chat:game.chat,
+    constructionRevision:game.constructionRevision, currentTurnUserId:correcting ? currentTurnUserId(game) : null, turn:game.turn,
+    nodes:review.nodes, sharedEdges:[], startingEdges:[], goldEdges:[], proposals:[],
+    collaborativeRecentMoves:[], collaborativeLastUndo:null, collaborativeConstructionUndoAvailable:false,
+    collaborativePuzzleProgress:null, puzzleProgress:null, finalResults:null,
+    // The Corrections tab needs the public choices and approval state only.
+    // Option actions, grading flags and affected solution IDs stay server-side.
+    correctionChoices:correcting ? game.correctionChoices.map(({id,prompt,status,options}) => ({
+      id,prompt,status,options:options.map(({id,label,hint}) => ({id,label,hint})),
+    })) : [],
+    corrections:correcting ? game.corrections.map(({id,choiceId,requestedBy,status,requiredApprovals,approvals,hintPenalty,scoreAwarded}) =>
+      ({id,choiceId,requestedBy,status,requiredApprovals,approvals,hintPenalty,scoreAwarded})) : [],
+    puzzleData:game.puzzleData ? {events:[], scenes:review.scenes} : null,
+    discussion:correcting ? emptyDiscussion() : {...game.discussion, focusEventId:visibleFocus ? focus : ""},
+    scoring:{phase2:score && {precision:score.precision, recall:score.recall, f1:score.f1,
+      correctEdgeCount:score.correctEdgeCount, assignments:review.assignments, connections:review.connections}},
+  });
+}
+
 function getGameView(store, gameId, userId) {
   const game = requireGame(store, gameId);
   const user = ensureGameAccess(store, game, userId);
   const isTeacher = game.teacherId === user.id;
+  const reviewing = game.phase === PHASES.SCORING || game.phase === PHASES.CORRECTIONS;
+  if (!isTeacher && reviewing) return studentScoringView(store, game);
   const privateStudentView = !isTeacher && (game.phase === PHASES.SETUP || game.phase === PHASES.INITIAL);
 
   let sourceTexts = game.sourceTexts;
@@ -845,7 +945,7 @@ function getGameView(store, gameId, userId) {
     ? game.proposals
     : game.proposals.filter((proposal) => proposal.playerId === user.id);
 
-  const revealGold = isTeacher || [PHASES.SCORING, PHASES.CORRECTIONS, PHASES.FINAL].includes(game.phase);
+  const revealGold = isTeacher || game.phase === PHASES.FINAL;
 
   return deepClone({
     id: game.id,
@@ -871,6 +971,8 @@ function getGameView(store, gameId, userId) {
     chat: game.phase === PHASES.INITIAL ? [] : game.chat,
     correctionChoices: game.correctionChoices,
     corrections: game.corrections,
+    ...(isTeacher && reviewing
+      ? {collaborativeReview: collaborativeReview(game, game.scoring.phase2)} : {}),
     scoring: game.scoring,
     discussion: game.discussion,
     finalResults: game.finalResults,
@@ -1667,11 +1769,12 @@ function discussionLeaderForEvent(game, eventId, preferredUserId = "") {
 }
 
 function initializeDiscussion(game, score, updatedBy = "") {
-  const focusEventId = defaultDiscussionEventId(score);
+  // Issue priority selects the initial leader only. Focus requires an explicit start.
+  const leaderEvent = defaultDiscussionEventId(score);
   const previousLeader = game.discussion?.leaderUserId || "";
   game.discussion = {
-    focusEventId,
-    leaderUserId: discussionLeaderForEvent(game, focusEventId),
+    focusEventId: "",
+    leaderUserId: discussionLeaderForEvent(game, leaderEvent),
     updatedBy,
     updatedAt: nowIso(),
   };
@@ -1690,7 +1793,20 @@ function updateDiscussionFocus(store, gameId, userId, input = {}) {
 
   const score = game.scoring.phase2 || scoreGameGraph(game, game.sharedEdges);
   const allowedFocusIds = discussionEventCountsForScore(score);
-  const requestedFocus = String(input.focusEventId ?? discussion.focusEventId ?? "").trim();
+  const changesFocus = Object.prototype.hasOwnProperty.call(input, "focusEventId");
+  const requestedFocus = changesFocus ? String(input.focusEventId ?? "").trim() : discussion.focusEventId;
+  // Several submitted relationships can share a discussion event. Keep the
+  // exact selection within the fixed phase-two snapshot, including on reassignment.
+  const connectionIndex = !requestedFocus ? undefined
+    : changesFocus ? input.connectionIndex : discussion.connectionIndex;
+  const connections = collaborativeReview(game, score).connections;
+  if (connectionIndex !== undefined && (!Number.isInteger(connectionIndex) ||
+      !connections[connectionIndex]?.focusIds.includes(requestedFocus))) {
+    fail(400, "Unknown discussion item.");
+  }
+  if (requestedFocus && !isTeacher && !connections.some(c => c.focusIds.includes(requestedFocus))) {
+    fail(400, "Unknown discussion item.");
+  }
   if (requestedFocus && !allowedFocusIds.has(requestedFocus)) fail(400, "Unknown discussion item.");
 
   const wantsLeaderChange = Object.prototype.hasOwnProperty.call(input, "leaderUserId");
@@ -1698,12 +1814,12 @@ function updateDiscussionFocus(store, gameId, userId, input = {}) {
   const requestedLeader = String(input.leaderUserId || "").trim();
   if (requestedLeader && !game.players.includes(requestedLeader)) fail(400, "Discussion leader must be a student in this game.");
 
-  const focusEventId = requestedFocus || defaultDiscussionEventId(score);
   game.discussion = {
-    focusEventId,
+    focusEventId: requestedFocus,
+    ...(connectionIndex !== undefined ? {connectionIndex} : {}),
     leaderUserId: wantsLeaderChange
       ? requestedLeader
-      : discussionLeaderForEvent(game, focusEventId, discussion.leaderUserId),
+      : requestedFocus ? discussionLeaderForEvent(game, requestedFocus, discussion.leaderUserId) : discussion.leaderUserId,
     updatedBy: userId,
     updatedAt: nowIso(),
   };

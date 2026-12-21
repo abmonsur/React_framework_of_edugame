@@ -1,3 +1,4 @@
+import { eventSize } from "./eventSize";
 import { useRef } from "react";
 import { useGraphViewport } from "../submissions/useGraphViewport";
 import { GraphViewport, ZoomControls } from "./GraphViewport";
@@ -52,7 +53,7 @@ export function StoryReview({events, identity, title, proposalId, loose = []}: {
               <Node piece={first}/>
               <div className="story-review-connection">
                 <svg width="100%" height="100%" aria-hidden="true"><StoryLine x1="0" x2="100%" y1="50%" y2="50%"/></svg>
-                <div className="story-midpoint"><span className="story-action"><StoryAction scene={event.scene} trigger={event.trigger}/></span></div>
+                <div className="story-midpoint" style={eventSize}><span className="story-action"><StoryAction scene={event.scene} trigger={event.trigger}/></span></div>
               </div>
               <Node piece={second}/>
             </div>)}

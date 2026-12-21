@@ -15,7 +15,7 @@ it("centers the event preview on the same client point used for a holder drop", 
   const viewport = host.querySelector(".puzzle-layout")!;
   const holder = host.querySelector(".story-midpoint")!;
   viewport.getBoundingClientRect = () => new DOMRect(40, 50, 800, 550);
-  holder.getBoundingClientRect = () => new DOMRect(200, 150, 144, 36);
+  holder.getBoundingClientRect = () => new DOMRect(204.5, 100.5, 135, 135);
   const gesture: Gesture = {kind:"event", id:"e", pointerId:1, startX:0, startY:0, x:272, y:168,
     moved:true, over:null, originX:0, originY:0, fromBoard:false, fromSlot:null};
   const root = createRoot(document.createElement("div"));
@@ -28,10 +28,10 @@ it("centers the event preview on the same client point used for a holder drop", 
     expect(parseFloat(chip.style.left)).toBe(gesture.x);
     expect(parseFloat(chip.style.top)).toBe(gesture.y);
     // A directly hit holder must work even before the SVG has a screen matrix.
-    for (const x of [200,272,344]) for (const y of [150,168,186]) {
+    for (const [x,y] of [[204.5,168],[339.5,168],[272,100.5],[272,235.5],[272,168]]) {
       expect(eventTarget(host,x,y)).toBe("pair");
     }
-    expect(eventTarget(host,272,217.5)).toBeNull();
+    expect(eventTarget(host,205,101)).toBeNull();
   } finally {
     root.unmount();
     host.remove();

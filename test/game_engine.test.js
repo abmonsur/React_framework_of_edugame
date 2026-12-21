@@ -317,7 +317,7 @@ test("stage 6 graph scoring: precision, recall, F1, wrong labels, reversed edges
   assert.equal(Number(score.f1.toFixed(3)), 0.5);
 });
 
-test("stage 6 discussion focus: scoring initializes prioritized focus and leader assignment", () => {
+test("stage 6 discussion focus: scoring assigns a leader without starting discussion", () => {
   const store = seededStore();
   const game = sampleGame(store);
   const teacher = userByName(store, "teacher");
@@ -326,7 +326,8 @@ test("stage 6 discussion focus: scoring initializes prioritized focus and leader
   const noah = userByName(store, "noah");
 
   const scoringView = engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.SCORING);
-  assert.equal(scoringView.discussion.focusEventId, "n-river");
+  assert.equal(scoringView.discussion.focusEventId, "");
+  assert.equal(scoringView.discussion.connectionIndex, undefined);
   assert.equal(scoringView.discussion.leaderUserId, maya.id);
 
   const leaderView = engine.updateDiscussionFocus(store, game.id, maya.id, { focusEventId: "n-fish" });
@@ -369,7 +370,15 @@ test("stage 7 corrections and approvals: affected node owners must approve and h
   assert.equal(applied.status, "applied");
   assert.equal(applied.hintPenalty, 3);
   assert.equal(applied.scoreAwarded, 7);
-  assert.equal(view.sharedEdges.find((edge) => edge.id === "e-start-2").label, "pollutes");
+  assert.equal(game.sharedEdges.find((edge) => edge.id === "e-start-2").label, "pollutes");
+  const teacherView = engine.getGameView(store, game.id, teacher.id);
+  assert.equal(teacherView.sharedEdges.find(edge => edge.id === "e-start-2").label,"pollutes");
+  assert.equal(view.scoring.phase2.connections.find(c=>c.eventId==="e-start-2").action,"protects");
+  assert.deepEqual(teacherView.collaborativeReview.connections,view.scoring.phase2.connections);
+  assert.equal(view.currentTurnUserId,liam.id);
+  assert.deepEqual(view.goldEdges,[]);
+  assert.equal(view.corrections[0].correct,undefined);
+  assert.equal(view.correctionChoices[0].options[0].action,undefined);
 });
 
 test("stage 8 final results: final accuracy, hint penalties, team score, and participation are reported", () => {
@@ -1086,4 +1095,122 @@ test("stage 8 badges: construction moves and proposals are scored against the an
   assert.equal(perPlayer.good.profile.areas.building, 1);
   assert.equal(perPlayer.sloppy.profile.areas.building, 0); // the undone correct move does not count
   assert.ok(perPlayer.sloppy.profile.tip);
+});
+
+test("student discussion pairs only scored collaborative endpoints and protects the correction key", () => {
+  const store = seededStore(), game = sampleGame(store);
+  const [student, observer] = game.players;
+  game.puzzleData = { events:[{id:"run",trigger:"runs",scene_index:0,location:"SECRET"},
+    {id:"unsubmitted",trigger:"SECRET"}], scenes:[{order:0,title:"SECRET",image_url:"thumb"}] };
+  game.nodes = ["run:action","x","y","z","hidden"].map(id => ({id,label:id==="hidden"?"SECRET":id,ownerIds:[student]}));
+  game.sharedEdges = ["does","acts on","happens at"].map((label,i)=>({
+    id:"submitted"+i,source:"run:action",target:["x","y","z"][i],label,
+  }));
+  game.goldEdges = [...game.sharedEdges.slice(0,2),{id:"key",source:"run:action",target:"hidden",label:"happens at"},
+    {id:"other",source:"unsubmitted:action",target:"hidden",label:"does"}];
+  game.collaborativePuzzleProgress = {slots:[],placedEvents:[],loosePieces:[{pieceId:"x",left:"32px",top:"90px"}]};
+  const before = structuredClone(game.sharedEdges);
+  const teacher = engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.SCORING);
+  const view = engine.getGameView(store,game.id,student);
+  const score = view.scoring.phase2;
+  assert.deepEqual(score.connections.map(c => c.correct),[true,false]);
+  assert.equal(score.connections[0].a,score.connections[1].a);
+  assert.equal(view.nodes.length,3);
+  assert.equal(view.nodes[0].left,"32px");
+  assert.equal(view.puzzleData.scenes[0].image_url,"thumb");
+  for (const field of ["precision","recall","f1","correctEdgeCount"]) assert.equal(score[field],teacher.scoring.phase2[field]);
+  assert.equal(score.recall,0.5);
+  assert.equal(score.precision,2/3);
+  assert.doesNotMatch(JSON.stringify(view),/SECRET|unsubmitted|missingEdge|goldEdgeId|expected|edgeAnalyses/);
+  assert.deepEqual(view.goldEdges,[]);
+  assert.deepEqual(view.correctionChoices,[]);
+  assert.deepEqual(game.sharedEdges,before);
+  assert.equal(teacher.scoring.phase2.missingEdges.length,2);
+  engine.updateDiscussionFocus(store,game.id,game.teacherId,{focusEventId:"unsubmitted",leaderUserId:observer});
+  assert.equal(engine.getGameView(store,game.id,student).discussion.focusEventId,"");
+  assert.throws(()=>engine.updateDiscussionFocus(store,game.id,observer,{focusEventId:"unsubmitted"}),/Unknown/);
+  engine.updateDiscussionFocus(store,game.id,observer,{focusEventId:"run"});
+  assert.equal(engine.getGameView(store,game.id,student).discussion.focusEventId,"run");
+  engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.CORRECTIONS);
+  const correctionView = engine.getGameView(store,game.id,student);
+  assert.deepEqual(correctionView.scoring.phase2,score);
+  assert.doesNotMatch(JSON.stringify(correctionView),/SECRET|unsubmitted|missingEdge|goldEdgeId|expected|edgeAnalyses|analysisIndexes/);
+  const teacherReview = engine.getGameView(store,game.id,game.teacherId);
+  assert.deepEqual(teacherReview.scoring.phase2,teacher.scoring.phase2);
+  assert.deepEqual(teacherReview.collaborativeReview,teacher.collaborativeReview);
+});
+
+test("empty collaborative discussion reveals no solution nodes or default missing focus", () => {
+  const store = seededStore(), game = sampleGame(store);
+  game.sharedEdges = [];
+  engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.SCORING);
+  const view = engine.getGameView(store,game.id,game.players[0]);
+  assert.deepEqual(view.nodes,[]);
+  assert.deepEqual(view.scoring.phase2.connections,[]);
+  assert.equal(view.discussion.focusEventId,"");
+  assert.equal(view.scoring.phase2.f1,0);
+});
+
+test("teacher and students review the same pairs and retain exact focus through leader changes", () => {
+  const store = seededStore(), game = sampleGame(store);
+  const [leader, observer] = game.players;
+  game.puzzleData = {events:[{id:"e",trigger:"sees"}],scenes:[]};
+  game.nodes = ["e:action","x","y","z","answer"].map(id=>({id,label:id,ownerIds:[leader,observer]}));
+  game.sharedEdges = ["does","acts on","happens at"].map((label,i)=>({
+    id:"s"+i,source:"e:action",target:["x","y","z"][i],label
+  }));
+  game.goldEdges = [{id:"key",source:"e:action",target:"answer",label:"does"}];
+  const teacher = engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.SCORING);
+  const original = structuredClone(game.scoring);
+  const studentView = () => engine.getGameView(store,game.id,observer);
+  assert.deepEqual(teacher.collaborativeReview.connections,studentView().scoring.phase2.connections);
+  assert.equal(teacher.collaborativeReview.connections.length,2);
+  assert.equal(teacher.scoring.phase2.missingEdges.length,1);
+  assert.equal(studentView().collaborativeReview,undefined);
+  assert.doesNotMatch(JSON.stringify(studentView()),/answer|missingEdges|expected|edgeAnalyses/);
+  engine.updateDiscussionFocus(store,game.id,game.teacherId,{focusEventId:"e",connectionIndex:1,leaderUserId:leader});
+  assert.equal(studentView().discussion.connectionIndex,1);
+  assert.throws(()=>engine.updateDiscussionFocus(store,game.id,observer,{focusEventId:"e",connectionIndex:0}),/Only the teacher/);
+  assert.throws(()=>engine.updateDiscussionFocus(store,game.id,leader,{focusEventId:"e",connectionIndex:3}),/Unknown/);
+  engine.updateDiscussionFocus(store,game.id,game.teacherId,{leaderUserId:observer});
+  assert.equal(studentView().discussion.connectionIndex,1);
+  assert.equal(studentView().discussion.leaderUserId,observer);
+  engine.updateDiscussionFocus(store,game.id,observer,{focusEventId:"e",connectionIndex:0});
+  assert.equal(engine.getGameView(store,game.id,game.teacherId).discussion.connectionIndex,0);
+  const active = engine.getGameView(structuredClone(store),game.id,leader).discussion;
+  assert.equal(active.connectionIndex,0);
+  assert.throws(()=>engine.updateDiscussionFocus(store,game.id,leader,{focusEventId:""}),/Only the teacher/);
+  engine.updateDiscussionFocus(store,game.id,observer,{focusEventId:""});
+  assert.equal(studentView().discussion.focusEventId,"");
+  assert.equal(studentView().discussion.connectionIndex,undefined);
+  assert.equal(studentView().discussion.leaderUserId,observer);
+  engine.updateDiscussionFocus(store,game.id,game.teacherId,{leaderUserId:leader});
+  assert.equal(studentView().discussion.focusEventId,"");
+  engine.updateDiscussionFocus(store,game.id,leader,{focusEventId:"e",connectionIndex:1});
+  engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.SCORING);
+  assert.equal(studentView().discussion.focusEventId,"");
+  assert.equal(studentView().discussion.connectionIndex,undefined);
+  assert.deepEqual(game.scoring,original);
+});
+
+test("results retain both assignment grades in endpoint order without sharing the key", () => {
+  const store = seededStore(), game = sampleGame(store);
+  const grades = [[true,true],[true,false],[false,true],[false,false]];
+  game.puzzleData = {events:grades.map((_,i)=>({id:"event"+i,trigger:"uses"})),scenes:[]};
+  game.nodes = ["a","b","SECRET"].map(id=>({id,label:id,ownerIds:[]}));
+  game.sharedEdges = grades.flatMap((_,i)=>["does","acts on"].map((label,j)=>({
+    id:i+"-"+j, source:"event"+i+":action", label, target:j?"b":"a"
+  })));
+  game.goldEdges = game.sharedEdges.map((e,i)=>({...e,id:"key"+i,target:grades[Math.floor(i/2)][i%2]?e.target:"SECRET"}));
+  game.sharedEdges.reverse();
+  const teacher = engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.SCORING);
+  const student = engine.getGameView(store,game.id,game.players[0]);
+  for (const view of [teacher.collaborativeReview,student.scoring.phase2]) {
+    assert.deepEqual(view.connections.map(c=>c.endpoints),grades.slice().reverse());
+    assert.deepEqual(view.connections.map(c=>c.correct),[false,false,false,true]);
+  }
+  assert.deepEqual(teacher.collaborativeReview.analysisIndexes[0],[1,0]);
+  assert.doesNotMatch(JSON.stringify(student),/SECRET|analysisIndexes|edgeAnalyses|missingEdges|expected|goldEdgeId/);
+  assert.equal(student.scoring.phase2.correctEdgeCount,4);
+  assert.equal(student.scoring.phase2.f1,.5);
 });

@@ -21,9 +21,13 @@ export interface FinalResults {
 }
 export interface ResultsGame extends GameView {
   nodes: (GameView["nodes"][number] & { ownerNames?: string[] })[];
+  collaborativeReview?: import("./reviewLayout").ReviewScore & {
+    analysisIndexes: number[][];
+    nodes: ResultsGame["nodes"];
+    scenes: import("../puzzle/types").Scene[];
+  };
   scoring?: { phase2?: GraphScore | null; final?: GraphScore | null };
   finalResults?: FinalResults | null;
-  discussion?: { focusEventId?: string; leaderUserId?: string };
 }
 export type ResultEdge = Edge & { id: string; discussionMissing?: boolean };
 export const laterPhase = (phase: string) => ["scoring_discussion","corrections","final_results"].includes(phase);
