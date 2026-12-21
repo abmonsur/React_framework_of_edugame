@@ -5,7 +5,7 @@ import { ConnectionStroke } from "./AllSubmissionsView";
 
 function stroke(colors:string[], x2=302, y2=0) {
   const students = colors.map((color,i)=>({id:String(i), name:String(i), color}));
-  const route = {line:{x1:0,y1:0,x2,y2},label:{width:216,height:98}};
+  const route = {line:{x1:0,y1:0,x2,y2},label:{width:180,height:180}};
   const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.innerHTML = renderToStaticMarkup(<ConnectionStroke route={route} students={students} selected={false}/>);
   return svg;
@@ -17,7 +17,7 @@ it("keeps a single contributor's original solid stroke",()=>{
   expect(svg.querySelector("circle")).toBeNull();
 });
 
-it.each([[302,0],[0,212],[350,270],[-350,270]])("cycles the selected colors on both sides of a %i by %i line",(x,y)=>{
+it.each([[302,0],[0,272],[350,270],[-350,270]])("cycles the selected colors on both sides of a %i by %i line",(x,y)=>{
   for (const colors of [["red","blue"],["red","blue","green"],["green","red"]]) {
     const dots=[...stroke(colors,x,y).querySelectorAll("circle")];
     expect(dots.length).toBeGreaterThanOrEqual(6);
@@ -26,7 +26,7 @@ it.each([[302,0],[0,212],[350,270],[-350,270]])("cycles the selected colors on b
       expect(dot.getAttribute("fill")).toBe(colors[i%colors.length]);
       expect(dot.getAttribute("r")).toBe("3");
       expect(cx*y-cy*x).toBeCloseTo(0);
-      expect(Math.abs(cx-x/2)>108 || Math.abs(cy-y/2)>49).toBe(true);
+      expect(Math.hypot(cx-x/2,cy-y/2)>90).toBe(true);
       return Math.hypot(cx,cy);
     });
     const half=dots.length/2;
@@ -41,7 +41,7 @@ it.each([1,2,3,5,10])("centers %i solid contributor lines on each route", count 
   for (const [dx,dy] of [[512,0],[0,300],[512,276],[-512,276],[512,-276]]) {
     const node = (x:number,y:number) => ({left:x-105,top:y-48,width:210,height:96});
     const a=node(0,0), b=node(dx,dy);
-    const route={line:segment(a,b)!.line,label:{width:216,height:98}};
+    const route={line:segment(a,b)!.line,label:{width:180,height:180}};
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
     svg.innerHTML=renderToStaticMarkup(<ConnectionStroke route={route} students={students}
       parallelNodes={[b,a]} selected={false}/>);

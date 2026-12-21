@@ -26,17 +26,18 @@
 .all-canvas .argument-piece strong { font-size: 18px; }
 .all-canvas button.all-event {
   transform: none; position: absolute; flex-direction: column; justify-content: center;
-  background: white; color: #173b49; border: 1px solid #94a3b8; border-radius: 12px;
+  background: white; color: #173b49; border: 1px solid #94a3b8; border-radius: 50%;
   padding: 4px 8px; gap: 3px; font-size: 14px; box-sizing: border-box;
 }
 .all-canvas button.all-event:hover, .all-canvas button.all-event[aria-pressed="true"] { outline: 3px solid #22816d; }
 .all-event .story-action { padding: 0; }
 .all-event .story-action strong {
-  max-width: 146px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  max-width: 142px; max-height: 54px; overflow: auto;
 }
-.all-credit { flex-wrap: nowrap; font-size: 12px; width: 100%; justify-content: center; white-space: nowrap; }
+.all-credit { flex-wrap: nowrap; gap: 4px; font-size: 12px; width: 140px; justify-content: center; white-space: nowrap; }
 .all-credit .all-name { display: block; overflow: hidden; text-overflow: ellipsis; }
 .all-credit i { display: inline-block; margin-right: 4px; }
+.all-event b { font-size: 12px; max-width: 128px; white-space: normal; }
 .all-event small { font-size: 11px; color: #526476; }
 #root #mpLensesPanel .all-toolbar .mp-graph-zoom-toolbar { width: auto; padding: 0; }
 .all-board .all-surface .mp-graph-zoom-viewport { touch-action: none; cursor: grab; }

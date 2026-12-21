@@ -1,3 +1,4 @@
+import { eventDiameter, eventSize } from "../puzzle/eventSize";
 import type { Rect } from "../puzzle/geometry";
 import { segment } from "../puzzle/links";
 import { layoutConnections } from "../submissions/allLayout";
@@ -6,30 +7,24 @@ import type { ResultsGame, GraphScore } from "./types";
 
 export type ReviewScore = GraphScore & {
   assignments: boolean;
-  connections: {a:string; b:string; action:string; eventId:string; correct:boolean; endpoints?:[boolean,boolean]; scene?:number; focusIds:string[]}[];
+  connections: {a:string; b:string; action:string; eventId:string; correct:boolean; endpoints?:[boolean,boolean]; scene?:number}[];
 };
 
-export const statusLabels = {Correct:"✓ Correct", Partial:"◐ Partially correct", Incorrect:"✕ Incorrect"};
+export const statusLabels = {Correct:"✓ Correct", Incorrect:"✕ Incorrect"};
 export type ReviewStatus = keyof typeof statusLabels;
 
 export function relationshipStatus(c: ReviewScore["connections"][number]): ReviewStatus {
-  if (!c.endpoints) return c.correct ? "Correct" : "Incorrect";
-  const [a,b] = c.endpoints;
-  return a && b ? "Correct" : a || b ? "Partial" : "Incorrect";
+  const correct = c.endpoints ? c.endpoints[0] && c.endpoints[1] : c.correct;
+  return correct ? "Correct" : "Incorrect";
 }
 
-// Automatic layout starts at the newly placed node, which may be either end.
-// Identify the port on A's rectangle before coloring either half.
-export function scoredSegments(line: {x1:number; y1:number; x2:number; y2:number}, a: Rect,
-  edge: ReviewScore["connections"][number]) {
-  const {x1,y1,x2,y2} = line;
-  const startAtA = x1 >= a.left-.01 && x1 <= a.left+a.width+.01 &&
-    y1 >= a.top-.01 && y1 <= a.top+a.height+.01;
-  const [first,second] = edge.endpoints ?? [edge.correct,edge.correct];
-  const mid = {x2:(x1+x2)/2, y2:(y1+y2)/2};
+export function relationshipSegments({x1,y1,x2,y2}: {x1:number; y1:number; x2:number; y2:number}) {
+  // Stop at the rim so dimmed circles never show a stroke through their text.
+  const fraction = Math.max(0, 1-eventDiameter/Math.hypot(x2-x1,y2-y1))/2;
+  const dx = (x2-x1)*fraction, dy = (y2-y1)*fraction;
   return [
-    {x1,y1,...mid,correct:startAtA ? first : second},
-    {x1:x2,y1:y2,...mid,correct:startAtA ? second : first},
+    {x1,y1,x2:x1+dx,y2:y1+dy},
+    {x1:x2,y1:y2,x2:x2-dx,y2:y2-dy},
   ];
 }
 
@@ -64,7 +59,7 @@ export function reviewLayout(pieces: {id:string; left?:string; top?:string}[], e
   for (const edge of edges) {
     const route = segment(nodes.get(edge.a)!,nodes.get(edge.b)!);
     if (!route) return layoutConnections(edges);
-    const label = {left:route.mid.left-108, top:route.mid.top-49, width:216, height:98};
+    const label = {left:route.mid.left-eventSize.width/2, top:route.mid.top-eventSize.height/2, ...eventSize};
     if (!reserve(label)) return layoutConnections(edges);
     paths.set(edge.id,{line:route.line,label});
   }

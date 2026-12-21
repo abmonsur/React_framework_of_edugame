@@ -28,7 +28,6 @@ export interface ResultsGame extends GameView {
   };
   scoring?: { phase2?: GraphScore | null; final?: GraphScore | null };
   finalResults?: FinalResults | null;
-  discussion?: { connectionIndex?: number; focusEventId?: string; leaderUserId?: string };
 }
 export type ResultEdge = Edge & { id: string; discussionMissing?: boolean };
 export const laterPhase = (phase: string) => ["scoring_discussion","corrections","final_results"].includes(phase);

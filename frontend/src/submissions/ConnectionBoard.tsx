@@ -47,7 +47,7 @@ export function ConnectionStroke({route, students, selected, parallelNodes}: {
   }
 
   // Event and Source lenses retain the color cycle across both exposed segments.
-  const covered = Math.min(label.width/Math.abs(ux), label.height/Math.abs(uy));
+  const covered = label.width;
   const exposed = (length-covered)/2;
   const spacing = 11;
   const perSide = Math.max(1, Math.floor(exposed/spacing));

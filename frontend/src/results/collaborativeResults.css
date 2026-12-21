@@ -15,25 +15,13 @@
   gap: 16px;
   margin-top: 14px;
 }
-.review-summary { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; }
 .review-summary h3, .review-summary p { margin: 0; }
 .review-summary p, .review-inspection span { line-height: 1.45; overflow-wrap: anywhere; }
 .review-summary p { font-size: 14px; }
-.review-counts, .review-leader { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.review-counts { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .review-counts { margin: 8px 0; }
-.review-discussion { border-left: 1px solid var(--review-border); padding-left: 18px; display: grid; gap: 10px; }
-.review-current {
-  padding: 10px 12px;
-  border: 1px solid var(--role-accent);
-  border-radius: 10px;
-  background: var(--role-soft);
-  color: var(--role-accent-dark);
-}
-.review-current p { margin-top: 4px; color: inherit; }
-.review-leader select { width: auto; max-width: 100%; border-color: var(--role-accent); padding: 6px 10px; }
 .review-key { margin-top: 16px; }
 .review-key summary { cursor: pointer; font-weight: 700; color: var(--role-accent-dark); }
-.review-current .secondary { margin-top: 8px; font-size: 13px; padding: 5px 10px; }
 .review-key summary span { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 12px; background: var(--role-soft); font-size: 12px; }
 .answer-comparisons { margin-top: 12px; font-size: 14px; }
 .answer-scroll { overflow: auto; max-height: 50vh; border: 1px solid var(--role-soft-strong); border-radius: 10px; }
@@ -68,17 +56,16 @@
   border-radius: 10px; white-space: normal; overflow-wrap: anywhere; }
 #reactScoringPanel :is([data-status="Correct"] b,strong[data-status="Correct"]) { color: #147342; }
 #reactScoringPanel :is([data-status="Incorrect"] b,strong[data-status="Incorrect"]) { color: #b42318; }
-#reactScoringPanel :is([data-status="Partial"] b,strong[data-status="Partial"]) { color: #995700; }
 #reactScoringPanel .review-filters { gap: 4px; }
 #reactScoringPanel .review-filters button.secondary { flex: 1; padding: 7px 4px; }
 .review-grid [data-dim="true"] { opacity: .32; }
 .collaborative-results .review-grid .all-canvas .argument-piece.board-piece {
   z-index: 2; background: white; border: 1px solid #94a3b8; border-radius: 12px;
 }
-#reactScoringPanel .review-grid :is(.mp-graph-zoom-button,.review-inspection button) {
+#reactScoringPanel .review-grid .mp-graph-zoom-button {
   color: white; background: var(--role-accent); border-color: var(--role-accent);
 }
-#reactScoringPanel .review-grid :is(.mp-graph-zoom-button,.review-inspection button):enabled:hover {
+#reactScoringPanel .review-grid .mp-graph-zoom-button:enabled:hover {
   background: var(--role-accent-dark); border-color: var(--role-accent-dark);
 }
 #reactScoringPanel .review-grid input[type="range"] { accent-color: var(--role-accent); }
@@ -98,12 +85,11 @@
 #reactScoringPanel .review-grid :is(.argument-piece[data-focused="true"],.all-event[aria-pressed="true"],.all-event:hover) {
   outline: 3px solid var(--role-accent); outline-offset: -1px;
 }
-#reactScoringPanel .collaborative-results :is(button,select,input):focus-visible, .review-key summary:focus-visible {
+#reactScoringPanel .collaborative-results :is(button,input):focus-visible, .review-key summary:focus-visible {
   outline: 3px solid var(--role-accent-dark); outline-offset: 1px;
 }
 @media (max-width: 900px) {
   .review-grid, .review-summary { grid-template-columns: minmax(0,1fr); }
-  .review-discussion { border-left: 0; border-top: 1px solid var(--review-border); padding: 12px 0 0; }
   .review-grid .review-list { max-height: 320px; }
   .review-grid .mp-graph-zoom-toolbar { margin: auto; max-width: 100%; }
 }

@@ -1,3 +1,4 @@
+import { eventSize } from "./eventSize";
 import { lineRadius } from "./eventTarget";
 import { SceneImage } from "./StoryPanel";
 import { disconnect, links, release, segment, eventOf } from "./links";
@@ -7,7 +8,7 @@ import type { Gesture } from "./usePuzzlePointer";
 import "./storyLinks.css";
 
 export function StoryAction({scene, trigger}: {scene?: Scene; trigger: string}) {
-  return <>{scene?.image_url && <SceneImage scene={scene}/>}<strong>{trigger}</strong></>;
+  return <>{scene?.image_url && <SceneImage scene={scene}/>}<strong title={trigger} className={trigger.length > 36 ? "long-action" : undefined}>{trigger}</strong></>;
 }
 
 export function StoryLine({active, ...line}: {
@@ -44,7 +45,7 @@ export function StoryLinks({model,snapshot,gesture,zoom,sceneFor,change,editable
     const event = model.data.events.find(e => e.id === link.eventId);
     const scene = event && sceneFor(event);
     const name = [link.a,link.b].map(id => model.pieces.find(p => p.id === id)?.value).join(" and ");
-    return <div key={key} className={`story-midpoint ${active ? "over" : ""} ${event && highlighted?.has(event.id) ? "mp-move-latest" : ""}`} style={path.mid} data-story-link={key} data-event-id={event?.id}>
+    return <div key={key} className={`story-midpoint ${active ? "over" : ""} ${event && highlighted?.has(event.id) ? "mp-move-latest" : ""}`} style={{...path.mid,...eventSize}} data-story-link={key} data-event-id={event?.id}>
         <button type="button" title={event?.trigger || "Drop an event here"} aria-label={`${event?.trigger || "Add event"} between ${name}`}
           onClick={() => selectedEvent ? assign(key) : event && inspect?.(event.id)}>
           <StoryAction scene={scene} trigger={event?.trigger || "Drop event here"}/>

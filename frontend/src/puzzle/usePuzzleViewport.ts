@@ -172,7 +172,7 @@ export function usePuzzleViewport(root: RefObject<HTMLElement | null>, identity:
         }
         else {
             const boardBounds = board.getBoundingClientRect();
-            const rects = [...board.querySelectorAll(".argument-piece.board-piece, .event-action-node, .argument-branch > .argument-node, .argument-edge-label")].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+            const rects = [...board.querySelectorAll(".argument-piece.board-piece, .story-midpoint, .event-action-node, .argument-branch > .argument-node, .argument-edge-label")].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
             if (rects.length) {
                 // Include each positioned element's offset from the actual board
                 // origin. Measuring only the span can make a board look wide but

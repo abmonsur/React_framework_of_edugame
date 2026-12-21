@@ -18,7 +18,8 @@ it("compares each submitted pair and retains unsubmitted context without pairing
   } as unknown as ResultsGame;
   const {comparisons,absent}=answerKey(game);
   expect(comparisons.map(c=>c.expected)).toEqual([["A — reads — B"],["A — reads — C"]]);
-  expect(comparisons.map(c=>c.edge.status)).toEqual(["Partial","Correct"]);
+  expect(comparisons.map(c=>c.edge.status)).toEqual(["Incorrect","Correct"]);
+  expect(comparisons[0].edge.endpoints).toEqual([true,false]);
   expect(absent).toEqual(["A — reads — D","E — runs — F"]);
 });
 
