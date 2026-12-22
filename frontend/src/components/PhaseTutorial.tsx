@@ -52,8 +52,8 @@ export const PHASE_GUIDES: Record<GamePhase, Record<GuideRole, GuideStep[]>> = {
     ],
     student: [
       { title: "Compare first", body: "Review Lenses, then discuss which connections have the strongest evidence.", target: "Lenses", motion: "tap", selectors: ["[data-workspace-tab=\"lenses\"]"] },
-      { title: "Make one move", body: "When it is your turn, add or change one connection on the shared board.", target: "Argument → Connection", motion: "drag", selectors: ["#reactSharedArgumentColumn .argument-piece", "#reactSharedArgumentColumn", "[data-workspace-tab=\"shared\"]"], dragTo: ["#reactSharedPuzzleBoard .story-midpoint", "#reactSharedPuzzleBoard"] },
-      { title: "Pass the turn", body: "Select Submit move. Your accepted connection is shared and the next student's turn begins.", target: "Submit move", motion: "tap", selectors: ["#reactSubmitCollaborativeMoveButton", "#reactTurnSummary", "[data-workspace-tab=\"shared\"]"] },
+      { title: "Make one move", body: "When it is your turn, add one connection on the shared board.", target: "Argument → Connection", motion: "drag", selectors: ["#reactSharedArgumentColumn .argument-piece", "#reactSharedArgumentColumn", "[data-workspace-tab=\"shared\"]"], dragTo: ["#reactSharedPuzzleBoard .story-midpoint", "#reactSharedPuzzleBoard"] },
+      { title: "Pass the turn", body: "Assign an event or select an existing event and click × to remove its connection. Either action passes the turn.", target: "Turn indicator", motion: "tap", selectors: ["#reactTurnSummary", "[data-workspace-tab=\"shared\"]"] },
     ],
   },
   scoring_discussion: {
@@ -70,14 +70,14 @@ export const PHASE_GUIDES: Record<GamePhase, Record<GuideRole, GuideStep[]>> = {
   },
   corrections: {
     teacher: [
-      { title: "Monitor correction turns", body: "Students choose correction options in round-robin order.", target: "Corrections", motion: "tap", selectors: ["[data-workspace-tab=\"corrections\"]"] },
-      { title: "Watch approvals", body: "A correction waits until every student who owns an affected node approves it.", target: "Approvals", motion: "point", selectors: ["#mpCorrectionList [data-correction-id]", "#mpCorrectionList", "[data-workspace-tab=\"corrections\"]"] },
-      { title: "Finish the review", body: "Move to Final Results after the class resolves the corrections it wants to make.", target: "Next Phase", motion: "tap", selectors: ["#mpNextPhaseButton"] },
+      { title: "Monitor correction turns", body: "Watch the shared board update after each submitted turn.", target: "Corrections", motion: "tap", selectors: ["#reactCorrectionsPanel"] },
+      { title: "Compare the original", body: "Results keeps the original score and your Answer Key.", target: "Results", motion: "tap", selectors: ["[data-workspace-tab=results]"] },
+      { title: "Score the corrected board", body: "Wait for the last move to be submitted before opening Final Results.", target: "Next Phase", motion: "tap", selectors: ["#mpNextPhaseButton"] },
     ],
     student: [
-      { title: "Choose on your turn", body: "Open Corrections, read an open issue, and compare its three options with the story.", target: "Correction options", motion: "point", selectors: ["#mpCorrectionList .mp-correction-card", "[data-workspace-tab=\"corrections\"]"] },
-      { title: "Use hints carefully", body: "A recorded hint helps, but normally subtracts 3 points from a correct correction.", target: "Use hint", motion: "tap", selectors: ["#reactCorrectionsPanel .mp-check", "[data-workspace-tab=\"corrections\"]"] },
-      { title: "Approve owned nodes", body: "If a pending correction affects a node you own, select Approve—even when it is not your turn.", target: "Approve", motion: "tap", selectors: ["[data-approve-id]", "#mpCorrectionList", "[data-workspace-tab=\"corrections\"]"] },
+      { title: "Check the story", body: "Use Reading and Results to decide what to change.", target: "Reading", motion: "tap", selectors: ["[data-workspace-tab=source]"] },
+      { title: "Edit the shared board", body: "On your turn, move nodes, select two nodes to connect them, or drag an event onto a line.", target: "Corrections", motion: "tap", selectors: ["#reactSharedPuzzleBoard"] },
+      { title: "Finish your turn", body: "Completing a connection passes your turn. Select an event and click × to remove its connection and pass the turn.", target: "Turn indicator", motion: "tap", selectors: ["#reactTurnSummary"] },
     ],
   },
   final_results: {

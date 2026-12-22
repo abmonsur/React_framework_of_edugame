@@ -26,6 +26,11 @@ export interface ResultsGame extends GameView {
     nodes: ResultsGame["nodes"];
     scenes: import("../puzzle/types").Scene[];
   };
+  finalReview?: import("./reviewLayout").ReviewScore & {
+    ambiguous: number;
+    nodes: ResultsGame["nodes"];
+    scenes: import("../puzzle/types").Scene[];
+  };
   scoring?: { phase2?: GraphScore | null; final?: GraphScore | null };
   finalResults?: FinalResults | null;
 }

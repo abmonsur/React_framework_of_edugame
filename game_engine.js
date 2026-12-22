@@ -3,6 +3,9 @@
 const crypto = require("node:crypto");
 const semanticArguments = require("./backend/domain/semantic-arguments");
 const connectionEvidence = require("./backend/domain/connection-evidence");
+const { validateTurn, eventOf } = require("./backend/domain/relationship-turn");
+const { finalReview } = require("./backend/domain/final-review");
+const correctionBoard = require("./backend/domain/correction-board");
 const constructionHistory = require("./backend/domain/construction-history");
 const { createGraphScoring } = require("./backend/domain/scoring");
 const { scoreGraph } = createGraphScoring({ deepClone });
@@ -644,6 +647,7 @@ function importGameData(store, gameId, teacherId, input = {}) {
 
   game.title = title;
   game.phase = PHASES.SETUP;
+  delete game.correctionBoard;
   game.sourceTexts = [];
   game.nodes = [];
   game.startingEdges = [];
@@ -819,14 +823,17 @@ function visibleEdgesForNodes(edges, visibleNodeIds) {
 // Review the scored snapshot in both phases. Corrections can replace a live
 // edge while keeping its ID, so never resolve a scored edge via sharedEdges.
 // The grader scores role assignments. A displayed pair passes only if both did.
-function collaborativeReview(game, score) {
+function collaborativeReview(game, score, final = false) {
   const groups = new Map(), connections = [], nodes = new Map(), scenes = [];
   const analysisIndexes = []; // Teacher-only links to the original scoring records.
-  const positions = new Map((game.collaborativePuzzleProgress?.loosePieces || []).map(p => [p.pieceId, p]));
+  const board = final && game.correctionBoard;
+  const originals = new Map((board?.pieces || []).map(p=>[p.id,p.original]));
+  const pieces = (board?.progress || game.collaborativePuzzleProgress)?.loosePieces || [];
+  const positions = new Map(pieces.map(p => [originals.get(p.pieceId) || p.pieceId, p]));
   if (game.puzzleData?.argumentModelVersion === 2) {
     // Historical boards may store positions under a pre-canonical piece ID.
-    for (const p of game.collaborativePuzzleProgress?.loosePieces || []) {
-      const id = semanticArguments.semanticTarget(game,p.pieceId);
+    for (const p of pieces) {
+      const id = semanticArguments.semanticTarget(game,originals.get(p.pieceId) || p.pieceId);
       if (!positions.has(id)) positions.set(id,p);
     }
   }
@@ -854,6 +861,12 @@ function collaborativeReview(game, score) {
     }
     return sceneIndexes.get(index);
   }
+  const roles = ["agent","patient","location","time"];
+  if (final) {
+    const review = finalReview(score,{events,node,sceneFor,eventIdFor:puzzleEventIdForActionNode,
+      roleFor:importedRoleForRelationLabel,label:id=>nodeLabel(game,id)});
+    return {...review,nodes:[...nodes.values()],scenes};
+  }
   for (const [index, {edge:original, status}] of (score?.edgeAnalyses || []).entries()) {
     const eventId = puzzleEventIdForActionNode(original.source);
     const correct = status === "correct";
@@ -867,7 +880,6 @@ function collaborativeReview(game, score) {
     group.push({index, piece:original.target, role:importedRoleForRelationLabel(original.label), correct});
     groups.set(eventId,group);
   }
-  const roles = ["agent","patient","location","time"];
   for (const [eventId, group] of groups) {
     // Historical multi-argument submissions use the same first endpoint as StoryReview.
     const [first,...rest] = group.sort((a,b) => roles.indexOf(a.role)-roles.indexOf(b.role));
@@ -900,13 +912,11 @@ function studentScoringView(store, game) {
     nodes:review.nodes, sharedEdges:[], startingEdges:[], goldEdges:[], proposals:[],
     collaborativeRecentMoves:[], collaborativeLastUndo:null, collaborativeConstructionUndoAvailable:false,
     collaborativePuzzleProgress:null, puzzleProgress:null, finalResults:null,
-    // The Corrections tab needs the public choices and approval state only.
-    // Option actions, grading flags and affected solution IDs stay server-side.
-    correctionChoices:correcting ? game.correctionChoices.map(({id,prompt,status,options}) => ({
-      id,prompt,status,options:options.map(({id,label,hint}) => ({id,label,hint})),
-    })) : [],
-    corrections:correcting ? game.corrections.map(({id,choiceId,requestedBy,status,requiredApprovals,approvals,hintPenalty,scoreAwarded}) =>
-      ({id,choiceId,requestedBy,status,requiredApprovals,approvals,hintPenalty,scoreAwarded})) : [],
+    ...(correcting && game.correctionBoard ? {correctionBoard:correctionBoard.view(game)} : {}),
+    correctionChoices:[],
+    corrections:correcting && !game.correctionBoard
+      ? game.corrections.map(({id,choiceId,requestedBy,status,requiredApprovals,approvals,hintPenalty,scoreAwarded}) =>
+        ({id,choiceId,requestedBy,status,requiredApprovals,approvals,hintPenalty,scoreAwarded})) : [],
     puzzleData:game.puzzleData ? {events:[], scenes:review.scenes} : null,
     discussion:correcting ? emptyDiscussion() : {...game.discussion, focusEventId:visibleFocus ? focus : ""},
     scoring:{phase2:score && {precision:score.precision, recall:score.recall, f1:score.f1,
@@ -924,7 +934,7 @@ function getGameView(store, gameId, userId) {
 
   let sourceTexts = game.sourceTexts;
   let nodes = game.nodes;
-  let sharedEdges = game.sharedEdges;
+  let sharedEdges = game.phase===PHASES.FINAL && game.correctionBoard ? game.correctionBoard.sharedEdges : game.sharedEdges;
   let startingEdges = game.startingEdges;
 
   if (privateStudentView) {
@@ -969,18 +979,21 @@ function getGameView(store, gameId, userId) {
     goldEdges: revealGold ? game.goldEdges : [],
     proposals: proposals.map((proposal) => proposalForView(proposal, revealGold)),
     chat: game.phase === PHASES.INITIAL ? [] : game.chat,
-    correctionChoices: game.correctionChoices,
-    corrections: game.corrections,
+    ...(game.phase===PHASES.CORRECTIONS && game.correctionBoard ? {correctionBoard:correctionBoard.view(game)} : {}),
+    correctionChoices: !revealGold || game.correctionBoard ? [] : game.correctionChoices,
+    corrections: revealGold ? game.corrections : [],
     ...(isTeacher && reviewing
       ? {collaborativeReview: collaborativeReview(game, game.scoring.phase2)} : {}),
-    scoring: game.scoring,
+    ...(game.phase === PHASES.FINAL && game.scoring.final
+      ? {finalReview: collaborativeReview(game, game.scoring.final, true)} : {}),
+    scoring: revealGold ? game.scoring : {phase2:null,final:null},
     discussion: game.discussion,
-    finalResults: game.finalResults,
+    finalResults: game.phase === PHASES.FINAL ? game.finalResults : null,
     puzzleData: game.puzzleData?.argumentModelVersion === 2
       ? { ...game.puzzleData, evidenceSource: connectionEvidence.storySource(game) } : game.puzzleData,
       puzzleProgress: game.puzzleProgress?.[user.id] || null,
       collaborativePuzzleProgress: game.collaborativePuzzleProgress
-        ? normalizePuzzleProgress(game.collaborativePuzzleProgress)
+        ? {...normalizePuzzleProgress(game.collaborativePuzzleProgress),savedAt:game.collaborativePuzzleProgress.savedAt}
         : collaborativePuzzleProgressFromSharedEdges(game, null),
       collaborativeConstructionUndoAvailable: game.phase === PHASES.COLLABORATIVE
         && game.collaborativeConstructionHistory.length > 0,
@@ -1225,7 +1238,12 @@ function saveCollaborativePuzzleProgress(store, gameId, userId, input = {}) {
   if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
   if (!game.puzzleData?.events?.length) fail(409, "This game does not have an imported puzzle.");
 
-  game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, input);
+  // Layout saves cannot replace accepted slots, even with a partial or stale payload.
+  const layout = normalizePuzzleProgress(input);
+  const positions = new Map(layout.loosePieces.map(piece=>[piece.pieceId,piece]));
+  const current = game.collaborativePuzzleProgress || collaborativePuzzleProgressFromSharedEdges(game);
+  current.loosePieces = current.loosePieces.map(piece=>positions.get(piece.pieceId) || piece);
+  game.collaborativePuzzleProgress = current;
   bumpConstructionRevision(game);
   return deepClone(game.collaborativePuzzleProgress);
 }
@@ -1469,14 +1487,24 @@ function executeProposal(store, gameId, userId, proposalId) {
   if (proposal.playerId !== userId) fail(403, "You may only execute your own Phase 1 proposals.");
   if (proposal.status !== "submitted") fail(409, "That proposal has already been executed or closed.");
 
+  const changes = proposal.change.action==="batch" ? proposal.change.changes : [proposal.change];
+  const puzzle = game.puzzleData?.events?.length;
+  if (changes.length!==(puzzle ? 2 : 1) || changes.some(c=>c.action!=="add" ||
+      c.edge.source===c.edge.target || game.sharedEdges.some(e=>edgeIdentity(e)===edgeIdentity(c.edge))))
+    fail(400,"Add one complete connection per turn.");
+  if (puzzle) {
+    const [a,b] = changes.map(c=>c.edge);
+    if (!puzzleEventIdForActionNode(a.source) || a.source!==b.source || a.target===b.target ||
+        a.label===b.label || changes.some(c=>!importedRoleForRelationLabel(c.edge.label)) ||
+        game.sharedEdges.some(e=>e.source===a.source))
+      fail(400,"Choose two distinct nodes for one new event.");
+  }
   recordCollaborativeConstructionSnapshot(game);
   applyGraphChange(game, proposal.change);
-  if (game.puzzleData?.events?.length) {
+  if (puzzle) {
     const acceptedProgress = puzzleProgressForAcceptedProposal(game, proposal);
     game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(
-      game,
-      mergePuzzleProgress(game.collaborativePuzzleProgress, acceptedProgress),
-    );
+      game,mergePuzzleProgress(game.collaborativePuzzleProgress,acceptedProgress));
   }
   proposal.status = "executed";
   proposal.executedAt = nowIso();
@@ -1506,8 +1534,10 @@ function executeNodeMove(store, gameId, userId, input = {}) {
   if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Moves are only open during Collaborative Construction.");
   if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
 
+  if (game.puzzleData?.events?.length) fail(409,"Assign an event to two nodes on the shared board.");
   const source = String(input.source || "");
   const target = String(input.target || "");
+  if (source===target) fail(400,"Choose two distinct nodes.");
   const label = String(input.label || "").trim();
   if (!label) fail(400, "A move needs a relationship label.");
   const nodeIds = new Set(game.nodes.map((node) => node.id));
@@ -1528,27 +1558,10 @@ function executeNodeMove(store, gameId, userId, input = {}) {
   if (exact) {
     fail(409, "That connection is already in the shared graph.");
   }
-  const existing = game.sharedEdges.find((edge) => edge.source === source && (game.puzzleData?.argumentModelVersion === 2 ? String(edge.label || "") === label : edge.target === target))
-    || (
-      origin === "board" && game.puzzleData?.events?.length
-        ? game.sharedEdges.find((edge) => edge.source === source && String(edge.label || "") === label)
-        : null
-    );
-  if (existing) {
-    recordCollaborativeConstructionSnapshot(game);
-    existing.source = source;
-    existing.target = target;
-    existing.label = label;
-  } else {
-    recordCollaborativeConstructionSnapshot(game);
-    game.sharedEdges.push({ id: createId(store, "edge", "e"), source, target, label });
-  }
-  if (game.puzzleData?.events?.length) {
-    game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(
-      game,
-      input.puzzleProgress || game.collaborativePuzzleProgress,
-    );
-  }
+  const existing = game.sharedEdges.find(edge=>edge.source===source && edge.target===target);
+  recordCollaborativeConstructionSnapshot(game);
+  if (existing) existing.label = label;
+  else game.sharedEdges.push({ id: createId(store, "edge", "e"), source, target, label });
 
   ensureParticipation(game, userId).proposalsExecuted += 1;
   advanceTurn(game);
@@ -1556,75 +1569,62 @@ function executeNodeMove(store, gameId, userId, input = {}) {
   return getGameView(store, gameId, userId);
 }
 
-// The classroom takes one connection per turn. Compare unordered node pairs,
-// so replacing the event on a line counts once, and moving a card costs nothing.
-function validateStoryTurn(previous, progress) {
-  function pairs(slots) {
-    const groups = new Map();
-    for (const slot of slots) {
-      const id = slot.slotId.slice(0, slot.slotId.lastIndexOf(":"));
-      if (!groups.has(id)) groups.set(id, []);
-      groups.get(id).push(slot.pieceId);
-    }
-    const result = new Map();
-    for (const [eventId, ids] of groups) {
-      // Older saves can include incomplete or multi-argument events.
-      if (ids.length !== 2 || ids[0] === ids[1]) continue;
-      result.set(JSON.stringify(ids.sort()), eventId);
-    }
-    return result;
-  }
-  const before = pairs(previous);
-  const after = pairs(progress.slots);
-  const changed = new Set([...before.keys(), ...after.keys()]);
-  for (const key of changed) if (before.get(key) === after.get(key)) changed.delete(key);
-  if (changed.size > 1) fail(400, "Change one connection per turn. Restore the other connections before submitting.");
+function newCorrectionBoard(game) {
+  const progress = game.collaborativePuzzleProgress || collaborativePuzzleProgressFromSharedEdges(game);
+  return correctionBoard.create(game, progress && normalizePuzzleProgress(progress));
 }
 
 function submitConstructionTurn(store, gameId, userId, input = {}) {
   const game = requireGame(store, gameId);
   const user = ensureGameAccess(store, game, userId);
   if (user.role !== "student") fail(403, "Only students submit construction turns.");
+  if (game.phase === PHASES.CORRECTIONS) {
+    if (input.correctionTurn !== true || !Number.isSafeInteger(input.constructionRevision) ||
+        !["loosePieces","slots","placedEvents","pendingLinks"].every(key=>Array.isArray(input.puzzleProgress?.[key])))
+      fail(409, "Refresh the Corrections board before submitting.");
+    const board = game.correctionBoard;
+    if (!board) fail(409,"Reopen Corrections before submitting.");
+    const identity = constructionHistory.submissionIdentity(game,userId,input,fail);
+    if (identity.duplicate) return getGameView(store,gameId,userId);
+    if (currentTurnUserId(game)!==userId) fail(409,"It is not your turn.");
+    correctionBoard.apply(board,normalizePuzzleProgress(input.puzzleProgress),input.customEvents,{
+      fail,removeEventId:input.removeEventId,edgeForSlot:edgeFromPuzzleProgressSlot,edgeIdentity,nextId:()=>createId(store,"edge","e"),
+    });
+    constructionHistory.recordReceipt(game,user,identity,board.moves);
+    bumpConstructionRevision(game);
+    advanceTurn(game);
+    const participation = ensureParticipation(game,userId);
+    participation.correctionsSubmitted++;
+    participation.correctionsApplied++;
+    return getGameView(store,gameId,userId);
+  }
+  if (input.correctionTurn) fail(409,"Corrections are closed.");
   const identity = constructionHistory.submissionIdentity(game, userId, input, fail);
   if (identity.duplicate) return getGameView(store, gameId, userId);
   if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Turn submission is only open during Collaborative Construction.");
   if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
 
-  const incomingProgress = game.puzzleData?.events?.length && input.puzzleProgress
-    ? normalizePuzzleProgress(input.puzzleProgress) : null;
-  if (incomingProgress && game.puzzleData.argumentModelVersion === 2) semanticArguments.validateProgress(game, incomingProgress, fail);
-  // A pair is one story connection, represented by two existing scoring edges.
-  // Only retire edges previously represented on this board, preserving other moves.
-  const paired = Array.isArray(incomingProgress?.pendingLinks);
-  const previous = game.collaborativePuzzleProgress?.slots || [];
-  if (paired) validateStoryTurn(previous, incomingProgress);
-  const nextEdges = paired ? incomingProgress.slots.map(edgeFromPuzzleProgressSlot).filter(Boolean) : [];
+  if (!game.puzzleData?.events?.length || !input.puzzleProgress || !Number.isSafeInteger(input.constructionRevision))
+    fail(409,"Submit a complete relationship from the current board.");
+  const progress = normalizePuzzleProgress(input.puzzleProgress);
+  const previous = game.collaborativePuzzleProgress;
+  validateTurn(previous,progress,fail,{removeEventId:input.removeEventId});
+  if (game.puzzleData.argumentModelVersion === 2) semanticArguments.validateProgress(game, progress, fail);
+  const known = new Set(game.nodes.map(n=>n.id));
+  const accepted = new Set((previous?.slots || []).map(eventOf));
+  const added = progress.slots.filter(s=>!accepted.has(eventOf(s)));
+  const edges = added.map(edgeFromPuzzleProgressSlot);
+  if (edges.some(e=>!e || !known.has(e.source) || !known.has(e.target) || e.label==="relates to"))
+    fail(400,"Unknown event or node.");
   recordCollaborativeConstructionSnapshot(game);
-  if (paired) {
-    const old = new Set(previous.map(edgeFromPuzzleProgressSlot).filter(Boolean).map(edgeIdentity));
-    const keep = new Set(nextEdges.map(edgeIdentity));
-    game.sharedEdges = game.sharedEdges.filter(edge => !old.has(edgeIdentity(edge)) || keep.has(edgeIdentity(edge)));
+  if (input.removeEventId !== undefined) {
+    const removed = new Set(previous.slots.filter(s=>eventOf(s)===input.removeEventId)
+      .map(s=>edgeIdentity(edgeFromPuzzleProgressSlot(s))));
+    game.sharedEdges = game.sharedEdges.filter(edge=>!removed.has(edgeIdentity(edge)));
   }
-  if (incomingProgress) game.collaborativePuzzleProgress = incomingProgress;
-  const knownNodeIds = new Set(game.nodes.map((node) => node.id));
-  for (const boardEdge of paired ? nextEdges : Array.isArray(input.boardEdges) ? input.boardEdges : []) {
-    const edge = boardEdge?.edge || boardEdge;
-    const source = String(edge?.source || "");
-    const target = String(edge?.target || "");
-    const label = String(edge?.label || "").trim();
-    if (!source || !target || !label || !knownNodeIds.has(source) || !knownNodeIds.has(target)) continue;
-    const exact = game.sharedEdges.find((candidate) => (
-      candidate.source === source && candidate.target === target && String(candidate.label || "") === label
-    ));
-    if (exact) continue;
-    const existing = game.sharedEdges.find((candidate) => candidate.source === source && (game.puzzleData?.argumentModelVersion === 2 ? String(candidate.label || "") === label : candidate.target === target));
-    if (existing) {
-      if (game.puzzleData?.argumentModelVersion === 2) existing.target = target;
-      existing.label = label;
-    } else {
-      game.sharedEdges.push({ id: createId(store, "edge", "e"), source, target, label });
-    }
-    if (!paired) break;
+  game.collaborativePuzzleProgress = progress;
+  for (const edge of edges) {
+    game.sharedEdges.push({id:createId(store,"edge","e"),...edge});
   }
   ensureParticipation(game, userId).proposalsExecuted += 1;
   advanceTurn(game);
@@ -1663,6 +1663,7 @@ function undoCollaborativeConstruction(store, gameId, userId) {
   ensureGameAccess(store, game, userId);
   if (game.phase !== PHASES.COLLABORATIVE) fail(409, "Construction moves can only be undone during Collaborative Construction.");
   if (!game.players.length) fail(409, "Add at least one student before collaborative construction.");
+  if (currentTurnUserId(game)!==userId) fail(409,"It is not your turn.");
   const history = game.collaborativeConstructionHistory || [];
   if (!history.length) fail(409, "There are no collaborative construction moves to undo.");
 
@@ -1827,68 +1828,6 @@ function updateDiscussionFocus(store, gameId, userId, input = {}) {
   return getGameView(store, gameId, userId);
 }
 
-function defaultCorrectionChoicesForScore(store, game, score) {
-  const choices = [];
-  score.edgeAnalyses
-    .filter((analysis) => analysis.status !== "correct")
-    .forEach((analysis) => {
-      const edge = analysis.edge;
-      const expected = analysis.expected;
-      const options = [];
-      if (analysis.status === "reversed" && expected) {
-        options.push({
-          id: "reverse",
-          label: `Reverse direction: ${nodeLabel(game, expected.source)} -> ${nodeLabel(game, expected.target)}`,
-          hint: "The arrow should point from the cause or actor toward the affected concept.",
-          correct: true,
-          action: { type: "replaceEdge", edgeId: edge.id, edge: expected },
-        });
-      }
-      if (analysis.status === "wrongly_labeled" && expected) {
-        options.push({
-          id: "relabel",
-          label: `Change label to "${expected.label}"`,
-          hint: "Keep the same nodes and compare only the relationship phrase.",
-          correct: true,
-          action: { type: "replaceEdge", edgeId: edge.id, edge: expected },
-        });
-      }
-      options.push({
-        id: "remove",
-        label: "Remove this edge",
-        hint: "Use this only when neither direction nor label can make the edge match the evidence.",
-        correct: analysis.status === "incorrect",
-        action: { type: "removeEdge", edgeId: edge.id },
-      });
-      options.push({
-        id: "keep",
-        label: "Keep it unchanged",
-        hint: "Keeping an edge only helps when the edge was already correct.",
-        correct: false,
-        action: { type: "noChange" },
-      });
-      while (options.length < 3) {
-        options.push({
-          id: `noop-${options.length + 1}`,
-          label: "No graph change",
-          hint: "This option does not alter the shared graph.",
-          correct: false,
-          action: { type: "noChange" },
-        });
-      }
-      choices.push({
-        id: createId(store, "correctionChoice", "cc"),
-        edgeId: edge.id,
-        status: "open",
-        issueType: analysis.status,
-        prompt: `Correct edge "${nodeLabel(game, edge.source)}" ${edge.label} "${nodeLabel(game, edge.target)}".`,
-        affectedNodeIds: [edge.source, edge.target],
-        options: options.slice(0, 3),
-      });
-    });
-  return choices;
-}
-
 function nodeLabel(game, nodeId) {
   return game.nodes.find((node) => node.id === nodeId)?.label || nodeId;
 }
@@ -1902,9 +1841,11 @@ function setGamePhase(store, gameId, teacherId, phase) {
     game.sharedEdges = deepClone(game.startingEdges);
   }
 
+  const previousPhase = game.phase;
   game.phase = phase;
 
   if (phase === PHASES.COLLABORATIVE) {
+    delete game.correctionBoard;
     if (!game.players.length) fail(409, "Add at least one student before collaborative construction.");
     game.collaborativePuzzleProgress = collaborativePuzzleProgressFromSharedEdges(game, null);
     game.collaborativeConstructionHistory = [];
@@ -1919,16 +1860,18 @@ function setGamePhase(store, gameId, teacherId, phase) {
 
   if (phase === PHASES.CORRECTIONS) {
     if (!game.scoring.phase2) game.scoring.phase2 = scoreGameGraph(game, game.sharedEdges);
-    if (!game.correctionChoices.length) {
-      game.correctionChoices = defaultCorrectionChoicesForScore(store, game, game.scoring.phase2);
-    }
     if (!game.players.length) fail(409, "Add at least one student before corrections.");
-    initRoundRobin(game, phase);
+    if (!game.correctionBoard) {
+      game.correctionBoard = newCorrectionBoard(game);
+      if (game.turn?.phase !== phase || !game.turn.order?.length) initRoundRobin(game, phase);
+    }
+    if (previousPhase !== phase) bumpConstructionRevision(game);
   }
 
   if (phase === PHASES.FINAL) {
-    game.scoring.final = scoreGameGraph(game, game.sharedEdges);
-    game.finalResults = buildFinalResults(store, game);
+    const finalGame = game.correctionBoard ? {...game,sharedEdges:game.correctionBoard.sharedEdges} : game;
+    game.scoring.final = scoreGameGraph(finalGame, finalGame.sharedEdges);
+    game.finalResults = buildFinalResults(store, finalGame);
   }
 
   return getGameView(store, gameId, teacherId);
@@ -1973,6 +1916,7 @@ function optionById(choice, optionId) {
 function submitCorrection(store, gameId, userId, input = {}) {
   const game = requireGame(store, gameId);
   const user = ensureGameAccess(store, game, userId);
+  if (game.correctionBoard) fail(409,"Use the collaborative Corrections board.");
   if (user.role !== "student") fail(403, "Only students submit corrections.");
   if (game.phase !== PHASES.CORRECTIONS) fail(409, "Corrections are only open during the Corrections phase.");
   if (currentTurnUserId(game) !== userId) fail(409, "It is not your turn.");
@@ -2020,6 +1964,7 @@ function submitCorrection(store, gameId, userId, input = {}) {
 function approveCorrection(store, gameId, userId, correctionId) {
   const game = requireGame(store, gameId);
   const user = ensureGameAccess(store, game, userId);
+  if (game.correctionBoard) fail(409,"Use the collaborative Corrections board.");
   if (user.role !== "student") fail(403, "Only student owners approve corrections.");
   if (game.phase !== PHASES.CORRECTIONS) fail(409, "Correction approvals are only open during Corrections.");
   const correction = game.corrections.find((candidate) => candidate.id === correctionId);

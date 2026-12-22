@@ -344,7 +344,14 @@ test("stage 6 discussion focus: scoring assigns a leader without starting discus
   assert.equal(teacherView.discussion.leaderUserId, noah.id);
 });
 
-test("stage 7 corrections and approvals: affected node owners must approve and hints reduce score", () => {
+// Persisted pre-board games used predefined corrections. Exercise those legacy
+// engine methods separately from the new phase transition and its turn API.
+function legacyCorrectionSession(game) {
+  game.phase = engine.PHASES.CORRECTIONS;
+  game.turn = {phase:game.phase, order:game.players.slice(), index:0};
+}
+
+test("legacy stage 7 corrections and approvals: affected node owners must approve and hints reduce score", () => {
   const store = seededStore();
   const game = sampleGame(store);
   const teacher = userByName(store, "teacher");
@@ -353,7 +360,7 @@ test("stage 7 corrections and approvals: affected node owners must approve and h
   const noah = userByName(store, "noah");
 
   engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.SCORING);
-  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.CORRECTIONS);
+  legacyCorrectionSession(game);
   let view = engine.submitCorrection(store, game.id, maya.id, {
     choiceId: "cc-spill-label",
     optionId: "pollutes",
@@ -378,7 +385,7 @@ test("stage 7 corrections and approvals: affected node owners must approve and h
   assert.equal(view.currentTurnUserId,liam.id);
   assert.deepEqual(view.goldEdges,[]);
   assert.equal(view.corrections[0].correct,undefined);
-  assert.equal(view.correctionChoices[0].options[0].action,undefined);
+  assert.deepEqual(view.correctionChoices,[]);
 });
 
 test("stage 8 final results: final accuracy, hint penalties, team score, and participation are reported", () => {
@@ -390,7 +397,7 @@ test("stage 8 final results: final accuracy, hint penalties, team score, and par
   const noah = userByName(store, "noah");
 
   engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.SCORING);
-  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.CORRECTIONS);
+  legacyCorrectionSession(game);
   let view = engine.submitCorrection(store, game.id, maya.id, {
     choiceId: "cc-spill-label",
     optionId: "pollutes",
@@ -614,7 +621,7 @@ test("stage 9 puzzle proposal execution preserves shared loose-piece alignment",
         },
         {
           action: "add",
-          edge: { source: "planting:action", target: "planting:agent", label: "acts on" },
+          edge: { source: "planting:action", target: "planting:patient", label: "acts on" },
         },
       ],
     },
@@ -627,9 +634,9 @@ test("stage 9 puzzle proposal execution preserves shared loose-piece alignment",
         placedEvents: [{ eventId: "planting", left: "240px", top: "120px" }],
         slots: [
           { slotId: "planting:agent", pieceId: "planting:agent", mode: "connected" },
-          { slotId: "planting:patient", pieceId: "planting:agent", mode: "connected" },
+          { slotId: "planting:patient", pieceId: "planting:patient", mode: "connected" },
         ],
-        loosePieces: [{ pieceId: "planting:agent", left: "680px", top: "210px" }],
+        loosePieces: [{ pieceId: "planting:agent", left: "680px", top: "210px" }, {pieceId:"planting:patient",left:"180px",top:"210px"}],
       },
     },
   });
@@ -641,13 +648,14 @@ test("stage 9 puzzle proposal execution preserves shared loose-piece alignment",
     executed.collaborativePuzzleProgress.slots.map((slot) => [slot.slotId, slot.pieceId, slot.mode]).sort(),
     [
       ["planting:agent", "planting:agent", "connected"],
-      ["planting:patient", "planting:agent", "connected"],
+      ["planting:patient", "planting:patient", "connected"],
     ],
   );
   assert.equal(executed.collaborativePuzzleProgress.placedEvents[0].left, "240px");
   assert.equal(executed.collaborativePuzzleProgress.placedEvents[0].top, "120px");
   assert.deepEqual(executed.collaborativePuzzleProgress.loosePieces, [
     { pieceId: "planting:agent", left: "680px", top: "210px" },
+    {pieceId:"planting:patient",left:"180px",top:"210px"},
   ]);
 });
 
@@ -856,60 +864,25 @@ test("stage 10 collaborative puzzle board: shared progress follows turn-based bo
       loosePieces: [{ pieceId: "planting:patient", left: "120px", top: "200px" }],
     },
   });
-  assert.equal(layout.placedEvents[0].eventId, "planting");
-  assert.equal(layout.slots.length, 0);
-
-  const firstMove = engine.executeNodeMove(store, game.id, first.id, {
-    source: "planting:action",
-    target: "planting:agent",
-    label: "does",
-    origin: "board",
-    puzzleProgress: {
-      placedEvents: [{ eventId: "planting", left: "32px", top: "48px" }],
-      slots: [{ slotId: "planting:agent", pieceId: "planting:agent" }],
-      loosePieces: [],
-    },
+  assert.equal(layout.slots.length,0);
+  const revision=game.constructionRevision;
+  const submit = puzzleProgress=>engine.submitConstructionTurn(store,game.id,first.id,{
+    constructionRevision:revision,puzzleProgress,
+    boardEdges:[{edge:{source:"planting:action",target:"planting:agent",label:"does"}}],
   });
-  assert.equal(firstMove.currentTurnUserId, second.id);
-  assert.equal(firstMove.collaborativePuzzleProgress.slots[0].pieceId, "planting:agent");
-  assert.ok(firstMove.sharedEdges.some((edge) => (
-    edge.source === "planting:action" && edge.target === "planting:agent" && edge.label === "does"
-  )));
-
-  const secondMove = engine.executeNodeMove(store, game.id, second.id, {
-    source: "planting:action",
-    target: "planting:patient",
-    label: "does",
-    origin: "board",
-    puzzleProgress: {
-      placedEvents: [{ eventId: "planting", left: "32px", top: "48px" }],
-      slots: [{ slotId: "planting:agent", pieceId: "planting:patient" }],
-      loosePieces: [],
-    },
-  });
-  const matchingSlotEdges = secondMove.sharedEdges.filter((edge) => (
-    edge.source === "planting:action" && edge.label === "does"
-  ));
-  assert.equal(matchingSlotEdges.length, 1);
-  assert.equal(matchingSlotEdges[0].target, "planting:patient");
-  assert.equal(secondMove.collaborativePuzzleProgress.slots[0].pieceId, "planting:patient");
-
-  const submittedTurn = engine.submitConstructionTurn(store, game.id, first.id, {
-    puzzleProgress: {
-      slots: [{ slotId: "planting:patient", pieceId: "planting:patient" }],
-    },
-    boardEdges: [{
-      edge: { source: "planting:action", target: "planting:agent", label: "does" },
-    }],
-  });
-  assert.equal(submittedTurn.currentTurnUserId, second.id);
-  assert.equal(submittedTurn.collaborativePuzzleProgress.slots[0].pieceId, "planting:patient");
-  assert.ok(submittedTurn.sharedEdges.some((edge) => (
-    edge.source === "planting:action" && edge.target === "planting:agent" && edge.label === "does"
-  )));
+  const loosePieces=["planting:agent","planting:patient"].map((pieceId,i)=>({pieceId,left:i*500+"px",top:"100px"}));
+  assert.throws(()=>submit({loosePieces}),/one connection/);
+  assert.throws(()=>submit({loosePieces,pendingLinks:[{a:"planting:agent",b:"planting:patient"}]}),/one connection/);
+  assert.throws(()=>submit({loosePieces,slots:[{slotId:"planting:agent",pieceId:"planting:agent"}]}),/one connection/);
+  assert.throws(()=>engine.executeNodeMove(store,game.id,first.id,{
+    source:"planting:action",target:"planting:agent",label:"does",origin:"board",
+  }),/two nodes/);
+  assert.equal(game.turn.order[game.turn.index],first.id);
+  assert.equal(game.constructionRevision,revision);
+  assert.equal(game.sharedEdges.length,0);
 });
 
-test("story pairs persist pending links and synchronize both endpoints and deletion in one turn", () => {
+test("story pairs require exactly one completed relationship and preserve accepted connections", () => {
   const store = engine.createEmptyStore();
   const teacher = engine.registerUser(store, {username:"pairteacher",password:"teacher123",role:"teacher"});
   const [a,b] = ["pairfirst","pairsecond"].map(username => engine.registerUser(store,{username,password:"student123",role:"student"}));
@@ -928,16 +901,38 @@ test("story pairs persist pending links and synchronize both endpoints and delet
   engine.setGamePhase(store,game.id,teacher.id,engine.PHASES.COLLABORATIVE);
   const puzzleProgress = {loosePieces,pendingLinks:[],placedEvents:[{eventId:"planting"}],
     slots:[x,y].map(pieceId => ({slotId:pieceId,pieceId,mode:"connected"}))};
+  const constructionRevision=engine.requireGame(store,game.id).constructionRevision;
   const extra = ["planting:location","planting:time"].map((pieceId,i) => ({pieceId,slotId:"other:"+i,mode:"connected"}));
   assert.throws(() => engine.submitConstructionTurn(store,game.id,a.id,{
-    puzzleProgress:{...puzzleProgress,slots:[...puzzleProgress.slots,...extra]},
+    constructionRevision,puzzleProgress:{...puzzleProgress,slots:[...puzzleProgress.slots,...extra]},
   }), /one connection per turn/);
-  engine.submitConstructionTurn(store,game.id,a.id,{puzzleProgress});
+  const body={puzzleProgress,constructionRevision,requestId:"first"};
+  const sent=engine.submitConstructionTurn(store,game.id,a.id,body);
+  assert.equal(engine.submitConstructionTurn(store,game.id,a.id,body).constructionRevision,sent.constructionRevision);
+  assert.throws(()=>engine.submitConstructionTurn(store,game.id,a.id,{puzzleProgress,constructionRevision:sent.constructionRevision}),/not your turn/);
   const other = engine.getGameView(store,game.id,b.id);
   assert.equal(other.collaborativePuzzleProgress.slots.length,2);
   assert.deepEqual(other.sharedEdges.map(edge => edge.target).sort(),[x,y]);
-  engine.submitConstructionTurn(store,game.id,b.id,{puzzleProgress:{loosePieces,pendingLinks:[],slots:[],placedEvents:[]}});
-  assert.equal(engine.getGameView(store,game.id,a.id).sharedEdges.length,0);
+  for (const draft of [puzzleProgress,{loosePieces,pendingLinks:[],slots:[],placedEvents:[]}]) {
+    assert.throws(()=>engine.submitConstructionTurn(store,game.id,b.id,{
+      constructionRevision:other.constructionRevision,puzzleProgress:draft}),/one connection/);
+  }
+  assert.equal(engine.getGameView(store,game.id,a.id).sharedEdges.length,2);
+  const removal={removeEventId:"planting",requestId:"delete",constructionRevision:other.constructionRevision,
+    puzzleProgress:{loosePieces,slots:[],placedEvents:[],pendingLinks:[]}};
+  const remove=(player,patch={})=>engine.submitConstructionTurn(store,game.id,player.id,{...removal,...patch});
+  assert.throws(()=>remove(a),/not your turn/);
+  assert.throws(()=>remove(teacher),/Only students/);
+  assert.throws(()=>remove(b,{removeEventId:"unknown"}),/one connection/);
+  assert.throws(()=>remove(b,{puzzleProgress:{...removal.puzzleProgress,placedEvents:[{eventId:"planting"}]}}),/one connection/);
+  assert.throws(()=>remove(b,{puzzleProgress:{...removal.puzzleProgress,pendingLinks:[{a:x,b:y}]}}),/one connection/);
+  const deleted=remove(b);
+  assert.equal(deleted.currentTurnUserId,a.id);
+  assert.deepEqual(deleted.sharedEdges,[]);
+  assert.deepEqual(deleted.collaborativePuzzleProgress.loosePieces,loosePieces);
+  assert.equal(remove(b).constructionRevision,deleted.constructionRevision);
+  assert.equal(engine.getGameView(store,game.id,teacher.id).currentTurnUserId,a.id);
+
 });
 
 test("stage 10 construction reset: teacher restores collaborative graph to initial state", () => {
@@ -985,7 +980,7 @@ test("stage 10 construction reset: teacher restores collaborative graph to initi
   assert.equal(game.finalResults, null);
 });
 
-test("stage 10 collaborative construction undo: either player can undo the latest move", () => {
+test("stage 10 collaborative construction undo: only the current player can undo the latest move", () => {
   const store = seededStore();
   const game = sampleGame(store);
   const teacher = userByName(store, "teacher");
@@ -1014,7 +1009,8 @@ test("stage 10 collaborative construction undo: either player can undo the lates
   assert.equal(afterSecond.currentTurnUserId, thirdId);
   assert.equal(afterSecond.collaborativeConstructionUndoAvailable, true);
 
-  const undone = engine.undoCollaborativeConstruction(store, game.id, firstId);
+  assert.throws(()=>engine.undoCollaborativeConstruction(store,game.id,firstId),/not your turn/);
+  const undone = engine.undoCollaborativeConstruction(store, game.id, thirdId);
   assert.deepEqual(undone.sharedEdges, afterFirst.sharedEdges);
   assert.equal(undone.currentTurnUserId, secondId);
   assert.equal(undone.collaborativeConstructionUndoAvailable, true);
@@ -1031,7 +1027,7 @@ test("stage 8 badges: every student gets a strength profile and threshold badges
   engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.SCORING);
   ["The spill edge is backwards.", "The story says the spill pollutes the river.", "So we should change the label."]
     .forEach((message) => engine.addChatMessage(store, game.id, noah.id, { message }));
-  engine.setGamePhase(store, game.id, teacher.id, engine.PHASES.CORRECTIONS);
+  legacyCorrectionSession(game);
   const view = engine.submitCorrection(store, game.id, maya.id, { choiceId: "cc-spill-label", optionId: "pollutes", hintUsed: true });
   const correction = view.corrections.find((item) => item.choiceId === "cc-spill-label");
   engine.approveCorrection(store, game.id, liam.id, correction.id);
@@ -1213,4 +1209,126 @@ test("results retain both assignment grades in endpoint order without sharing th
   assert.doesNotMatch(JSON.stringify(student),/SECRET|analysisIndexes|edgeAnalyses|missingEdges|expected|goldEdgeId/);
   assert.equal(student.scoring.phase2.correctEdgeCount,4);
   assert.equal(student.scoring.phase2.f1,.5);
+});
+
+test("correction turns are isolated, revisioned and graded only at phase completion", () => {
+  const store = seededStore(), game = sampleGame(store);
+  const [a,b,c] = game.players;
+  const phase = name => engine.setGamePhase(store,game.id,game.teacherId,name);
+  game.argumentModelVersion = 2;
+  engine.importGameData(store,game.id,game.teacherId,{events:[
+    {id:"read",trigger:"reads",agent:["Ada"],patient:["book"]},
+    {id:"use",trigger:"uses",agent:["Ben"],patient:["pen"]},
+  ]});
+  phase(engine.PHASES.COLLABORATIVE);
+  const pieces = game.puzzleData.semanticArguments.map(p=>p.id);
+  const loosePieces = pieces.map((pieceId,i)=>({pieceId,left:(100+i*480)+"px",top:"125px"}));
+  const slots = (event,i) => ["agent","patient"].map((role,j)=>({
+    slotId:event+":"+role,pieceId:pieces[i+j],mode:"connected",
+  }));
+  engine.submitConstructionTurn(store,game.id,a,{constructionRevision:game.constructionRevision,puzzleProgress:{version:3,loosePieces,slots:slots("use",0),
+    placedEvents:[{eventId:"use"}],pendingLinks:[]}});
+  phase(engine.PHASES.SCORING);
+  const original = structuredClone([game.scoring.phase2,game.sharedEdges,game.collaborativePuzzleProgress]);
+  const review = engine.getGameView(store,game.id,a).scoring.phase2;
+  const first = phase(engine.PHASES.CORRECTIONS);
+  const get = user => engine.getGameView(store,game.id,user);
+  const move = (user,body)=>engine.submitConstructionTurn(store,game.id,user,body);
+  const start = get(a).correctionBoard;
+  assert.deepEqual(start,first.correctionBoard);
+  assert.deepEqual(start.progress.loosePieces,loosePieces);
+  assert.deepEqual(start.progress.slots,slots("use",0));
+  assert.deepEqual(start.progress.pendingLinks,[]);
+  assert.doesNotMatch(JSON.stringify(start),/occurrences|correctEdgeCount|expected|goldEdges|missingEdges|analysisIndexes/);
+  assert.equal(start.puzzleData.events[0].agent,undefined);
+  assert.throws(()=>engine.submitCorrection(store,game.id,a,{}),/board/);
+  const body={correctionTurn:true,constructionRevision:first.constructionRevision,requestId:"turn-a",
+    puzzleProgress:{...start.progress,slots:slots("read",0),placedEvents:[{eventId:"read"}]}};
+  assert.throws(()=>move(b,body),/not your turn/);
+  assert.throws(()=>move(game.teacherId,body),/Only students/);
+  assert.throws(()=>move(a,{...body,puzzleProgress:{...body.puzzleProgress,
+    slots:[...body.puzzleProgress.slots,...slots("use",2)],placedEvents:[{eventId:"use"},{eventId:"read"}]}}),/one connection/);
+  const accepted=move(a,body);
+  assert.equal(accepted.currentTurnUserId,b);
+  assert.equal(move(a,body).constructionRevision,accepted.constructionRevision);
+  assert.throws(()=>move(b,{...body,requestId:"stale"}),/changed/);
+  const restored = JSON.parse(JSON.stringify(store));
+  assert.deepEqual(engine.getGameView(restored,game.id,b).correctionBoard,accepted.correctionBoard);
+  const next = move(b,{correctionTurn:true,constructionRevision:accepted.constructionRevision,
+    puzzleProgress:{loosePieces,slots:[...slots("read",0),...slots("use",2)],
+      placedEvents:[{eventId:"read"},{eventId:"use"}],pendingLinks:[]}});
+  const removal = {correctionTurn:true, constructionRevision:next.constructionRevision, removeEventId:"read"};
+  assert.throws(()=>move(c,{...removal,puzzleProgress:{
+    slots:[],loosePieces:[],placedEvents:[],pendingLinks:[],
+  }}),/one connection/);
+  const remaining = {slots:slots("use",2),loosePieces,placedEvents:[{eventId:"use"}],pendingLinks:[]};
+  assert.throws(()=>move(c,{...removal,removeEventId:undefined,puzzleProgress:remaining}),/one connection/);
+  assert.throws(()=>move(c,{...removal,puzzleProgress:{
+    ...remaining,pendingLinks:[{a:pieces[0],b:pieces[1]}],
+  }}),/one connection/);
+  assert.equal(get(c).currentTurnUserId,c);
+  assert.equal(get(c).constructionRevision,next.constructionRevision);
+  assert.equal(next.currentTurnUserId,c);
+  assert.deepEqual(get(c).scoring.phase2,review);
+  assert.deepEqual(get(game.teacherId).correctionBoard,next.correctionBoard);
+  assert.deepEqual([game.scoring.phase2,game.sharedEdges,game.collaborativePuzzleProgress],original);
+  assert.equal(game.scoring.final,null);
+  const final = phase(engine.PHASES.FINAL);
+  assert.equal(final.finalResults.finalGraphAccuracy.f1,1);
+  assert.deepEqual(final.scoring.phase2,original[0]);
+  assert.deepEqual(game.sharedEdges,original[1]);
+  assert.throws(()=>move(c,body),/closed/);
+  assert.deepEqual(phase(engine.PHASES.CORRECTIONS).correctionBoard,next.correctionBoard);
+});
+
+test("generic corrections accept student-authored events without revealing solution labels",()=>{
+  const store=seededStore(), game=sampleGame(store);
+  const original=structuredClone(game.sharedEdges);
+  const start=engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.CORRECTIONS);
+  const {progress,puzzleData}=start.correctionBoard;
+  assert.ok(!puzzleData.events.some(e=>e.trigger==="pollutes"));
+  const id=puzzleData.events.find(e=>e.trigger==="protects").id;
+  for(const s of progress.slots) s.slotId=s.slotId.replace(id+":","custom-abc:");
+  progress.placedEvents.find(e=>e.eventId===id).eventId="custom-abc";
+  engine.submitConstructionTurn(store,game.id,start.currentTurnUserId,{correctionTurn:true,
+    constructionRevision:start.constructionRevision,puzzleProgress:progress,
+    customEvents:[{id:"custom-abc",trigger:"pollutes"}]});
+  const final=engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.FINAL);
+  assert.ok(final.sharedEdges.some(e=>e.label==="pollutes"));
+  assert.deepEqual(game.sharedEdges,original);
+});
+
+test("final review matches undirected pairs and distinguishes events with the same label", () => {
+  const store = seededStore(), game = sampleGame(store);
+  const [student] = game.players;
+  engine.importGameData(store,game.id,game.teacherId,{events:[
+    {id:"first",trigger:"uses",agent:["Ada"],patient:["pen"]},
+    {id:"second",trigger:"uses",agent:["Ben"],patient:["paper"]},
+    {id:"legacy",trigger:"needs"},
+  ]});
+  const assignment = (event,role,target) => ({
+    id:event+":"+role+":"+target, source:event+":action", target,
+    label:({agent:"does",patient:"acts on",time:"happens when",location:"happens at"})[role],
+  });
+  game.goldEdges.push(assignment("first","patient","second:patient"),
+    assignment("legacy","agent","A"),assignment("legacy","location","B"),
+    assignment("legacy","time","C"));
+  game.sharedEdges = [
+    assignment("first","patient","first:agent"), assignment("first","agent","second:patient"),
+    assignment("second","agent","first:agent"), assignment("second","patient","first:patient"),
+  ];
+  engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.SCORING);
+  const start = structuredClone([game.scoring.phase2,game.sharedEdges]);
+  const teacher = engine.setGamePhase(store,game.id,game.teacherId,engine.PHASES.FINAL);
+  const studentView = engine.getGameView(store,game.id,student);
+  assert.deepEqual(studentView.finalReview,teacher.finalReview);
+  assert.deepEqual([game.scoring.phase2,game.sharedEdges],start);
+  const {connections,nodes,ambiguous} = studentView.finalReview;
+  assert.deepEqual(connections.map(({eventId,correct,missing})=>[eventId,correct,missing]),[
+    ["first",true,false],["second",false,false],["second",false,true],
+  ]);
+  assert.equal(ambiguous,1);
+  assert.equal(connections[0].a,connections[1].a);
+  assert.equal(new Set(nodes.map(n=>n.id)).size,nodes.length);
+  assert.notEqual(connections[1].id,connections[2].id);
 });

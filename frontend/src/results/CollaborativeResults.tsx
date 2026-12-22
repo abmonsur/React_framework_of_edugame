@@ -4,22 +4,27 @@ import { StoryAction } from "../puzzle/StoryLinks";
 import { GraphViewport, ZoomControls } from "../puzzle/GraphViewport";
 import { usePuzzleImages } from "../puzzle/usePuzzleImages";
 import { useGraphViewport } from "../submissions/useGraphViewport";
-import { reviewEdges, reviewLayout, relationshipSegments, statusLabels, type ReviewScore } from "./reviewLayout";
+import { reviewEdges, reviewLayout, relationshipSegments, statusLabels, type ReviewStatus, type ReviewScore } from "./reviewLayout";
 import type { ResultsGame } from "./types";
 import "../submissions/allSubmissions.css";
 import "./collaborativeResults.css";
 
-const filters = ["All","Correct","Incorrect"] as const;
+const strokes: Record<ReviewStatus,string> = {Correct:"#147342", Incorrect:"#b42318", Missing:"#955700"};
+const reviewStatuses = ["Correct","Incorrect"] as const;
+const finalStatuses = ["Correct","Incorrect","Missing"] as const;
 
 
 export function CollaborativeResults({game,userId,teacher,score}: {game:ResultsGame; userId:string; teacher:boolean; score:ReviewScore}) {
-  const projection = teacher ? game.collaborativeReview : undefined;
+  const final = game.phase === "final_results";
+  const projection = final ? game.finalReview : teacher ? game.collaborativeReview : undefined;
+  const statuses = final ? finalStatuses : reviewStatuses;
+  const filters = ["All",...statuses] as const;
   const nodes = projection?.nodes ?? game.nodes;
   const edges = useMemo(() => reviewEdges(nodes,score),[nodes,score]);
   const layout = useMemo(() => reviewLayout(nodes,edges),[nodes,edges]);
   const scenes = usePuzzleImages(projection?.scenes ?? (game.puzzleData?.scenes || []));
   const root = useRef<HTMLDivElement>(null);
-  const viewport = useGraphViewport(root, "review:"+userId+":"+game.id, "aggregate", layout, layout);
+  const viewport = useGraphViewport(root, "review:"+userId+":"+game.id+(final ? ":final" : ""), "aggregate", layout, layout);
   const count = (status:string) => edges.filter(e => e.status===status).length;
   const [filter,setFilter] = useState<typeof filters[number]>("All");
   const [selection,select] = useState("");
@@ -41,12 +46,14 @@ export function CollaborativeResults({game,userId,teacher,score}: {game:ResultsG
   return <div className="collaborative-results">
     <section className="review-summary">
       <div>
-        <h3>Collaborative Construct</h3>
+        <h3>{final ? "Final graph and solution" : "Collaborative Construct"}</h3>
         <div className="review-counts">
-          <strong data-status="Correct">{count("Correct")} correct</strong>
-          <strong data-status="Incorrect">{count("Incorrect")} incorrect</strong>
+          {statuses.map(status=><strong key={status} data-status={status}>
+            <span aria-hidden="true">{statusLabels[status].split(" ")[0]}</span> {count(status)} {status.toLowerCase()}
+          </strong>)}
         </div>
-        {score.assignments && <p>A connection is correct when both assignments are correct. Scores count each assignment separately.</p>}
+        {score.assignments && <p>{final ? "Graph scores are based on individual assignments." : "A connection is correct when both assignments are correct. Precision, recall and F1 count each assignment separately."}</p>}
+        {final && Boolean(game.finalReview?.ambiguous) && <p>Some legacy assignments could not be mapped to complete relationships and are omitted from this graph.</p>}
       </div>
     </section>
     {!edges.length ? <p role="status">No complete connections were submitted.</p> :
@@ -69,7 +76,7 @@ export function CollaborativeResults({game,userId,teacher,score}: {game:ResultsG
                   return <g key={e.id} opacity={selected && selected.id!==e.id ? .25 : 1}
                     onPointerDown={ev=>ev.stopPropagation()} onClick={()=>toggle(e.id)}>
                     {relationshipSegments(line).map((half,i)=>
-                      <line key={i} {...half} stroke={e.status==="Correct" ? "#147342" : "#b42318"} strokeWidth={selected?.id===e.id ? 6 : 4}/>)}
+                      <line key={i} {...half} stroke={strokes[e.status]} strokeDasharray={e.status==="Missing" ? "9 7" : undefined} strokeWidth={selected?.id===e.id ? 6 : 4}/>)}
                     <line {...line} stroke="transparent" strokeWidth={18/viewport.scale} pointerEvents="stroke">
                       <title>{e.label}</title>
                     </line>
@@ -99,6 +106,7 @@ export function CollaborativeResults({game,userId,teacher,score}: {game:ResultsG
         {selected && <div className="review-inspection">
           <strong>Your selection</strong>
           <span>{selected.label}</span>
+          {!!selected.alternatives?.length && <span>Accepted alternatives for {selected.second}: {selected.alternatives.join(", ")}</span>}
         </div>}
         <div className="review-list">
           {!visible.length && <p role="status">No connections match this filter.</p>}

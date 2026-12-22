@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CollaborativeResults } from "./CollaborativeResults";
 import type { ReviewScore } from "./reviewLayout";
 import type { ResultsGame } from "./types";
-import { ScorePanel, TeacherResults } from "./ResultsPanel";
+import { ScoreBreakdown, ScorePanel, TeacherResults } from "./ResultsPanel";
 import type { FinalResults } from "./types";
 
 const results: FinalResults = {
@@ -42,9 +42,10 @@ describe("final results badge visibility", () => {
 describe.each(["scoring_discussion", "corrections"])("%s connection review", phase => {
   it.each([true,false])("keeps assignment credit separate from relationship colors (teacher=%s)", teacher => {
     const score: ReviewScore = {
-      assignments:true, correctEdgeCount:3, precision:.75, recall:.75, f1:.75,
+      assignments:true, correctEdgeCount:3, precision:.5, recall:.5, f1:.5,
       connections:[
         {a:"a",b:"b",eventId:"e",action:"deliver",correct:false,endpoints:[true,false]},
+        {a:"b",b:"c",eventId:"g",action:"changes",correct:false,endpoints:[false,false]},
         {a:"a",b:"c",eventId:"f",action:"use",correct:true,endpoints:[true,true]},
       ],
     };
@@ -56,13 +57,44 @@ describe.each(["scoring_discussion", "corrections"])("%s connection review", pha
       <ScorePanel score={score} review={score}/>
       <CollaborativeResults game={game} userId="user" teacher={teacher} score={score}/>
     </>);
-    expect(root.querySelector("#mpScoringSummary")?.textContent).toContain("3Correct assignments");
-    expect(root.querySelector(".review-counts")?.textContent).toBe("1 correct1 incorrect");
+    const summary = root.querySelector("#mpScoringSummary")?.textContent;
+    expect(summary).toContain("1Correct connections");
+    expect(summary).not.toContain("Correct assignments");
+    for (const metric of ["Precision","Recall","F1 Score"]) {
+      expect(summary).toContain(`50%${metric} (assignments)`);
+    }
+    expect(root.querySelector(".review-counts")?.textContent).toBe("✓ 1 correct✕ 2 incorrect");
     expect([...root.querySelectorAll(".review-filters button")].map(b=>b.textContent)).toEqual(["All","Correct","Incorrect"]);
     expect([...root.querySelectorAll(".story-line g")].map(g=>
       [...g.querySelectorAll('line:not([stroke="transparent"])')].map(l=>l.getAttribute("stroke"))
-    )).toEqual([["#b42318","#b42318"],["#147342","#147342"]]);
+    )).toEqual([["#b42318","#b42318"],["#b42318","#b42318"],["#147342","#147342"]]);
     expect(root.textContent).not.toMatch(/discussion|discussing|discuss this|partial|1\/2/i);
     expect(root.querySelector('[data-dim="true"]')).toBeNull();
   });
+});
+
+it.each([[.4,.8,"improved"],[.8,.4,"decreased"],[.4,.4,"unchanged"]])(
+  "describes final graph score changes from %s to %s", (start,finish,change) => {
+    const html = renderToStaticMarkup(<ScoreBreakdown results={{...results,
+      phase2Accuracy:{f1:start}, finalGraphAccuracy:{f1:finish}}}/>);
+    expect(html).toContain("Final graph score "+change);
+  },
+);
+
+it("renders an incorrect submission and its missing counterpart as separate final connections", () => {
+  const nodes = ["Ada","pen","paper"].map(id=>({id,label:id}));
+  const finalReview = {
+    assignments:true, ambiguous:0, nodes, scenes:[],
+    connections:[
+      {id:"submitted",a:"Ada",b:"pen",eventId:"e",action:"uses",correct:false},
+      {id:"expected",a:"Ada",b:"paper",eventId:"e",action:"uses",correct:false,missing:true},
+    ],
+  };
+  const game = {id:"game",phase:"final_results",nodes,finalReview} as unknown as ResultsGame;
+  const root = document.createElement("div");
+  root.innerHTML = renderToStaticMarkup(<CollaborativeResults game={game} userId="user" teacher={false} score={finalReview}/>);
+  expect(root.querySelector(".review-counts")?.textContent).toBe("✓ 0 correct✕ 1 incorrect◇ 1 missing");
+  expect(root.querySelectorAll(".board-piece")).toHaveLength(3);
+  expect(root.querySelectorAll('.story-line line[stroke="#b42318"]:not([stroke-dasharray])')).toHaveLength(2);
+  expect(root.querySelectorAll('.story-line line[stroke="#955700"][stroke-dasharray]')).toHaveLength(2);
 });

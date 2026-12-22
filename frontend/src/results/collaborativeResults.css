@@ -18,8 +18,19 @@
 .review-summary h3, .review-summary p { margin: 0; }
 .review-summary p, .review-inspection span { line-height: 1.45; overflow-wrap: anywhere; }
 .review-summary p { font-size: 14px; }
-.review-counts { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.review-counts { margin: 8px 0; }
+.review-counts { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+.review-counts strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.review-counts [data-status="Correct"] { background: #ecfdf3; border-color: #62b789; }
+.review-counts [data-status="Incorrect"] { background: #fff1f0; border-color: #ed928b; }
 .review-key { margin-top: 16px; }
 .review-key summary { cursor: pointer; font-weight: 700; color: var(--role-accent-dark); }
 .review-key summary span { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 12px; background: var(--role-soft); font-size: 12px; }
@@ -92,4 +103,14 @@
   .review-grid, .review-summary { grid-template-columns: minmax(0,1fr); }
   .review-grid .review-list { max-height: 320px; }
   .review-grid .mp-graph-zoom-toolbar { margin: auto; max-width: 100%; }
+}
+
+.review-counts [data-status="Missing"] { background: #fff6df; border-color: #c89236; }
+#reactScoringPanel :is([data-status="Missing"] b,strong[data-status="Missing"]) { color: #955700; }
+.mp-final-score-change {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 10px 18px;
+  color: var(--role-accent-dark);
+  font-weight: 700;
 }

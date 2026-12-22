@@ -7,13 +7,14 @@ import type { ResultsGame, GraphScore } from "./types";
 
 export type ReviewScore = GraphScore & {
   assignments: boolean;
-  connections: {a:string; b:string; action:string; eventId:string; correct:boolean; endpoints?:[boolean,boolean]; scene?:number}[];
+  connections: {id?:string; missing?:boolean; alternatives?:string[]; a:string; b:string; action:string; eventId:string; correct:boolean; endpoints?:[boolean,boolean]; scene?:number}[];
 };
 
-export const statusLabels = {Correct:"✓ Correct", Incorrect:"✕ Incorrect"};
+export const statusLabels = {Correct:"✓ Correct", Incorrect:"✕ Incorrect", Missing:"◇ Missing"};
 export type ReviewStatus = keyof typeof statusLabels;
 
 export function relationshipStatus(c: ReviewScore["connections"][number]): ReviewStatus {
+  if (c.missing) return "Missing";
   const correct = c.endpoints ? c.endpoints[0] && c.endpoints[1] : c.correct;
   return correct ? "Correct" : "Incorrect";
 }
@@ -31,7 +32,7 @@ export function relationshipSegments({x1,y1,x2,y2}: {x1:number; y1:number; x2:nu
 export function reviewEdges(nodes: ResultsGame["nodes"], score: ReviewScore) {
   const labels = new Map(nodes.map(n => [n.id,n.label]));
   return score.connections.map((c,index) => ({
-    ...c, status:relationshipStatus(c), first:labels.get(c.a), second:labels.get(c.b), id:String(index), pair:JSON.stringify([c.a,c.b].sort()),
+    ...c, status:relationshipStatus(c), first:labels.get(c.a), second:labels.get(c.b), id:c.id ?? String(index), pair:JSON.stringify([c.a,c.b].sort()),
     label:[labels.get(c.a),c.action,labels.get(c.b)].join(" — "),
     students:[], count:0,
   }));

@@ -8,7 +8,7 @@ import { Server } from "socket.io";
 import { io as createClient, type Socket } from "socket.io-client";
 import { createApplication } from "./app.js";
 import { engine, gameDataFromZip, projectRoot } from "./services/legacy-engine.js";
-import { GameStore, JsonFileStoreRepository, MemoryStoreRepository } from "./services/store.js";
+import { GameStore, JsonFileStoreRepository, loadInitialStore, MemoryStoreRepository } from "./services/store.js";
 import { installGameSockets } from "./sockets/game.js";
 
 function fixture() {
@@ -17,6 +17,42 @@ function fixture() {
 }
 
 describe("Local JSON persistence", () => {
+  it("migrates an older correction session and restores a submitted turn from disk", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mosaic-corrections-"));
+    try {
+      const repository = new JsonFileStoreRepository(path.join(directory,"store.json"));
+      const {data} = fixture();
+      const game = data.games.find(g=>g.id===data.metadata.sampleGameId);
+      engine.setGamePhase(data,game.id,game.teacherId,engine.PHASES.SCORING);
+      game.phase = "corrections";
+      game.turn = {phase:game.phase,order:game.players,index:1};
+      await repository.save(data);
+      const load = () => loadInitialStore(repository,engine,{} as Parameters<typeof loadInitialStore>[2],projectRoot);
+      const migrated = await load();
+      const view = engine.getGameView(migrated,game.id,game.players[1]);
+      expect(view.currentTurnUserId).toBe(game.players[1]);
+      const puzzleProgress = view.correctionBoard.progress;
+      puzzleProgress.loosePieces[0].left = "222px";
+      expect(()=>engine.submitConstructionTurn(migrated,game.id,game.players[1],{
+        correctionTurn:true,puzzleProgress,constructionRevision:view.constructionRevision,
+      })).toThrow(/one connection/);
+      const {eventId:removeEventId} = puzzleProgress.placedEvents.pop();
+      puzzleProgress.slots = puzzleProgress.slots.filter((s:any)=>!s.slotId.startsWith(removeEventId+":"));
+      const accepted = engine.submitConstructionTurn(migrated,game.id,game.players[1],{
+        removeEventId,
+        correctionTurn:true,puzzleProgress,constructionRevision:view.constructionRevision,
+      });
+      await repository.save(migrated);
+      const restored = engine.getGameView(await load(),game.id,game.players[2]);
+      expect(restored.currentTurnUserId).toBe(game.players[2]);
+      expect(restored.correctionBoard).toEqual(accepted.correctionBoard);
+      expect(restored.correctionBoard.progress.loosePieces[0].left).toBe("222px");
+      expect(restored.scoring).toEqual(view.scoring);
+    } finally {
+      await fs.rm(directory,{recursive:true,force:true});
+    }
+  });
+
   it("persists the latest store atomically without PostgreSQL", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mosaic-json-store-"));
     try {
@@ -108,6 +144,22 @@ describe("Socket.IO collaboration", () => {
       expect(JSON.stringify(result.data)).not.toMatch(/analysisIndexes|edgeAnalyses|expected|goldEdgeId|collaborativeReview/);
       expect(result.data.scoring.phase2).not.toHaveProperty("missingEdges");
       expect(result.data.puzzleData).not.toHaveProperty("semanticArguments");
+      const recover = async () => (await client.timeout(2000).emitWithAck("graph:recover", { gameId:game.id })).data;
+      const get = async () => (await request(server).get(`/api/games/${game.id}`)
+        .set("Authorization", `Bearer ${observer}`).expect(200)).body.game;
+      engine.setGamePhase(data, game.id, game.teacherId, engine.PHASES.FINAL);
+      const final = await get();
+      expect(final.finalReview.connections).toMatchObject([{eventId:"pick",correct:true,missing:false}]);
+      expect((await recover()).finalReview).toEqual(final.finalReview);
+      for (const phase of [engine.PHASES.CORRECTIONS,engine.PHASES.COLLABORATIVE]) {
+        engine.setGamePhase(data, game.id, game.teacherId, phase);
+        for (const view of [await get(),await recover()]) {
+          expect(view).not.toHaveProperty("finalReview");
+          expect(view.finalResults).toBeNull();
+          expect(view.goldEdges).toEqual([]);
+          expect(JSON.stringify(view.scoring)).not.toMatch(/missingEdges|expected|edgeAnalyses/);
+        }
+      }
     } finally {
       await new Promise<void>(resolve => io.close(() => resolve()));
     }
@@ -189,10 +241,9 @@ describe("Socket.IO collaboration", () => {
       expect(view.scoring.phase2).toEqual(initial.scoring.phase2);
       expect(view.goldEdges).toEqual([]);
       expect(view.currentTurnUserId).toBe(teacherReview.currentTurnUserId);
-      expect(view.correctionChoices.length).toBeGreaterThan(0);
-      expect(view.correctionChoices[0].options[0]).toHaveProperty("label");
-      expect(view.correctionChoices[0].options[0]).not.toHaveProperty("correct");
-      expect(view.correctionChoices[0].options[0]).not.toHaveProperty("action");
+      expect(view.correctionChoices).toEqual([]);
+      expect(view.correctionBoard.progress).toEqual(teacherReview.correctionBoard.progress);
+      expect(view.correctionBoard.puzzleData.events.length).toBeGreaterThan(0);
       expect(JSON.stringify(view)).not.toMatch(/analysisIndexes|collaborativeReview|edgeAnalyses|expected|goldEdgeId|missingEdge/);
     }
     await new Promise<void>((resolve) => socketServer.close(() => resolve()));

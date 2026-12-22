@@ -59,11 +59,21 @@ export class MemoryStoreRepository implements StoreRepository {
 
 export async function loadInitialStore(repository: StoreRepository, legacyEngine: LegacyEngine, env: Environment, root: string) {
   const persisted = await repository.load();
-  if (persisted) return legacyEngine.ensureStoreShape(persisted);
+  // Older sessions can already be in Corrections when the server starts.
+  // Resume from accepted edits and keep their existing round-robin position.
+  function restore(value: unknown) {
+    const data = legacyEngine.ensureStoreShape(value);
+    for (const game of data.games) {
+      if (game.phase === "corrections" && !game.correctionBoard && game.players?.length)
+        legacyEngine.setGamePhase(data,game.id,game.teacherId,game.phase);
+    }
+    return data;
+  }
+  if (persisted) return restore(persisted);
   let store: LegacyStore | null = null;
   if (env.IMPORT_LEGACY_STORE) {
     const source = env.LEGACY_STORE_PATH || path.join(root, "data/game_store.json");
-    try { store = legacyEngine.ensureStoreShape(JSON.parse(await fs.readFile(source, "utf8"))); }
+    try { store = restore(JSON.parse(await fs.readFile(source, "utf8"))); }
     catch (error: any) { if (error?.code !== "ENOENT") throw error; }
   }
   store ||= legacyEngine.createEmptyStore();

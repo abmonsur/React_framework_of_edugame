@@ -39,13 +39,13 @@ body.mp-student .native-submit-puzzle:hover { border-color: var(--role-accent-da
 
 /* Native construction controls use the same role tokens as the proposal board.
    Keep teacher controls and the shared legacy stylesheet unchanged. */
-body.mp-student #reactSubmitCollaborativeMoveButton,
+body.mp-student .collaboration-turn-action,
 body.mp-student #reactTurnSummary.your-turn {
   color: #fff;
   background: var(--role-accent);
   border-color: var(--role-accent);
 }
-body.mp-student #reactSubmitCollaborativeMoveButton:is(:hover, :focus-visible, :active):not(:disabled) {
+body.mp-student .collaboration-turn-action:is(:hover, :focus-visible, :active):not(:disabled) {
   background: var(--role-accent-dark);
   border-color: var(--role-accent-dark);
 }
@@ -671,7 +671,7 @@ body.mp-in-game .mp-game-header { border-color: rgba(255, 255, 255, .3); box-sha
   padding: 0 0 22px;
   border: 1px solid #cbdde0;
   border-radius: 18px;
-  background: linear-gradient(180deg, #f0faf7 0, #fff 260px);
+  background: linear-gradient(180deg, var(--role-soft, #f0faf7) 0, #fff 260px);
   box-shadow: 0 16px 40px rgba(15, 23, 42, .09);
 }
 #root .mp-final-results-heading {
@@ -681,7 +681,7 @@ body.mp-in-game .mp-game-header { border-color: rgba(255, 255, 255, .3); box-sha
   padding: 28px 24px 20px;
   color: #fff;
   text-align: center;
-  background: radial-gradient(circle at 50% 0, #278f7c, var(--role-accent-dark, #075b4b) 72%);
+  background: radial-gradient(circle at 50% 0, var(--role-accent, #278f7c), var(--role-accent-dark, #075b4b) 72%);
 }
 #root .mp-final-results-heading > span { font-size: 11px; font-weight: 900; letter-spacing: .14em; opacity: .82; }
 #root .mp-final-results-heading h3 { margin: 0; color: inherit; font-size: clamp(28px, 4vw, 42px); line-height: 1.1; }

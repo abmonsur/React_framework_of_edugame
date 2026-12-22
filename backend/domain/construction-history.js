@@ -73,6 +73,10 @@ function recordTurn(game, user, before, identity = {}, kind = "construction") {
   game.constructionMoveLog.push({ sequence, actorId: user.id, kind, changes: record.changes });
   game.constructionMoveLog = game.constructionMoveLog.slice(-1000);
   before.historySequence = sequence;
+  recordReceipt(game,user,identity,sequence);
+}
+
+function recordReceipt(game,user,identity,sequence) {
   if (identity.requestId) {
     game.constructionReceipts.push({ actorId: user.id, requestId: identity.requestId, fingerprint: identity.fingerprint, sequence });
     game.constructionReceipts = game.constructionReceipts.slice(-128);
@@ -100,4 +104,4 @@ function recordUndo(game, user, snapshot) {
   if (logged) logged.undone = true;
 }
 
-module.exports = { ensureHistory, submissionIdentity, recordTurn, resetHistory, recordUndo };
+module.exports = { ensureHistory, submissionIdentity, recordReceipt, recordTurn, resetHistory, recordUndo };

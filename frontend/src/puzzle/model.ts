@@ -17,6 +17,14 @@ export function describePuzzle(input: PuzzleData): PuzzleModel {
   const edgePieces: PuzzleEdgePiece[] = [...defaults, ...supplied.filter(piece => !defaults.some(defaultPiece => defaultPiece.value.toLocaleLowerCase() === piece.value.toLocaleLowerCase()))];
   return { data, ...describePuzzleArguments(data), edgePieces };
 }
+export function withCustomEvents(model: PuzzleModel, snapshot?: Snapshot) {
+  if (!snapshot?.customEvents?.length || !model.data.boardPieces) return model;
+  const events = [...model.data.events];
+  for (const event of snapshot.customEvents) {
+    if (!events.some(e=>e.id===event.id)) events.push({...event,order:events.length,scene_index:-1});
+  }
+  return describePuzzle({...model.data,events});
+}
 // Draft identity excludes story/image payloads: placement recovery must not
 // duplicate imported image data in the browser's small session-storage quota.
 export function draftIdentity(model: PuzzleModel) {

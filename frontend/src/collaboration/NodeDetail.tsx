@@ -7,7 +7,7 @@ export function NodeDetail({ game, nodeId, close, model, controller, userId }: {
   if (!game.nodes.some(node => node.id === nodeId)) return null;
   const touches=(edge: Edge) => edge.source === nodeId || edge.target === nodeId;
   const inShared=(edge: Edge) => game.sharedEdges.some(shared => sameEdge(edge,shared));
-  function row(edge: Edge, meta: string, allowed: boolean, origin: "board" | "proposal", index: number) { return <div className="mp-node-move" key={index}><span>{nodeLabel(game,edge.source)} <em>{edge.label}</em> → {nodeLabel(game,edge.target)}</span><small>{meta}</small>{allowed && <button disabled={controller.pending} onClick={() => void controller.execute(edge,origin)}>Execute</button>}</div>; }
+  function row(edge: Edge, meta: string, allowed: boolean, origin: "board" | "proposal", index: number) { return <div className="mp-node-move" key={index}><span>{nodeLabel(game,edge.source)} <em>{edge.label}</em> → {nodeLabel(game,edge.target)}</span><small>{meta}</small>{allowed && !model && <button disabled={controller.pending} onClick={() => void controller.execute(edge,origin)}>Execute</button>}</div>; }
   const shared=game.sharedEdges.filter(touches);
   const proposals=proposalEdges(game).filter(entry => touches(entry.edge));
   const board=model ? buildProposal(model,controller.snapshot).changes.map(change => change.edge).filter(touches).filter(edge => game.nodes.some(node => node.id === edge.target)) : [];

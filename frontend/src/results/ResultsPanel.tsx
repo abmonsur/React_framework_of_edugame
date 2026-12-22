@@ -1,14 +1,34 @@
 import { AnswerKey } from "./AnswerKey";
 import { CollaborativeResults } from "./CollaborativeResults";
-import type { ReviewScore } from "./reviewLayout";
+import { relationshipStatus, type ReviewScore } from "./reviewLayout";
 import { useLocation } from "react-router-dom";
 import { useSession } from "../state/session";
-import { ResultsGraph } from "./ResultsGraph";
 import { laterPhase, scoreForPhase, number, percent, type BadgeAward, type GraphScore, type FinalResults, type Participation, type ResultsGame } from "./types";
 export function ScorePanel({ score, review }: { score: GraphScore | null; review?: ReviewScore }) {
-  return <div id="mpScoringSummary" className="mp-score-grid">{score ? [["Precision",percent(score.precision)],["Recall",percent(score.recall)],[review ? "F1 Score" : "F1",percent(score.f1)],[review?.assignments ? "Correct assignments" : "Correct",review ? number(score.correctEdgeCount) : `${number(score.correctEdgeCount)}/${number(score.goldEdgeCount)}`]].map(([label,value]) => <div key={label} className="mp-stat"><strong>{value}</strong><span>{label}</span></div>) : <p>No score yet.</p>}</div>;
+  const correct = review?.connections?.filter(c => relationshipStatus(c) === "Correct").length;
+  const basis = review?.assignments ? " (assignments)" : "";
+  const metrics = score && [
+    ["Precision" + basis, percent(score.precision)],
+    ["Recall" + basis, percent(score.recall)],
+    [(review ? "F1 Score" : "F1") + basis, percent(score.f1)],
+    correct !== undefined
+      ? ["Correct connections", number(correct)]
+      : ["Correct", `${number(score.correctEdgeCount)}/${number(score.goldEdgeCount)}`],
+  ];
+  return <div id="mpScoringSummary" className="mp-score-grid">
+    {metrics ? metrics.map(([label,value]) => <div key={label} className="mp-stat">
+      <strong>{value}</strong><span>{label}</span>
+    </div>) : <p>No score yet.</p>}
+  </div>;
 }
 export function ScoreBreakdown({ results }: { results: FinalResults }) {
+  const start = results.phase2Accuracy?.f1;
+  const finish = results.finalGraphAccuracy?.f1;
+  const change = typeof start === "number" && typeof finish === "number" &&
+    Number.isFinite(start) && Number.isFinite(finish) ? finish-start : null;
+  const changeText = change === null ? "Graph score comparison unavailable"
+    : change > 0 ? "Final graph score improved"
+    : change < 0 ? "Final graph score decreased" : "Final graph score unchanged";
   const metrics = [
     ["Starting graph", percent(results.phase2Accuracy?.f1)],
     ["Final graph", percent(results.finalGraphAccuracy?.f1)],
@@ -18,6 +38,7 @@ export function ScoreBreakdown({ results }: { results: FinalResults }) {
   return <section className="mp-final-scorecard" aria-labelledby="mpFinalScoreTitle">
     <div className="mp-final-score-hero"><span>TEAM SCORE</span><strong id="mpFinalScoreTitle">{number(results.teamScore)}</strong><p>points</p></div>
     <div className="mp-final-score-metrics">{metrics.map(([label,value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+    <p className="mp-final-score-change">{changeText}</p>
   </section>;
 }
 const AREA_LABELS: Record<string, string> = { reading: "Reading", evidence: "Evidence", building: "Building", fixing: "Fixing", independence: "Independence", teamwork: "Teamwork", discussion: "Discussion" };
@@ -83,7 +104,9 @@ export function ResultsPanel() {
       </details>}
     </> : final ? <>
       <header className="mp-final-results-heading"><span>ACTIVITY COMPLETE</span><h3>Final Results</h3><p>See how the team improved its story graph and celebrate everyone’s contributions.</p></header>
-      <div id="mpFinalResults" className="mp-stack">{game.finalResults ? <TeacherResults results={game.finalResults} userId={user.id} teacher={user.role==="teacher"}/> : <p role="status">Final results unavailable.</p>}<ResultsGraph visibleOn="results" /></div>
+      <div id="mpFinalResults" className="mp-stack">{game.finalResults ? <TeacherResults results={game.finalResults} userId={user.id} teacher={user.role==="teacher"}/> : <p role="status">Final results unavailable.</p>}{game.finalReview
+        ? <CollaborativeResults key="final" game={game} userId={user.id} teacher={teacher} score={game.finalReview}/>
+        : <p role="status">Final graph unavailable.</p>}</div>
     </> : null}
   </section>;
 }

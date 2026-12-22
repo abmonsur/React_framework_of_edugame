@@ -43,11 +43,12 @@
   white-space: normal;
 }
 .story-midpoint > button:first-child { width: 100%; height: 100%; border-radius: 50%; }
-.story-midpoint button:last-child:not(:first-child) {
+.story-midpoint button.release-event, .story-midpoint button:last-child:not(:first-child) {
   position: absolute; top: 8px; right: 12px; border-radius: 50%;
   width: 28px; height: 28px; justify-content: center;
   background: white; border: 1px solid #8292a8; font-size: 20px;
 }
+.story-midpoint button.release-event { right: auto; left: 12px; }
 .story-midpoint img { width: 40px; height: 40px; object-fit: cover; border-radius: 7px; }
 .story-midpoint strong { max-width: 142px; overflow-wrap: anywhere; line-height: 1.15; text-align: center; }
 
@@ -75,3 +76,15 @@
 }
 .story-review .argument-piece.missing-piece { border-style: dashed; color: #526476; }
 .story-review-loose { display: flex; gap: 16px; flex-wrap: wrap; }
+
+[data-native-collaboration] .story-midpoint[data-selected] {
+  outline: 3px solid var(--role-accent);
+  z-index: 4;
+}
+[data-native-collaboration] .story-midpoint button.remove-connection:last-child {
+  color: white;
+  background: #b42318;
+  border: 2px solid white;
+  box-shadow: 0 1px 4px #0003;
+  cursor: pointer;
+}
